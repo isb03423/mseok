@@ -14,7 +14,7 @@ recognizer:
 detector:
   data: ../../datasets/detection/data.yaml
   output: outputs/train/yolo26n-plate
-  model: weights/yolo26n.pt
+  model: ../../weights/yolo26n.pt
   epochs: 100
   imgsz: 640
   batch: 8

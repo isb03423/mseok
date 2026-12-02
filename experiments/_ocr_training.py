@@ -10,7 +10,8 @@ from torch import nn
 from torch.utils.data import Dataset
 from torchvision.transforms.functional import pil_to_tensor, resize
 
-from _torch_training import fit, loaders, training_device, validation_loss
+from _ocr_metrics import append_results, measure_ocr, plot_results, write_summary
+from _torch_training import fit, loaders, training_device
 from _train_common import new_run
 
 
@@ -104,9 +105,13 @@ def train_recognizer(data, output, options, model_type, mode):
         images, tokens, lengths = batch
         return recognizer.loss(images.to(device), tokens.to(device), lengths)
 
+    run = new_run(output)
+    results_csv = run / "results.csv"
+    evaluate = partial(
+        measure_ocr, device=device, mode=mode, characters=characters, first_character_id=first_character_id
+    )
     fit(
-        model, train, validation, loss_function,
-        partial(validation_loss, loss_function=loss_function), new_run(output), device, options,
+        model, train, validation, loss_function, evaluate, run, device, options,
         {
             "architecture": mode,
             "characters": characters,
@@ -115,4 +120,7 @@ def train_recognizer(data, output, options, model_type, mode):
             "max_tokens": max_tokens,
             "metric": "validation_loss",
         },
+        epoch_report=partial(append_results, results_csv),
     )
+    plot_results(results_csv, run / "results.png")
+    write_summary(run)

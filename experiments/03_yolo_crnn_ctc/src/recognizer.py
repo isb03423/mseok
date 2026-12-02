@@ -18,8 +18,14 @@ class CRNN(nn.Module):
         sequence, _ = self.sequence(self.features(images))
         return self.classifier(sequence)
 
-    def loss(self, images, tokens, lengths):
-        logits = self(images)
+    def _ctc_loss(self, logits, tokens, lengths):
         log_probs = logits.float().log_softmax(dim=-1).transpose(0, 1)
-        input_lengths = torch.full((len(images),), logits.shape[1], dtype=torch.long)
+        input_lengths = torch.full((logits.shape[0],), logits.shape[1], dtype=torch.long)
         return self.ctc(log_probs, tokens, input_lengths, lengths)
+
+    def loss(self, images, tokens, lengths):
+        return self._ctc_loss(self(images), tokens, lengths)
+
+    def validation_step(self, images, tokens, lengths):
+        logits = self(images)
+        return self._ctc_loss(logits, tokens, lengths), logits.argmax(dim=-1)

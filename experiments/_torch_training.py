@@ -1,6 +1,7 @@
 """Training loop shared by the native PyTorch detection and OCR models."""
 
 from math import isfinite
+from time import perf_counter
 
 import torch
 from torch import nn
@@ -36,7 +37,8 @@ def _save_checkpoint(path, checkpoint):
 
 
 def fit(
-    model, train, validation, loss_function, validate, output, device, options, metadata, *, freeze_bn=False
+    model, train, validation, loss_function, validate, output, device, options, metadata, *,
+    freeze_bn=False, epoch_report=None,
 ):
     model.to(device)
     optimizer = torch.optim.AdamW(
@@ -47,6 +49,7 @@ def fit(
     amp = bool(options.get("amp", True)) and device.type == "cuda"
     scaler = torch.amp.GradScaler("cuda", init_scale=128.0, enabled=amp)
     best = float("inf")
+    start_time = perf_counter()
 
     for epoch in range(1, options["epochs"] + 1):
         model.train()
@@ -69,19 +72,36 @@ def fit(
 
         model.eval()
         with torch.inference_mode():
-            score = validate(model, validation)
+            result = validate(model, validation)
+        score, metrics = result if isinstance(result, tuple) else (result, {})
         if not isfinite(score):
             raise RuntimeError(f"Validation score became non-finite at epoch {epoch}: {score}")
+        train_loss = total / len(train)
         checkpoint = {
             **metadata,
             "epoch": epoch,
             "model_state": model.state_dict(),
             "optimizer_state": optimizer.state_dict(),
-            "train_loss": total / len(train),
+            "train_loss": train_loss,
             "validation_score": score,
         }
+        if metrics:
+            checkpoint["validation_metrics"] = metrics
         _save_checkpoint(output / "last.pt", checkpoint)
         if score < best:
             _save_checkpoint(output / "best.pt", checkpoint)
             best = score
-        print(f"epoch {epoch}/{options['epochs']}  train_loss={total / len(train):.4f}  val_score={score:.4f}", flush=True)
+        if epoch_report is None:
+            print(f"epoch {epoch}/{options['epochs']}  train_loss={train_loss:.4f}  val_score={score:.4f}", flush=True)
+        else:
+            epoch_report(
+                {
+                    "epoch": epoch,
+                    "time": perf_counter() - start_time,
+                    "train/loss": train_loss,
+                    "val/loss": score,
+                    **metrics,
+                    "lr/pg0": optimizer.param_groups[0]["lr"],
+                },
+                total_epochs=options["epochs"],
+            )
