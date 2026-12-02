@@ -21,7 +21,7 @@
 
 ## 학습 실행
 
-프로젝트 루트에서 `run_experiment.py`에 실험 번호와 `train.py`를 넘기면, 해당 실험의 GPU 환경을 준비한 뒤 실험 폴더에서 학습을 시작합니다. 기본 설정은 각 폴더의 `configs/train.yaml`에서 읽습니다. 02~12는 `--data`로 데이터 경로를, `--output`으로 결과 경로를 바꿀 수 있습니다. 상대 경로는 실험 폴더를 기준으로 하며, WSL2 실험의 절대 경로는 `/mnt/d/...`처럼 WSL 형식으로 입력합니다.
+학습이 필요할 때는 해당 실험 폴더에서 가상환경의 Python으로 `train.py`를 직접 실행합니다. 기본 설정은 각 폴더의 `configs/train.yaml`에서 읽습니다. 02~12는 `--data`로 데이터 경로를, `--output`으로 결과 경로를 바꿀 수 있습니다. 상대 경로는 실험 폴더를 기준으로 하며, WSL2 실험의 절대 경로는 `/mnt/d/...`처럼 WSL 형식으로 입력합니다.
 
 | 데이터 형식 | 실험 | 필요한 파일 |
 | --- | --- | --- |
@@ -31,18 +31,11 @@
 
 03·04의 기본 단계는 `recognizer`입니다. YOLO 검출기를 따로 학습할 때 `--stage detector`를 사용합니다. 08의 기본 구성은 `dino`이며, `--variant detr`로 Swin-DETR을 학습할 수 있습니다.
 
-```powershell
-# 03번 OCR 학습 (Windows)
-py -3.12 .\run_experiment.py 03 train.py --stage recognizer
-# 08번 Swin-DETR 학습 (기본 WSL2 배포판에서 실행)
-py -3.12 .\run_experiment.py 08 train.py --variant detr
-```
-
 결과는 기본적으로 각 실험의 `outputs/train/` 아래에 쓰입니다. 11은 timm ViT에 Ultralytics 검출 헤드를, 12는 timm ViT에 DyHead와 ATSS 헤드를 연결합니다. 09의 기본 ViTDet은 384차원 모델이며, 선택한 구조와 일치하는 체크포인트는 설정의 `checkpoint`에 지정할 수 있습니다.
 
 ## GPU 환경 설치
 
-NVIDIA 드라이버와 x64 Python 3.12가 설치된 PC에서 프로젝트 루트의 다음 명령을 실행합니다. 실험 번호만 넘기면 해당 폴더의 `.venv`에 설치·검증하고, `all`을 넘기면 전체 실험을 준비합니다. 새 PC의 가상환경은 그 PC에서 생성합니다. 첫 설치에는 인터넷 연결이 필요합니다. `train.py` 외에도 `predict.py`, `evaluate.py`, `benchmark.py`, `export.py`를 같은 방식으로 실행할 수 있습니다.
+NVIDIA 드라이버와 x64 Python 3.12가 설치된 PC에서 프로젝트 루트의 다음 명령을 실행합니다. 실험 번호를 넘기면 해당 폴더의 `.venv`를 준비하고, `all`을 넘기면 전체 실험의 가상환경을 준비합니다. 명령은 패키지 설치와 CUDA 동작 확인을 마치면 종료합니다. 첫 설치에는 인터넷 연결이 필요합니다.
 
 ```powershell
 py -3.12 .\run_experiment.py 01

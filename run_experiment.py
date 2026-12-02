@@ -1,4 +1,4 @@
-"""Prepare the experiment's CUDA environment and optionally run an entry point."""
+"""Install and verify each experiment's CUDA environment."""
 
 import argparse
 import ctypes
@@ -223,14 +223,11 @@ def prepare(folder, experiment, cuda_version, toolkit, capability):
             subprocess.run([python, "-c", TORCH_PROBE, cuda_version], check=True)
         subprocess.run([*pip, "check"], check=True)
     print(f"[{folder.name}] GPU 환경 준비 완료", flush=True)
-    return python
 
 
-def run_in_wsl(experiment, script, args):
+def run_in_wsl(experiment):
     command = ["wsl.exe", "--cd", str(ROOT), "--exec", "bash", "-lc",
                'exec python3.12 ./run_experiment.py "$@"', "run_experiment", experiment]
-    if script:
-        command.extend([script, *args])
     env = os.environ.copy()
     shared = [env.get("WSLENV", "")]
     shared.extend(name for name in ("CUDA_VISIBLE_DEVICES", "CUDA_DEVICE_ORDER") if name in env)
@@ -240,19 +237,15 @@ def run_in_wsl(experiment, script, args):
 
 def main():
     experiments = {folder.name[:2]: folder for folder in sorted((ROOT / "experiments").glob("[0-9][0-9]_*"))}
-    parser = argparse.ArgumentParser(description="실험별 CUDA 환경을 설치·검증하고 지정한 스크립트를 실행합니다.")
+    parser = argparse.ArgumentParser(description="실험별 가상환경을 만들고 CUDA 패키지를 설치·검증합니다.")
     parser.add_argument("experiment", choices=[*experiments, "all"])
-    parser.add_argument("script", nargs="?", choices=["train.py", "predict.py", "evaluate.py", "benchmark.py", "export.py"])
-    parser.add_argument("script_args", nargs=argparse.REMAINDER)
     args = parser.parse_args()
-    if args.experiment == "all" and args.script:
-        parser.error("all은 환경 설치·검증에만 사용합니다.")
     if sys.version_info[:2] != (3, 12) or platform.machine().lower() not in {"amd64", "x86_64"}:
         parser.error("x64용 Python 3.12로 실행하세요.")
     if not WINDOWS and (sys.platform != "linux" or "wsl2" not in platform.release().lower()):
         parser.error("Windows 또는 Ubuntu WSL2에서 실행하세요.")
     if WINDOWS and args.experiment in WSL_EXPERIMENTS:
-        return run_in_wsl(args.experiment, args.script, args.script_args)
+        return run_in_wsl(args.experiment)
 
     local_experiments = [key for key in experiments if (key in WSL_EXPERIMENTS) != WINDOWS]
     selected = local_experiments if args.experiment == "all" else [args.experiment]
@@ -268,13 +261,11 @@ def main():
     for experiment in selected:
         folder = experiments[experiment]
         try:
-            python = prepare(folder, experiment, cuda_version, toolkits.get(cuda_version), capability)
-            if args.script:
-                return subprocess.run([python, args.script, *args.script_args], cwd=folder).returncode
+            prepare(folder, experiment, cuda_version, toolkits.get(cuda_version), capability)
         except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
             print(f"[{folder.name}] 준비 실패. {exc}", file=sys.stderr, flush=True)
             failures.append(experiment)
-    if args.experiment == "all" and WINDOWS and run_in_wsl("all", None, []) != 0:
+    if args.experiment == "all" and WINDOWS and run_in_wsl("all") != 0:
         print("WSL2 실험 준비 실패. 기본 Ubuntu WSL2 배포판과 Python 3.12를 확인하세요.", file=sys.stderr)
         failures.append("WSL2")
     return int(bool(failures))
