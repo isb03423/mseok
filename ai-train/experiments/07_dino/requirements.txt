@@ -1,0 +1,22 @@
+# -*- coding: utf-8 -*-
+# MMDetection DINO-4scale + ResNet-50
+# Python 3.12 / Ubuntu WSL2
+# MMCV 2.1.0 CUDA 확장 설치는 루트 README의 WSL2 절차를 따릅니다.
+--extra-index-url https://download.pytorch.org/whl/cu132
+
+torch==2.12.1+cu132
+torchvision==0.27.1+cu132
+mmdet==3.3.0
+mmengine==0.10.7
+scipy==1.18.1
+
+opencv-python==4.13.0.92
+numpy==2.5.4
+PyYAML==6.0.4
+pycocotools==2.0.11
+rapidfuzz==3.14.7
+nvidia-ml-py==13.615.71
+
+setuptools>=70,<82
+wheel>=0.45,<1
+ninja>=1.11,<2

@@ -1,0 +1,13 @@
+# YOLO 형식의 data.yaml을 읽습니다.
+data: ../../datasets/detection/data.yaml
+output: outputs/train/vit-yolo
+backbone: vit_tiny_patch16_224
+pretrained: true
+epochs: 60
+imgsz: 640
+batch: 2
+device: 0
+workers: 2
+amp: true
+seed: 42
+fliplr: 0.0

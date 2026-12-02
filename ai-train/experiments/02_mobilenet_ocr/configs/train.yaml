@@ -1,0 +1,11 @@
+# COCO 이미지와 annotations/train.json, annotations/val.json이 들어 있는 폴더
+data: ../../datasets/detection
+output: outputs/train/ssdlite-mobilenetv3
+pretrained: true
+epochs: 40
+batch: 8
+lr: 0.0003
+workers: 2
+device: cuda:0
+amp: true
+seed: 42

@@ -1,0 +1,12 @@
+# COCO 이미지와 annotations/train.json, annotations/val.json이 들어 있는 폴더
+data: ../../datasets/detection
+output: outputs/train/yolos-tiny
+model: hustvl/yolos-tiny
+epochs: 40
+imgsz: 480
+batch: 2
+lr: 0.0001
+workers: 2
+device: cuda:0
+amp: true
+seed: 42
