@@ -1,0 +1,27 @@
+# COCO 형식. 두 Swin-T 구성은 별도 결과 폴더를 사용합니다.
+dino:
+  data: ../../datasets/detection
+  output: outputs/train/swin-dino
+  epochs: 24
+  num_queries: 300
+  backbone_checkpointing: true
+  imgsz: 640
+  batch: 1
+  lr: 0.0001
+  workers: 2
+  device: cuda:0
+  amp: true
+  seed: 42
+
+detr:
+  data: ../../datasets/detection
+  output: outputs/train/swin-detr
+  epochs: 50
+  backbone_checkpointing: true
+  imgsz: 640
+  batch: 1
+  lr: 0.0001
+  workers: 2
+  device: cuda:0
+  amp: true
+  seed: 42

@@ -1,0 +1,14 @@
+# 상대 경로는 01_yolo_ocr 폴더를 기준으로 해석합니다.
+model: weights/yolo26n.pt
+data: ../../datasets/detection/data.yaml
+project: outputs/train
+name: yolo26n-plate
+
+epochs: 100
+imgsz: 640
+batch: 8
+device: 0
+workers: 2
+amp: true
+seed: 42
+fliplr: 0.0

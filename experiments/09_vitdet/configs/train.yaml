@@ -1,0 +1,15 @@
+# COCO 형식. WSL2의 .venv로 실행합니다.
+data: ../../datasets/detection
+output: outputs/train/vitdet
+# 기본 설정은 384차원 ViTDet을 초기 가중치 없이 학습합니다.
+checkpoint: null
+embed_dim: 384
+attention_heads: 6
+epochs: 30
+imgsz: 640
+batch: 1
+lr: 0.0001
+workers: 2
+device: cuda:0
+amp: true
+seed: 42

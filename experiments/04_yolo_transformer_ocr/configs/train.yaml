@@ -1,0 +1,25 @@
+# --stage recognizer에서는 각 split의 labels.csv (image,text)를 읽습니다.
+recognizer:
+  data: ../../datasets/recognition
+  output: outputs/train/transformer-ocr
+  size: [32, 160]
+  epochs: 40
+  batch: 16
+  lr: 0.0003
+  workers: 2
+  device: cuda:0
+  amp: true
+  seed: 42
+
+detector:
+  data: ../../datasets/detection/data.yaml
+  output: outputs/train/yolo26n-plate
+  model: weights/yolo26n.pt
+  epochs: 100
+  imgsz: 640
+  batch: 8
+  device: 0
+  workers: 2
+  amp: true
+  seed: 42
+  fliplr: 0.0

@@ -1,0 +1,14 @@
+# COCO 형식. WSL2의 .venv로 실행합니다.
+data: ../../datasets/detection
+output: outputs/train/dyhead-vit
+backbone: vit_tiny_patch16_224
+pretrained: true
+blocks: 3
+epochs: 30
+imgsz: 640
+batch: 1
+lr: 0.0001
+workers: 2
+device: cuda:0
+amp: true
+seed: 42

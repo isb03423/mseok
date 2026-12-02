@@ -1,0 +1,15 @@
+# -*- coding: utf-8 -*-
+# 경량 YOLO + PyTorch CRNN/CTC
+# Python 3.12 / Windows x64
+--extra-index-url https://download.pytorch.org/whl/cu132
+
+torch==2.15.0+cu132
+torchvision==0.29.1+cu132
+ultralytics-opencv-headless==8.4.225
+
+opencv-python-headless==4.13.0.92
+numpy==2.5.4
+PyYAML==6.0.4
+pycocotools==2.0.11
+rapidfuzz==3.14.7
+nvidia-ml-py==13.615.71

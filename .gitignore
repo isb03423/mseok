@@ -1,0 +1,13 @@
+/datasets/
+/experiments/*/outputs/
+/experiments/*/weights/
+.venv/
+__pycache__/
+*.py[cod]
+.env
+.env.*
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.safetensors
