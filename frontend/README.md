@@ -40,7 +40,7 @@ npm run build
 ### Run Unit Tests with [Vitest](https://vitest.dev/)
 
 ```sh
-npm run test:unit
+npm run test:unit -- --run
 ```
 
 ### Lint JavaScript, Vue, CSS and SCSS
@@ -50,5 +50,7 @@ npm run lint
 ```
 
 Run only the stylesheet checks with `npm run lint:style`. Stylelint checks the CSS and SCSS files under `src`.
+
+Run `npm run format` to apply Prettier or `npm run format:check` to check formatting without editing files.
 
 Use UnoCSS utility classes such as `flex`, `gap-4` and `p-6` directly in Vue templates.
