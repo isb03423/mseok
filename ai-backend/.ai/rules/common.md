@@ -39,6 +39,39 @@
 
 프로그래밍 언어별 세부 작성 방식은 프론트엔드, 백엔드 및 AI 백엔드의 개별 코딩 규칙을 따른다.
 
+**공통 들여쓰기 기준**
+
+| 항목 | 적용 기준 |
+| --- | --- |
+| 기본 들여쓰기 | 공백 4칸 (Space) |
+| Java 연속 줄 | 공백 8칸 |
+| YAML | 공백 2칸 |
+| Tab과 Space | 혼용 금지 |
+| 예외 | Makefile의 레시피 등 문법상 Tab이 필요한 경우만 허용 |
+| 최대 줄 길이 | 120자 유지 |
+
+공통 EditorConfig 예시 (영역별 포맷터 설정도 동일 기준으로 맞춘다).
+
+```txt
+root = true
+
+[*]
+indent_style = space
+indent_size = 4
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+max_line_length = 120
+
+[*.{yaml,yml}]
+indent_size = 2
+
+[Makefile]
+indent_style = tab
+indent_size = tab
+```
+
 **스킬 활용 (권장)** — 런타임 또는 프레임워크 버전을 변경하거나 새로운 API를 사용하는 경우 `read-docs`로 실제 버전과 공식 문서를 대조한다.
 
 **확인** — 다른 팀원의 개발 환경에서도 동일한 설치, 실행 및 빌드가 가능한지 확인한다.
@@ -240,7 +273,7 @@ yyyy-MM-dd 이름: 작업내용
 | --- | --- |
 | 프론트엔드 | package.json, package-lock.json |
 | 백엔드 | build.gradle, Gradle Wrapper |
-| AI 백엔드 | requirements.txt 또는 pyproject.toml 등 채택한 의존성 관리 방식 |
+| AI 백엔드 | uv / pyproject.toml / uv.lock |
 
 **스킬 활용 (권장)** — 신규 라이브러리 도입 또는 버전 변경 시 `read-docs`로 공식 문서, 호환성 및 사용법을 확인한다. 라이선스와 비용도 별도로 검토한다.
 
