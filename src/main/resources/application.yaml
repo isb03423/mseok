@@ -1,3 +1,6 @@
 spring:
   application:
     name: mseok
+  jpa:
+    hibernate:
+      ddl-auto: validate
