@@ -1,6 +1,6 @@
 # 백엔드 코딩 규칙
 
-현재 경로는 `mseok-backend/`이며 통합 저장소에서는 `backend/`에 해당한다. `build.gradle`에 설정된 Java 도구 체인으로 Gradle Wrapper를 사용한다. Windows에서는 `./gradlew.bat test`와 `./gradlew.bat build`, macOS·Linux에서는 `./gradlew test`와 `./gradlew build`가 진입점이다. Flyway는 채택됐으며 현재 `build.gradle`의 의존성 등록과 마이그레이션 경로는 구현 시 확인한다. 검증에는 개발·테스트 프로필과 데이터를 사용한다.
+독립 개발 브랜치의 루트 또는 통합 저장소의 `backend/`에서 작업한다. `build.gradle`에 설정된 Java 도구 체인으로 Gradle Wrapper를 사용한다. Windows에서는 `./gradlew.bat test`와 `./gradlew.bat build`, macOS·Linux에서는 `./gradlew test`와 `./gradlew build`가 진입점이다. Flyway는 `src/main/resources/db/migration/`의 SQL을 적용하며, 통합 테스트는 Docker의 임시 PostgreSQL을 사용한다. 실행에 필요한 환경은 `README.md`를 참고한다.
 
 [Notion 코딩 규칙](https://app.notion.com/p/431aa546994681e99ea1e71b26089190?pvs=204)
 
@@ -515,4 +515,4 @@ Windows에서는 gradlew.bat을 사용할 수 있다. Spotless와 Checkstyle의 
 
 GPS 및 장비 연동 정책과 기타 미확정 사항은 별도 하위 페이지에서 관리한다.
 
-실제 Gradle 설정, 포맷터, 의존성 버전 및 CI 검증은 아직 수행하지 않았다. Spring Boot 4.2.0은 사용자가 지정한 버전으로 기재했으며 실제 사용 가능 여부 및 라이브러리 호환성은 프로젝트 설정으로 확인한다.
+Java 21과 Spring Boot 4.2.0에서 Gradle 빌드, Spotless, Checkstyle 및 PostgreSQL 통합 테스트를 검증했다. CI 실행 환경과 적용 범위는 별도 검토 사항을 따른다.
