@@ -4,7 +4,7 @@
 
 | 개발 브랜치 | `main` 경로 | 프로젝트 |
 | --- | --- | --- |
-| `ai-backend` | [`ai-backend/`](ai-backend/) | AI 백엔드 개발 지침과 스킬 |
+| `ai-backend` | [`ai-backend/`](ai-backend/) | FastAPI AI 백엔드 |
 | `backend` | [`backend/`](backend/) | Spring Boot 백엔드 |
 | `frontend` | [`frontend/`](frontend/) | Vue 프론트엔드 |
 
