@@ -198,7 +198,7 @@ Vue 공식 Style Guide와 Airbnb JavaScript Style Guide를 참고하며 자체 �
 
 | 항목 | 적용 기준 |
 | --- | --- |
-| 들여쓰기 | Tab 1개 (4칸 너비) |
+| 들여쓰기 | 공백 4칸 (Space), Tab 사용 금지 |
 | 최대 줄 길이 | 120자 기준 |
 | 인코딩 / 개행 | UTF-8 / LF |
 | 문자열 / 세미콜론 | 작은따옴표 / 세미콜론 사용 (JS 기준) |
@@ -214,6 +214,8 @@ Vue 공식 Style Guide와 Airbnb JavaScript Style Guide를 참고하며 자체 �
 | Store 파일 / 함수 | vehicleStore.js / useVehicleStore() |
 | Boolean | is, has, can 등 |
 | CSS 클래스 / 스타일 파일 | BEM 또는 kebab-case / kebab-case |
+
+Prettier는 useTabs: false, tabWidth: 4로 설정하며 YAML에는 공백 2칸을 적용한다.
 
 **확인** — Prettier, ESLint, EditorConfig의 설정이 자체 규칙과 충돌하지 않는지 확인한다.
 
@@ -261,9 +263,9 @@ Props는 데이터와 설정 전달, Emits는 이벤트 전달, Slot은 사용�
 
 ```javascript
 <AppPageHeader title="차량 관리">
-	<template #actions>
-		<el-button type="primary">차량 등록</el-button>
-	</template>
+    <template #actions>
+        <el-button type="primary">차량 등록</el-button>
+    </template>
 </AppPageHeader>
 ```
 
@@ -372,19 +374,19 @@ src/assets/styles/
 
 ```javascript
 <template>
-	<div class="page flex flex-col gap-4 p-6">
-		<div class="flex items-center justify-between">
-			<h2 class="page-title">차량 관리</h2>
-			<el-button type="primary">등록</el-button>
-		</div>
-		<div class="search-panel flex items-center gap-3 p-4">
-			<el-input placeholder="차량번호" />
-			<el-button>조회</el-button>
-		</div>
-		<div class="table-panel w-full">
-			<el-table :data="vehicles" />
-		</div>
-	</div>
+    <div class="page flex flex-col gap-4 p-6">
+        <div class="flex items-center justify-between">
+            <h2 class="page-title">차량 관리</h2>
+            <el-button type="primary">등록</el-button>
+        </div>
+        <div class="search-panel flex items-center gap-3 p-4">
+            <el-input placeholder="차량번호" />
+            <el-button>조회</el-button>
+        </div>
+        <div class="table-panel w-full">
+            <el-table :data="vehicles" />
+        </div>
+    </div>
 </template>
 ```
 
