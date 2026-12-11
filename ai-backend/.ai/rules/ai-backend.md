@@ -2,7 +2,7 @@
 
 [Notion 코딩 규칙](https://app.notion.com/p/431aa546994681e99ea1e71b26089190?pvs=204)
 
-기본 FastAPI 프로젝트의 현재 실행 방법과 의존성은 해당 프로젝트의 `README.md`와 `requirements.txt`에서 확인한다. 아래 uv 및 Pyright 항목은 채택한 개발 기준이다.
+FastAPI 프로젝트의 실행 방법과 의존성은 해당 프로젝트의 `README.md`, `pyproject.toml`, `uv.lock`에서 확인한다.
 
 AI 백엔드는 번호판 검출 및 OCR 기반 차량번호 인식 결과를 제공하는 CPU 기반 추론 전용 서비스이다. 모델 학습은 별도 프로젝트에서 수행한다. 본 서비스는 학습 완료된 모델의 로드, 입력 검증, 전처리, 추론, 후처리 및 결과 반환을 담당하며 최종 방역 판단과 업무 데이터 관리는 Spring Boot 백엔드의 책임으로 한다.
 
