@@ -1,0 +1,4 @@
+interface:
+  display_name: Impeccable
+  short_description: "프론트엔드 UI 설계, 개편, 평가와 개선"
+  default_prompt: Use Impeccable to redesign, critique, audit, or polish this frontend.
