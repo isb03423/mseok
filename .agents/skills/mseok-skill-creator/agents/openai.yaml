@@ -1,0 +1,5 @@
+interface:
+  display_name: "Skill Creator"
+  short_description: "스킬 생성 및 업데이트"
+  icon_small: "./assets/skill-creator-small.svg"
+  icon_large: "./assets/skill-creator.png"
