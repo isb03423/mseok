@@ -72,8 +72,8 @@ Naver Java Convention을 기반으로 프로젝트 자체 규칙을 적용한다
 
 | 항목 | 기준 |
 | --- | --- |
-| 들여쓰기 | Tab 1개 (4칸 너비) |
-| 줄바꿈 들여쓰기 | Tab 2개 (8칸 너비) |
+| 들여쓰기 | 공백 4칸 (Space), Tab 사용 금지 |
+| 줄바꿈 들여쓰기 | 공백 8칸 (Space) |
 | 최대 줄 길이 | 120자 기준 |
 | 인코딩 및 개행 | UTF-8 / LF |
 | 중괄호 | K&R 스타일, 조건문 한 줄도 생략하지 않음 (권장) |
@@ -93,6 +93,8 @@ Naver Java Convention을 기반으로 프로젝트 자체 규칙을 적용한다
 | 예외 | 예외명 + Exception | VehicleNotFoundException |
 
 공개 최상위 타입은 파일명과 타입명을 일치시킨다. 불필요한 추상화와 미사용 코드를 지양하고, 메서드는 명확한 책임을 갖도록 작성한다. 주석은 코드 동작의 반복 설명보다 작성 이유·제약을 설명한다. 복잡한 공통 API에는 Javadoc을 권장하며, 주석 처리된 미사용 코드는 제거한다.
+
+Eclipse JDT Formatter는 공백 들여쓰기 4칸 및 연속 줄 들여쓰기 8칸으로 설정한다. Spotless, Checkstyle 및 EditorConfig도 같은 기준으로 맞춘다.
 
 **확인** — 포맷터·Checkstyle 설정과 변경 코드 검토에서 명명, 들여쓰기, 코드 가독성, 책임 분리를 검사한다.
 
@@ -143,8 +145,8 @@ DTO는 Java Record를 사용하며 요청과 응답을 분리한다. Entity는 A
 
 ```java
 public record VehicleCreateRequest(
-		String vehicleNumber,
-		Long facilityId
+        String vehicleNumber,
+        Long facilityId
 ) {
 }
 ```
@@ -157,14 +159,14 @@ Entity의 클래스 단위 @Setter 및 @Data를 금지하고, JPA 기본 생성�
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Vehicle {
 
-	@Id
-	private Long id;
+    @Id
+    private Long id;
 
-	private String vehicleNumber;
+    private String vehicleNumber;
 
-	public void changeVehicleNumber(String vehicleNumber) {
-		this.vehicleNumber = vehicleNumber;
-	}
+    public void changeVehicleNumber(String vehicleNumber) {
+        this.vehicleNumber = vehicleNumber;
+    }
 }
 ```
 
@@ -187,7 +189,7 @@ public class Vehicle {
 @Mapper(componentModel = "spring")
 public interface VehicleMapper {
 
-	VehicleResponse toResponse(Vehicle vehicle);
+    VehicleResponse toResponse(Vehicle vehicle);
 }
 ```
 

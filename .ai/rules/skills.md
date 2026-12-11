@@ -4,9 +4,9 @@
 
 | Notion 스킬 | 프로젝트 호출 이름 | 사용 조건 |
 | --- | --- | --- |
-| `ponytail` | `mseok-ponytail` | COM-01, AI-01/03. 기존 구조를 재사용하며 기능 구현·수정·리팩터링 |
-| `ponytail-review` | `mseok-ponytail-review` | COM-05, BE-15/22, AI-03/04. 관련 호출부·회귀·실패 경로 검토 |
-| `read-docs` | `mseok-read-docs` | COM-02/09, AI-01/03. 의존성·API·실행 환경의 버전별 공식 문서 검증 |
+| `ponytail` | `mseok-ponytail` | COM-01, AI-01/03/09. 기능 구현·수정·리팩터링 및 추론·전처리·Python 변경 |
+| `ponytail-review` | `mseok-ponytail-review` | COM-05, BE-15/22, AI-03/04/12/17. 관련 호출부·회귀·실패 경로 및 CPU 동시성·테스트 검토 |
+| `read-docs` | `mseok-read-docs` | COM-02/09, AI-01/03/06/10. 의존성·FastAPI API·CPU 실행 환경의 버전별 공식 문서 검증 |
 | `project-blueprint` | `mseok-project-blueprint` | 기존 구조 분석과 온보딩 설명이 필요할 때 선택 |
 | `skill-creator` | `mseok-skill-creator` | 프로젝트 전용 스킬을 만들거나 갱신할 때 선택 |
 | `modern-web-guidance` | `mseok-modern-web-guidance` | FE-02/04/12. 폼, 대화상자, 키보드 및 브라우저 API 변경 |
