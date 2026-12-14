@@ -1,0 +1,94 @@
+/* 소독필증은 공통 차량 조회용 카드와 상태 배지를 재사용하고, 이 파일에는 전용 열 배치만 둡니다. */
+.admin-certificates__summary {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.admin-certificates__filters {
+  grid-template-columns: minmax(290px, 1.4fr) minmax(135px, 0.8fr) minmax(160px, 1fr);
+  align-items: center;
+}
+
+.admin-certificates__dates,
+.admin-certificates__facility {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 7px;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.admin-certificates__dates {
+  grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
+}
+
+.admin-certificates__facility {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.admin-certificates__filters .vehicle-register__notice {
+  grid-column: 1 / -1;
+}
+
+.admin-certificates__table :is(th, td) {
+  padding-block: 6px;
+}
+
+/* 등록 조회와 같은 하단 여백을 두고, 페이지 이동 버튼을 카드 아래에 배치합니다. */
+@media (width > 1250px) {
+  .ops-workspace:has(> .ops-main > .admin-certificates),
+  .ops-main:has(> .admin-certificates),
+  .vehicle-register.admin-certificates,
+  .admin-certificates .vehicle-register__results {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .ops-main:has(> .admin-certificates),
+  .vehicle-register.admin-certificates,
+  .admin-certificates .vehicle-register__results,
+  .admin-certificates__table {
+    flex: 1;
+  }
+
+  .ops-main:has(> .admin-certificates) {
+    padding-block-end: 20px;
+  }
+
+  /* 실제 건수와 관계없이 머리글 1행과 본문 10행을 기준으로 높이를 계산합니다. */
+  .admin-certificates__table {
+    container-type: size;
+    min-block-size: calc(38px * var(--certificate-table-rows) + 1px);
+  }
+
+  .admin-certificates__table tr {
+    height: calc((100cqh - 1px) / var(--certificate-table-rows));
+  }
+}
+
+/* 폭이 좁으면 필터를 줄바꿈하고, 더 좁은 화면에서는 요약 카드와 필터를 한 열로 읽게 합니다. */
+@media (width <= 1020px) {
+  .admin-certificates__filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .admin-certificates__dates {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (width <= 510px) {
+  .admin-certificates__summary,
+  .admin-certificates__filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-certificates__dates {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+
+  .admin-certificates__dates strong {
+    grid-column: 1 / -1;
+  }
+}

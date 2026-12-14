@@ -1,0 +1,373 @@
+/* 화면의 상태와 그래프는 main.css에 정의한 공통 팔레트를 사용합니다. */
+
+/* 등록 조회 카드와 동일한 테마를 쓰고, 이동 경로 화면의 필터와 지도 배치만 정의합니다. */
+.vehicle-tracks__filters {
+  grid-template-columns: minmax(330px, 1.65fr) repeat(3, minmax(125px, 1fr));
+  align-items: center;
+}
+
+.vehicle-tracks__filters label,
+.vehicle-tracks__date {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 7px;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.vehicle-tracks__date {
+  grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
+}
+
+.vehicle-tracks__filters .vehicle-register__notice {
+  grid-column: 1 / -1;
+}
+
+.vehicle-tracks__main,
+.vehicle-tracks__footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.16fr);
+  gap: 10px;
+}
+
+.vehicle-tracks__footer {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* 지도 도식, 경로선, 마커를 같은 층에 둬 확대 비율을 공유합니다. */
+.vehicle-tracks__map-card {
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+}
+
+.vehicle-tracks__map {
+  position: relative;
+  min-height: 320px;
+  flex: 1;
+  overflow: hidden;
+  border-radius: 8px 8px 0 0;
+  background: var(--chart-2);
+}
+
+.vehicle-tracks__map-layer,
+.vehicle-tracks__map-layer > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.vehicle-tracks__land {
+  fill: var(--auth-background);
+}
+
+.vehicle-tracks__parks {
+  fill: var(--status-normal-bg);
+}
+
+.vehicle-tracks__waterways,
+.vehicle-tracks__roads,
+.vehicle-tracks__line {
+  fill: none;
+}
+
+.vehicle-tracks__waterways {
+  stroke: var(--chart-3);
+  stroke-width: 0.28;
+}
+
+.vehicle-tracks__roads {
+  stroke: var(--status-warning);
+  stroke-width: 0.35;
+}
+
+.vehicle-tracks__line {
+  stroke: var(--chart-4);
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.vehicle-track-tone--start {
+  --track-tone: var(--status-normal);
+}
+
+.vehicle-track-tone--stop {
+  --track-tone: var(--chart-4);
+}
+
+.vehicle-track-tone--end {
+  --track-tone: var(--status-danger);
+}
+
+.vehicle-tracks__place,
+.vehicle-tracks__marker {
+  position: absolute;
+  transform: translate(-50%, -50%);
+}
+
+.vehicle-tracks__place {
+  color: var(--auth-label);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.vehicle-tracks__marker {
+  z-index: 1;
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+}
+
+.vehicle-tracks__pin,
+.vehicle-tracks__legend i {
+  width: 13px;
+  height: 13px;
+  border: 3px solid var(--track-tone);
+  border-radius: 50%;
+  background: var(--vehicle-panel);
+}
+
+.vehicle-tracks__marker[aria-pressed='true'] {
+  z-index: 2;
+  outline: 3px solid var(--track-tone);
+  outline-offset: 1px;
+}
+
+.vehicle-tracks__map-tag {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 100%;
+  padding: 2px 6px;
+  border: 1px solid var(--vehicle-border);
+  border-radius: 6px;
+  background: var(--vehicle-panel);
+  color: inherit;
+  font-size: clamp(9px, 0.9vw, 13px);
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+  transform: translateY(-50%);
+  box-shadow: 0 1px 4px rgb(35 59 80 / 31%);
+}
+
+.vehicle-track-tone--start .vehicle-tracks__map-tag,
+.vehicle-track-tone--end .vehicle-tracks__map-tag {
+  border-color: var(--track-tone);
+  background: var(--track-tone);
+  color: white;
+}
+
+.vehicle-tracks__map-tag small {
+  display: block;
+  font-size: inherit;
+}
+
+.vehicle-tracks__zoom {
+  position: absolute;
+  z-index: 3;
+  inset-block-end: 7px;
+  inset-inline-start: 8px;
+  display: grid;
+}
+
+.vehicle-tracks__zoom button {
+  width: 29px;
+  min-height: 29px;
+  padding: 0;
+  border: 1px solid var(--auth-border);
+  border-radius: 6px;
+  background: var(--vehicle-panel);
+  color: inherit;
+  font-size: 17px;
+}
+
+.vehicle-tracks__zoom button:disabled {
+  opacity: 0.65;
+}
+
+.vehicle-tracks__legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px 14px;
+  padding: 7px 4px 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.vehicle-tracks__legend span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.vehicle-tracks__legend svg {
+  width: 17px;
+  height: 17px;
+  color: var(--track-tone);
+}
+
+.vehicle-tracks__legend .vehicle-tracks__legend-line {
+  width: 25px;
+  height: 4px;
+  border: 0;
+  border-radius: 3px;
+  background: var(--track-tone);
+}
+
+.vehicle-tracks__events {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vehicle-tracks__events .vehicle-register__table {
+  margin-inline: 8px;
+}
+
+.vehicle-tracks__events :is(th, td) {
+  font-size: clamp(11px, 0.95vw, 14px);
+}
+
+.vehicle-tracks__event--selected {
+  background: var(--info-bg);
+}
+
+.vehicle-tracks__sequence {
+  display: inline-flex;
+  min-width: 22px;
+  min-height: 22px;
+  justify-content: center;
+  align-items: center;
+  padding: 1px 5px;
+  border: 1px solid var(--track-tone);
+  border-radius: 20px;
+  color: var(--auth-label);
+  font-weight: 750;
+}
+
+.vehicle-tracks__sequence:where(.vehicle-track-tone--start, .vehicle-track-tone--end) {
+  background: var(--track-tone);
+  color: white;
+}
+
+.vehicle-tracks__notice {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: auto 8px 8px;
+  padding: 9px;
+  border-radius: 8px;
+  background: var(--vehicle-green-bg);
+  color: var(--vehicle-green);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+/* 이동 경로 화면의 확인 배지, 방패, 안내 문구는 테마의 주의색을 사용합니다. */
+.vehicle-tracks .vehicle-register__badge--pending,
+.vehicle-tracks .vehicle-tracks__mark--pending,
+.vehicle-tracks__notice--pending {
+  background: var(--status-warning-bg);
+  color: var(--status-warning);
+}
+
+.vehicle-tracks__notice svg {
+  width: 21px;
+  height: 21px;
+  flex: none;
+}
+
+.vehicle-tracks__facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 10px;
+  font-size: 13px;
+}
+
+.vehicle-tracks__facts div {
+  flex: 1 1 auto;
+  padding-inline-start: 7px;
+  border-inline-start: 1px solid var(--vehicle-border);
+}
+
+.vehicle-tracks__facts div:first-child {
+  border: 0;
+}
+
+.vehicle-tracks__facts dd {
+  margin: 3px 0 0;
+  font-weight: 750;
+}
+
+.vehicle-tracks__facts--route svg {
+  width: 19px;
+}
+
+.vehicle-tracks__empty {
+  margin: 0;
+  padding: 28px 12px;
+  color: var(--auth-muted);
+  text-align: center;
+}
+
+/* 등록 조회와 하단 여백을 맞추고, 남는 높이는 지도와 이벤트 목록이 있는 줄에 배분합니다. */
+@media (width > 1250px) {
+  .ops-workspace:has(> .ops-main > .vehicle-tracks),
+  .ops-main:has(> .vehicle-tracks),
+  .vehicle-register.vehicle-tracks {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .ops-main:has(> .vehicle-tracks),
+  .vehicle-register.vehicle-tracks,
+  .vehicle-tracks__main {
+    flex: 1;
+  }
+
+  .ops-main:has(> .vehicle-tracks) {
+    padding-block-end: 20px;
+  }
+}
+
+/* 작은 화면에서는 지도와 이벤트를 한 열에 배치하고, 날짜 입력은 공간에 맞춰 줄을 나눕니다. */
+@media (width <= 1150px) {
+  .vehicle-tracks__filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .vehicle-tracks__main,
+  .vehicle-tracks__footer {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (width <= 570px) {
+  .vehicle-tracks__filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .vehicle-tracks__date {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+
+  .vehicle-tracks__date strong {
+    grid-column: 1 / -1;
+  }
+}

@@ -1,0 +1,341 @@
+/* 화면의 상태와 그래프는 main.css에 정의한 공통 팔레트를 사용합니다. */
+
+/* 아이콘 너비 15px과 글자 간격 4px을 양쪽 여백에 나눠 기존 버튼 크기를 유지합니다. */
+.hub-detections .hub-plate__detail-button {
+  min-block-size: 21px;
+  padding-inline: 15.5px;
+}
+
+/* 상단에는 다섯 개 집계, 중간에는 시설 모니터링과 차량 상세를 시안처럼 좌우로 배치합니다. */
+.hub-detections__summary {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.hub-detections__summary .facility-overview__stat {
+  min-height: 88px;
+}
+
+.hub-detections__summary :where(h2) {
+  font-size: clamp(13px, 1.14vw, 18px);
+}
+
+.hub-detections__summary .facility-tone--inspection strong {
+  color: var(--facility-color);
+}
+
+.hub-detections__body,
+.hub-detections__monitor,
+.hub-detections__bottom {
+  display: grid;
+  gap: 10px;
+}
+
+.hub-detections__body {
+  grid-template-columns: minmax(0, 2fr) minmax(276px, 1fr);
+  align-items: stretch;
+}
+
+.hub-detections__left {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+}
+
+.hub-detections__monitor {
+  grid-template-columns: minmax(0, 1.75fr) minmax(155px, 1fr);
+  padding: 7px;
+}
+
+.hub-detections .hub-detections__camera {
+  min-height: 220px;
+  border-radius: 8px;
+}
+
+.hub-detections .hub-plate__camera--expanded {
+  min-height: 0;
+}
+
+.hub-detections__equipment {
+  min-width: 0;
+  padding: 6px 7px;
+  border: 1px solid var(--vehicle-border);
+  border-radius: 7px;
+}
+
+.hub-detections__equipment h3,
+.hub-detections__equipment li {
+  display: flex;
+  align-items: center;
+  gap: 4px 6px;
+}
+
+.hub-detections__equipment h3 {
+  justify-content: space-between;
+  font-size: 16px;
+}
+
+.hub-detections__equipment ul,
+.hub-detections__visits ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hub-detections__equipment li {
+  padding: 5px 0;
+  border-top: 1px solid var(--vehicle-border);
+  font-size: 12px;
+}
+
+.hub-detections__equipment :where(li) svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: var(--auth-label);
+}
+
+.hub-detections__equipment li .facility-overview__badge {
+  min-width: 0;
+  margin-inline-start: auto;
+}
+
+.hub-detections__selected {
+  background: var(--info-bg);
+}
+
+.hub-detections :where(table) {
+  font-size: clamp(11px, 0.91vw, 14px);
+}
+
+.hub-detections__bottom {
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+}
+
+/* 두 하단 카드가 같은 높이를 쓰고, 표와 그래프가 헤더 아래 공간을 함께 채웁니다. */
+.hub-detections__bottom > .vehicle-register__results {
+  display: flex;
+  flex-direction: column;
+}
+
+.hub-detections__bottom .vehicle-register__table {
+  display: flex;
+  flex: 1 0 auto;
+}
+
+.hub-detections__bottom .vehicle-register__table tr {
+  height: 34px;
+}
+
+.hub-detections__chart {
+  min-height: 132px;
+  flex: 1 0 132px;
+  margin-top: 9px;
+}
+
+.hub-detections__detail {
+  display: flex;
+  flex-direction: column;
+}
+
+.hub-detections__identity {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  padding: 9px;
+}
+
+.hub-detections__detail :where(h3) {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  margin: 0 0 5px;
+  font-size: 16px;
+}
+
+.hub-detections__detail :where(h3, button, p) svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.hub-detections__properties {
+  margin: 2px 8px 8px;
+}
+
+.hub-detections__reason {
+  margin: 2px 8px;
+  padding: 8px;
+  border: 1px solid var(--vehicle-danger-bg);
+  border-radius: 8px;
+  background: var(--status-danger-bg);
+}
+
+.hub-detections__reason p {
+  display: flex;
+  gap: 6px;
+  align-items: start;
+  margin: 0;
+  font-size: 14px;
+}
+
+.hub-detections__reason :where(p) svg {
+  color: var(--vehicle-danger);
+}
+
+.hub-detections__actions-log,
+.hub-detections__visits,
+.hub-detections__form,
+.hub-detections__detail-footer {
+  margin: 8px;
+  padding-top: 7px;
+  border-top: 1px solid var(--vehicle-border);
+}
+
+.hub-detections__actions-log :where(td) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.hub-detections__visits li {
+  padding-block: 4px;
+  font-size: 13px;
+}
+
+.hub-detections__form {
+  display: grid;
+  gap: 6px;
+}
+
+.hub-detections__form label {
+  display: grid;
+  gap: 2px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.hub-detections__buttons {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.hub-detections__buttons button {
+  display: inline-flex;
+  min-height: 34px;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--auth-border);
+  border-radius: 6px;
+  background: var(--vehicle-panel);
+  color: inherit;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.hub-detections__buttons .hub-issue__primary {
+  border-color: var(--auth-action);
+  background: var(--auth-action);
+  color: white;
+}
+
+.hub-detections__detail-footer {
+  margin-top: auto;
+}
+
+.hub-detections__detail .hub-issue__message {
+  margin: 4px 8px;
+}
+
+/* 사진 아래쪽을 덜어 목록과 상세 카드가 차량 등록 조회와 같은 하단 여백에 닿게 합니다. */
+@media (width > 1250px) {
+  .ops-workspace:has(> .ops-main > .hub-detections),
+  .ops-main:has(> .hub-detections),
+  .vehicle-register.hub-detections {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .ops-main:has(> .hub-detections),
+  .vehicle-register.hub-detections,
+  .hub-detections__body {
+    flex: 1;
+  }
+
+  .ops-main:has(> .hub-detections) {
+    padding-block-end: 20px;
+  }
+
+  .hub-detections__left {
+    grid-template-rows: auto auto 1fr;
+  }
+
+  .hub-detections .hub-detections__camera:not(.hub-plate__camera--expanded) {
+    --hub-camera-height: clamp(220px, calc(100svh - 720px), 360px);
+
+    height: var(--hub-camera-height);
+    align-items: start;
+  }
+
+  .hub-detections__camera:not(.hub-plate__camera--expanded) .hub-plate__camera-frame {
+    width: min(100%, calc((var(--hub-camera-height) + 50px) * 1.5));
+  }
+}
+
+/* 화면이 낮을 때는 카드 하단을 화면에 맞추고, 추가 이력이나 양식은 카드 영역에서 스크롤합니다. */
+@media (width > 1250px) and (height <= 980px) {
+  .ops-workspace:has(> .ops-main > .hub-detections) {
+    block-size: 100svh;
+  }
+
+  .ops-main:has(> .hub-detections) {
+    min-block-size: 0;
+    padding-block-end: calc(20px / 0.94);
+    zoom: 0.94;
+  }
+
+  .vehicle-register.hub-detections,
+  .hub-detections__body {
+    min-block-size: 0;
+  }
+
+  .hub-detections__body {
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .hub-detections__left,
+  .hub-detections__detail {
+    overflow-y: auto;
+  }
+
+  .hub-detections .vehicle-register__table :is(th, td) {
+    padding-block: 4px;
+  }
+}
+
+/* 좁은 화면에서는 작업 영역을 한 열로 바꾸고, 목록 표는 기존 가로 스크롤을 사용합니다. */
+@media (width <= 1250px) {
+  .hub-detections__body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (width <= 1000px) {
+  .hub-detections__summary {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (width <= 650px) {
+  .hub-detections__monitor,
+  .hub-detections__bottom {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hub-detections__summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

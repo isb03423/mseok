@@ -1,0 +1,125 @@
+/* 화면의 상태와 그래프는 main.css에 정의한 공통 팔레트를 사용합니다. */
+
+/* 공통 차량 조회 카드와 시설 상태색을 사용합니다. 시안처럼 유형별 집계와 상세는 중간 행에 나란히 둡니다. */
+.admin-violations__middle {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 10px;
+}
+
+.admin-violations__panel {
+  padding: 10px 12px;
+}
+
+:where(.admin-violations) .facility-tone--inspection strong {
+  color: var(--facility-color);
+}
+
+/* 행마다 왼쪽 유형명, 가운데 막대 트랙, 오른쪽 건수가 같은 높이로 맞물리게 합니다. */
+.violation-bars {
+  position: relative;
+
+  --violation-row-height: 36px;
+  --violation-track-start: max(116px, 44%);
+  --violation-count-width: 43px;
+
+  margin-top: 9px;
+}
+
+.violation-bars__labels {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.violation-bars__labels li {
+  display: flex;
+  height: var(--violation-row-height);
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--vehicle-border);
+  font-size: clamp(12px, 1.05vw, 16px);
+  font-weight: 650;
+}
+
+.violation-bars .violation-bars__chart {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: var(--violation-track-start);
+  width: calc(100% - var(--violation-track-start) - var(--violation-count-width));
+  height: calc(var(--violation-row-height) * var(--violation-chart-rows));
+}
+
+.violation-detail {
+  overflow: hidden;
+  margin: 8px 0 0;
+  border: 1px solid var(--vehicle-border);
+  border-radius: 8px;
+}
+
+.violation-detail > div {
+  display: grid;
+  grid-template-columns: minmax(77px, 0.6fr) minmax(0, 1.4fr);
+}
+
+.violation-detail > div + div {
+  border-top: 1px solid var(--vehicle-border);
+}
+
+.violation-detail :is(dt, dd) {
+  margin: 0;
+  padding: 8px;
+  font-size: clamp(12px, 1.08vw, 15px);
+}
+
+.violation-detail dt {
+  background: var(--ops-header);
+  font-weight: 750;
+}
+
+.violation-detail dd {
+  overflow-wrap: anywhere;
+}
+
+.violation-detail__missing {
+  color: var(--vehicle-danger);
+  font-weight: 750;
+}
+
+/* 선택된 행은 배경으로 구분합니다. 버튼의 선택 상태도 함께 표시해 키보드와 보조기기로 확인할 수 있습니다. */
+.violation-row--selected {
+  background: var(--auth-hover);
+}
+
+.admin-violations .vehicle-register__table :is(th, td) {
+  padding-block: 7px;
+}
+
+.admin-violations .vehicle-register__table tbody tr:has(button) {
+  cursor: pointer;
+}
+
+/* 페이지마다 내용 길이와 건수가 달라도 같은 열 너비와 행 높이를 사용합니다. */
+@media (width > 1250px) {
+  .admin-violations .vehicle-register__table table {
+    table-layout: fixed;
+  }
+
+  .admin-violations .vehicle-register__table thead th:nth-child(2) {
+    width: 33%;
+  }
+
+  .admin-violations .vehicle-register__table thead th:nth-child(3) {
+    width: 20%;
+  }
+
+  .admin-violations .vehicle-register__results > .vehicle-register__table tr {
+    height: 40px;
+  }
+}
+
+@media (width <= 960px) {
+  .admin-violations__middle {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

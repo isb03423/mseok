@@ -1,0 +1,111 @@
+/* 화면의 상태와 그래프는 main.css에 정의한 공통 팔레트를 사용합니다. */
+
+/* 등록 조회 화면의 카드·테이블 스타일을 함께 사용하고, 출입 이력용 필터 배치와 상태색만 추가합니다. */
+.vehicle-visits__filters {
+  grid-template-columns: minmax(330px, 1.65fr) repeat(2, minmax(130px, 0.9fr)) minmax(160px, 1fr);
+  align-items: center;
+}
+
+.vehicle-visits__filters label,
+.vehicle-visits__range {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 7px;
+  align-items: center;
+  font-size: 14px;
+  font-weight: var(--vehicle-filter-weight);
+  white-space: nowrap;
+}
+
+.vehicle-visits__range {
+  grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
+}
+
+.vehicle-visits__actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.vehicle-visits__actions button,
+.vehicle-visits__sort {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.vehicle-visits__reset {
+  min-height: 38px;
+  padding: 5px 8px;
+  border: 1px solid var(--auth-border);
+  border-radius: 7px;
+  background: var(--vehicle-panel);
+  color: inherit;
+}
+
+.vehicle-visits__filters .vehicle-register__notice {
+  grid-column: 1 / -1;
+}
+
+.vehicle-visits__change {
+  color: var(--vehicle-green);
+  font-size: 13px;
+}
+
+.vehicle-visits__sort {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-weight: inherit;
+}
+
+.vehicle-visits__sort svg,
+.vehicle-visits__status svg {
+  width: 14px;
+  height: 14px;
+}
+
+.vehicle-visits__badge--blue {
+  background: var(--info-bg);
+  color: var(--info-text);
+}
+
+.vehicle-visits__badge--purple {
+  background: color-mix(in srgb, var(--chart-purple) 20%, var(--auth-surface));
+  color: var(--auth-label);
+}
+
+.vehicle-visits__status {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+
+/* 조건 컴포넌트가 너무 좁아지면 줄을 나눕니다. 표는 공통 스타일에 따라 가로로 스크롤할 수 있습니다. */
+@media (width <= 1170px) {
+  .vehicle-visits__filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .vehicle-visits__range {
+    grid-column: 1 / -1;
+    grid-template-columns: auto minmax(120px, 1fr) auto minmax(120px, 1fr);
+  }
+}
+
+@media (width <= 520px) {
+  .vehicle-visits__filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .vehicle-visits__range {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+
+  .vehicle-visits__range span:first-child {
+    grid-column: 1 / -1;
+  }
+}

@@ -1,0 +1,414 @@
+<!-- 운전자 로그인 관련 화면 -->
+
+<script setup>
+import { ChevronDown } from 'lucide-vue-next'
+import { computed, nextTick, reactive, ref } from 'vue'
+import AuthBrand from '../components/AuthBrand.vue'
+import DisinfectionCertificate from '../components/DisinfectionCertificate.vue'
+import { createDriverDemoApi } from '../api/driverDemoApi.js'
+import DriverVehicleCard from '../components/DriverVehicleCard.vue'
+
+// 화면 상태 이름과 제목을 연결합니다. 같은 경로에서 screen 값에 따라 다른 단계가 열립니다.
+const TITLES = {
+  home: '운전자 서비스 조회',
+  pass: 'PASS 본인인증',
+  certificate: '내 소독필증',
+  history: '발급 이력 조회',
+  vehicles: '내 차량 관리',
+  register: '차량 등록',
+  complete: '등록 신청 완료',
+}
+const VEHICLE_TYPES = ['가축 운반차량', '사료 운반차량', '기타 차량']
+// 첫 화면은 서비스 선택입니다. heading은 단계 이동 후 포커스를 받을 제목 요소입니다.
+const screen = ref('home')
+const heading = ref(null)
+// 소독필증 조회와 차량 등록 중 사용자가 인증 전에 선택한 작업을 기억합니다.
+const target = ref({ action: 'certificate', back: 'home', plate: '' })
+// 같은 등록·상세 화면을 여러 곳에서 열 수 있어, 뒤로 또는 닫기를 눌렀을 때 돌아갈 위치를 기억합니다.
+const fromVehicles = ref(false)
+// 월을 선택하면 해당 월 기록만 남깁니다. 비어 있으면 선택된 차량의 전체 이력을 보여줍니다.
+const historyFrom = ref('certificate')
+// 이력에서 특정 필증을 골랐다면 그 항목을, 처음 조회했다면 가장 최근 항목을 표시합니다.
+const certificateFrom = ref('home')
+const viewingHistoryRecord = ref(false)
+// 차량·이력 선택값과 월 필터는 화면이 그려지는 동안 유지됩니다.
+const selectedVehicle = ref('')
+const selectedRecord = ref('')
+const month = ref('')
+const submittedPlate = ref('')
+const message = ref('')
+// 입력 중인 차량 정보입니다. v-model로 입력값과 연결하며, 폼을 다시 열 때 초기화합니다.
+const draft = reactive({
+  plate: '',
+  type: VEHICLE_TYPES[0],
+  owner: '',
+  company: '',
+  consent: false,
+})
+// 차량·필증 데이터는 더미 API에서 가져옵니다. 화면은 입력과 단계 전환을 맡습니다.
+const api = createDriverDemoApi()
+// 차량 목록은 인증을 완료한 뒤 조회하고, 등록 후 다시 읽습니다.
+const vehicles = ref([])
+const records = computed(() =>
+  api.listCertificates(selectedVehicle.value || vehicles.value[0]?.plate),
+)
+const history = computed(() =>
+  records.value.filter((record) => !month.value || record.month === month.value),
+)
+// 목록의 요약 정보와 별도로, 현재 선택한 필증의 상세를 조회합니다.
+const certificate = computed(() => {
+  const record = selectedRecord.value
+    ? records.value.find((item) => item.id === selectedRecord.value)
+    : records.value[0]
+  return record ? api.getCertificate(record.id) : null
+})
+// 조회한 상세값을 공통 양식의 항목에 맞춰 전달합니다.
+const certificateDetails = computed(() => {
+  const record = certificate.value
+  if (!record) return null
+  return {
+    name: record.name,
+    plate: record.plate,
+    phone: record.phone,
+    purpose: record.type,
+    route: record.route,
+    facility: record.site,
+    date: record.date,
+    treatment: record.treatment,
+    region: record.city,
+    completion: '완료',
+    validity: record.date + ' ~ ' + record.validUntil + ' (7일)',
+  }
+})
+
+// 단계가 바뀌면 이전 안내를 지웁니다. 새 제목이 그려진 다음 포커스를 이동합니다.
+async function show(next) {
+  screen.value = next
+  message.value = ''
+  await nextTick()
+  heading.value?.focus()
+}
+
+// 진입 위치를 기억하고, 이전 입력값이 다음 신청에 남지 않도록 폼을 비웁니다.
+function openRegistration(backToVehicles = false) {
+  fromVehicles.value = backToVehicles
+  Object.assign(draft, {
+    plate: '',
+    type: VEHICLE_TYPES[0],
+    owner: '',
+    company: '',
+    consent: false,
+  })
+  show('register')
+}
+
+// 조회할 차량과 돌아갈 위치를 설정합니다. 새 차량을 열 때는 이전에 고른 필증을 해제합니다.
+function openCertificate(plate = '', back = 'home') {
+  selectedVehicle.value = plate
+  selectedRecord.value = ''
+  certificateFrom.value = back
+  viewingHistoryRecord.value = false
+  show('certificate')
+}
+
+// 모의 인증을 완료한 뒤에만 선택한 작업을 엽니다.
+function completePass() {
+  const { action, back, plate } = target.value
+  vehicles.value = api.listVehicles()
+  if (action === 'register') openRegistration(back === 'vehicles')
+  else if (action === 'history') openHistory(back, plate)
+  else openCertificate(plate, back)
+}
+
+// 새 조회나 등록을 시작할 때마다 인증 화면을 엽니다. 닫으면 작업을 선택했던 화면으로 돌아갑니다.
+function startService(action, plate = '') {
+  target.value = { action, back: screen.value, plate }
+  show('pass')
+}
+
+// 상세에서 이력으로 복귀하는 경우 기존 월 필터와 돌아갈 위치를 유지합니다.
+function openHistory(back, plate = selectedVehicle.value) {
+  if (viewingHistoryRecord.value) {
+    show('history')
+    return
+  }
+  historyFrom.value = back
+  selectedVehicle.value = plate
+  month.value = ''
+  show('history')
+}
+
+// 이력 항목의 번호로 필증을 찾고, 닫기 버튼이 이력 화면으로 돌아가도록 기록합니다.
+function selectRecord(id) {
+  selectedRecord.value = id
+  viewingHistoryRecord.value = true
+  show('certificate')
+}
+
+// 이력 선택을 해제한 뒤 이력에 들어오기 직전 화면으로 돌아갑니다.
+function closeHistory() {
+  viewingHistoryRecord.value = false
+  selectedRecord.value = ''
+  show(historyFrom.value)
+}
+
+// 한글 조합이 끝난 뒤 지역명과 뒷번호 앞에 공백을 넣고, 커서는 원래 글자 뒤에 둡니다.
+function updatePlate(event) {
+  if (event.isComposing) return
+  const input = event.target
+  const compact = input.value.replace(/\s/g, '')
+  const parts = /^([가-힣]*)(\d{1,3})([가-힣]?)(\d{0,4})$/.exec(compact)
+  const formatted = parts && (parts[3] || !parts[4])
+    ? [parts[1], parts[2] + parts[3], parts[4]].filter(Boolean).join(' ')
+    : input.value
+
+  if (input.value !== formatted) {
+    const charactersBeforeCursor = input.value.slice(0, input.selectionStart).replace(/\s/g, '').length
+    const previousCharacter = [...formatted.matchAll(/\S/g)][charactersBeforeCursor - 1]
+    const cursor = previousCharacter ? previousCharacter.index + 1 : 0
+    input.value = formatted
+    input.setSelectionRange(cursor, cursor)
+  }
+  draft.plate = formatted
+}
+
+// 등록 시 공백을 제거하고 완성된 차량번호 형식과 중복 여부를 검사합니다.
+function registerVehicle() {
+  const compact = draft.plate.replace(/\s/g, '')
+  const parts = /^([가-힣]*)(\d{2,3}[가-힣])(\d{4})$/.exec(compact)
+  if (!parts) {
+    message.value = '차량번호 형식을 확인해 주세요. 예: 12가 3456, 012가 3456, 서울 12가 3456'
+    return
+  }
+  // 지역명과 숫자 부분을 문자열로 유지해 앞자리 0이 사라지지 않게 합니다.
+  const plate = parts.slice(1).filter(Boolean).join(' ')
+  if (api.checkVehicle(plate).registered) {
+    message.value = '이미 등록했거나 등록 신청 중인 차량입니다.'
+    return
+  }
+  // 중복 확인을 통과하면 명세의 등록 요청에 해당하는 데이터를 보내고, 차량 목록을 다시 읽습니다.
+  api.registerVehicle({
+    plateNumber: plate,
+    type: draft.type,
+    owner: draft.owner,
+    company: draft.company,
+    consent: draft.consent,
+  })
+  vehicles.value = api.listVehicles()
+  submittedPlate.value = plate
+  show('complete')
+}
+</script>
+
+<template>
+  <main class="admin-auth driver-auth">
+    <section
+      class="admin-auth__panel driver-panel"
+      :class="'driver-panel--' + screen"
+      aria-labelledby="driver-heading"
+    >
+      <!-- 화면 단계와 관계없이 카드 상단에 공통 로고를 표시합니다. -->
+      <AuthBrand />
+      <h1 id="driver-heading" ref="heading" tabindex="-1">{{ TITLES[screen] }}</h1>
+
+      <!-- 서비스 선택과 PASS 모의 인증 화면은 공통 배치를 사용합니다. -->
+      <template v-if="screen === 'home' || screen === 'pass'">
+        <div class="driver-intro">
+          <span v-if="screen === 'home'" class="driver-shield" aria-hidden="true">
+            <svg
+              viewBox="0 0 48 48"
+              width="48"
+              height="48"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M24 3 42 11v12c0 10-7 18-18 22C13 41 6 33 6 23V11Z" />
+              <path d="m17 25 5 5 8-11" />
+            </svg>
+          </span>
+          <span v-else class="driver-phone" aria-hidden="true"></span>
+          <h2>{{ screen === 'home' ? '운전자 서비스' : '인증 진행 중' }}</h2>
+          <p v-if="screen === 'home'">이용하실 서비스를 선택해주세요</p>
+          <template v-else>
+            <p>PASS 인증을 시연합니다. 인증 완료를 눌러주세요.</p>
+          </template>
+        </div>
+        <div class="driver-intro__actions">
+          <template v-if="screen === 'home'">
+            <button class="admin-auth__action" @click="startService('certificate')">
+              소독필증 조회 &gt;
+            </button>
+            <button
+              class="admin-auth__action admin-auth__action--secondary"
+              @click="startService('register')"
+            >
+              차량 등록 &gt;
+            </button>
+          </template>
+          <template v-else>
+            <button class="admin-auth__action" @click="completePass">인증 완료</button>
+            <button
+              class="admin-auth__action admin-auth__action--secondary"
+              @click="show(target.back)"
+            >
+              닫기
+            </button>
+          </template>
+        </div>
+        <p v-if="screen === 'home'" class="driver-note">회원가입 없이 이용하실 수 있습니다.</p>
+      </template>
+
+      <!-- required가 필수 항목 입력을 검사합니다. submit.prevent로 페이지 이동 없이 신청을 처리합니다. -->
+      <template v-else-if="screen === 'register'">
+        <form class="admin-auth__identity driver-registration" @submit.prevent="registerVehicle">
+          <label class="admin-auth__field"
+            >차량번호 *
+            <input
+              id="driver-plate"
+              :value="draft.plate"
+              placeholder="차량번호를 입력해 주세요."
+              aria-describedby="driver-plate-hint"
+              required
+              @input="updatePlate"
+              @compositionend="updatePlate"
+            />
+            <small id="driver-plate-hint">
+              지역명이 있으면 함께 입력해 주세요. 예: 12가 3456, 012가 3456, 서울 12가 3456
+            </small>
+          </label>
+          <label class="admin-auth__field"
+            >차량 유형 *
+            <span class="driver-registration__type">
+              <select v-model="draft.type" required>
+                <option v-for="type in VEHICLE_TYPES" :key="type">{{ type }}</option>
+              </select>
+              <ChevronDown class="driver-registration__type-arrow" :size="18" aria-hidden="true" />
+            </span>
+          </label>
+          <fieldset>
+            <legend>차량 명의 *</legend>
+            <label class="admin-auth__choice">
+              <input v-model="draft.owner" type="radio" name="owner" value="self" required />본인
+              명의
+            </label>
+            <label class="admin-auth__choice">
+              <input v-model="draft.owner" type="radio" name="owner" value="other" required />업체
+              및 타인 명의
+            </label>
+          </fieldset>
+          <label class="admin-auth__field"
+            >소속 업체 (선택)
+            <input
+              v-model.trim="draft.company"
+              autocomplete="organization"
+              placeholder="업체명을 입력해 주세요."
+            />
+          </label>
+          <label class="admin-auth__choice">
+            <input v-model="draft.consent" type="checkbox" required />개인정보 수집 및 이용에
+            동의합니다.
+          </label>
+          <button class="admin-auth__action">등록 정보 확인</button>
+        </form>
+        <button class="admin-auth__back" @click="show(fromVehicles ? 'vehicles' : 'home')">
+          뒤로
+        </button>
+      </template>
+
+      <!-- 방금 신청한 차량번호를 확인하고 내 차량 관리로 이동할 수 있습니다. -->
+      <template v-else-if="screen === 'complete'">
+        <div class="admin-auth__result driver-complete">
+          <span class="admin-auth__check" aria-hidden="true">✓</span>
+          <p>차량등록 신청이 완료되었습니다.</p>
+          <p class="driver-note">등록 확인후 해당차량의<br />소독필증을 조회할 수 있습니다.</p>
+        </div>
+        <div class="admin-auth__masked driver-plate">
+          <span>신청 차량번호</span><strong>{{ submittedPlate }}</strong>
+        </div>
+        <button class="admin-auth__action" @click="show('vehicles')">내 차량 관리</button>
+      </template>
+
+      <!-- 차량번호를 각 카드의 고유 key로 사용합니다. 카드가 보낸 이벤트는 이 화면에서 처리합니다. -->
+      <template v-else-if="screen === 'vehicles'">
+        <h2 class="driver-vehicles__title">등록 차량</h2>
+        <div class="driver-vehicles__list">
+          <DriverVehicleCard
+            v-for="vehicle in vehicles"
+            :key="vehicle.plate"
+            :vehicle="vehicle"
+            @certificate="startService('certificate', vehicle.plate)"
+            @history="startService('history', vehicle.plate)"
+          />
+        </div>
+        <div class="driver-vehicles__footer">
+          <button class="admin-auth__action" @click="startService('register')">
+            + 차량 추가 등록
+          </button>
+          <p class="driver-note">회원가입 없이 이용하실 수 있습니다.</p>
+          <button class="admin-auth__back" @click="show('home')">운전자 서비스로</button>
+        </div>
+      </template>
+
+      <!-- 필증이 있는 경우에만 상세 표를 그리고, 행 제목의 scope로 값과 제목을 연결합니다. -->
+      <template v-else-if="screen === 'certificate'">
+        <label class="admin-auth__field driver-certificate__select"
+          >차량 선택
+          <select v-model="selectedVehicle" @change="selectedRecord = ''">
+            <option value="" disabled>차량 조회</option>
+            <option v-for="vehicle in vehicles" :key="vehicle.plate">{{ vehicle.plate }}</option>
+          </select>
+        </label>
+        <DisinfectionCertificate
+          v-if="certificate"
+          :serial="certificate.id"
+          :details="certificateDetails"
+        />
+        <p v-else class="admin-auth__message" role="status">
+          이 차량의 발급된 소독필증이 없습니다.
+        </p>
+        <div class="driver-certificate__actions">
+          <button class="admin-auth__action" @click="openHistory('certificate')">
+            이전 소독필증 보기
+          </button>
+          <button
+            class="admin-auth__action admin-auth__action--secondary"
+            @click="show(viewingHistoryRecord ? 'history' : certificateFrom)"
+          >
+            닫기
+          </button>
+        </div>
+      </template>
+
+      <!-- 월을 바꾸면 계산된 이력 목록이 갱신됩니다. 각 행은 해당 필증을 여는 버튼입니다. -->
+      <template v-else>
+        <label class="admin-auth__field driver-history__select"
+          >조회 기간
+          <select v-model="month">
+            <option value="">기간 선택</option>
+            <option value="2026.12">2026년 12월</option>
+            <option value="2026.11">2026년 11월</option>
+          </select>
+        </label>
+        <button
+          v-for="record in history"
+          :key="record.id"
+          class="driver-history__record"
+          @click="selectRecord(record.id)"
+        >
+          <span>{{ record.date }}</span><span class="driver-badge">발급 완료</span>
+          <span class="driver-history__site">{{ record.site }}</span><span aria-hidden="true"
+            >›</span
+          >
+        </button>
+        <p v-if="!history.length" class="admin-auth__message" role="status">
+          선택한 기간의 발급 이력이 없습니다.
+        </p>
+        <button class="admin-auth__back" @click="closeHistory">뒤로</button>
+      </template>
+      <p v-if="message" class="admin-auth__message" role="status">{{ message }}</p>
+    </section>
+  </main>
+</template>

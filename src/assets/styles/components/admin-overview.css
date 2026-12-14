@@ -1,0 +1,672 @@
+/* 화면의 상태와 그래프는 main.css에 정의한 공통 팔레트를 사용합니다. */
+
+/* 기존 라이트·다크 변수와 같은 색상 모드를 사용해 종합현황 카드와 차트 색을 함께 전환합니다. */
+.ops-main--overview {
+  padding-block: 10px 24px;
+}
+
+.ops-main--overview h1 {
+  font-size: clamp(27px, 2.5vw, 37px);
+  line-height: 1.2;
+}
+
+/* 두 데스크톱 종합현황에 같은 축척과 하단 여백을 적용합니다. */
+@media (width > 1250px) {
+  .ops-workspace:has(> .ops-main--overview),
+  .ops-main--overview,
+  .ops-main--overview > .hub-overview,
+  .admin-overview:not(.hub-overview):has(> .overview-bottom),
+  .admin-overview:not(.hub-overview) > .overview-bottom > .overview-card,
+  .admin-overview:not(.hub-overview) > .overview-bottom .overview-stats {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .ops-main--overview {
+    padding-block-end: calc(20px / 0.9);
+    zoom: 0.9;
+  }
+
+  .ops-main--overview,
+  .ops-main--overview > .hub-overview,
+  .admin-overview:not(.hub-overview):has(> .overview-bottom),
+  .admin-overview:not(.hub-overview) > .overview-bottom,
+  .admin-overview:not(.hub-overview) > .overview-bottom :is(.overview-stats, .overview-bars, .overview-table) {
+    flex: 1;
+  }
+
+  .admin-overview:not(.hub-overview) > .overview-bottom .overview-table {
+    display: flex;
+  }
+
+  .admin-overview:not(.hub-overview) > .overview-bottom .overview-bars {
+    flex-basis: auto;
+  }
+}
+
+.overview-intro {
+  margin: 4px 0 17px;
+  color: var(--auth-label);
+  font-size: clamp(14px, 1.25vw, 17px);
+  font-weight: 500;
+}
+
+.admin-overview {
+  display: grid;
+  gap: 10px;
+
+  --overview-panel: var(--auth-surface);
+  --overview-line: var(--auth-border);
+  --overview-green: var(--status-normal);
+  --overview-mint: var(--status-normal-bg);
+  --overview-blue: var(--chart-4);
+  --overview-red: var(--status-danger);
+  --overview-yellow: var(--status-warning);
+  --overview-muted: var(--auth-muted);
+}
+
+/* minmax(0, 1fr)은 긴 카드 내용이 열을 밀어내지 않게 합니다. 좁은 화면에서는 아래에서 열 수를 줄입니다. */
+.overview-kpis,
+.overview-middle,
+.overview-bottom,
+.overview-facility-stack {
+  display: grid;
+  gap: 10px;
+}
+
+.overview-kpis {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.overview-middle {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 1fr);
+}
+
+.overview-bottom {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+}
+
+.overview-card {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--overview-line);
+  border-radius: 14px;
+  background: var(--overview-panel);
+  box-shadow: 0 2px 5px rgb(35 59 80 / 8%);
+}
+
+.overview-card h2 {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0;
+  font-size: clamp(15px, 1.35vw, 21px);
+  line-height: 1.25;
+}
+
+.overview-card :where(h2) svg {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  color: var(--auth-label);
+}
+
+.overview-kpi {
+  position: relative;
+  min-height: 131px;
+  padding: 12px clamp(9px, 1.15vw, 18px);
+}
+
+.overview-kpi :where(h2) svg {
+  color: var(--overview-green);
+}
+
+.overview-kpi__number {
+  position: relative;
+  z-index: 1;
+  margin-top: 8px;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.overview-kpi__number strong {
+  font-size: clamp(23px, 2.35vw, 36px);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.overview-kpi__icon {
+  position: absolute;
+  inset-block-start: 42px;
+  inset-inline-end: 9px;
+  display: grid;
+  width: clamp(33px, 4.2vw, 62px);
+  aspect-ratio: 1;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--overview-mint);
+  color: var(--overview-green);
+  opacity: 0.8;
+}
+
+.overview-kpi__icon svg {
+  width: 55%;
+  height: auto;
+}
+
+.overview-kpi p {
+  position: relative;
+  z-index: 1;
+  margin: 6px 0 0;
+  color: var(--overview-green);
+  font-size: clamp(11px, 0.98vw, 14px);
+  font-weight: 650;
+}
+
+.overview-kpi .overview-kpi__neutral {
+  color: inherit;
+}
+
+.overview-kpi--alert :is(h2 svg, p, strong, .overview-kpi__icon) {
+  color: var(--overview-red);
+}
+
+.overview-kpi--alert .overview-kpi__icon {
+  background: var(--status-danger-bg);
+}
+
+.overview-card__header {
+  display: flex;
+  min-height: 47px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 5px 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--overview-line);
+}
+
+.overview-card button,
+.overview-card select {
+  padding: 4px 8px;
+  border: 1px solid var(--overview-line);
+  border-radius: 7px;
+  background: var(--overview-panel);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.overview-card__header button {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.overview-card__header :where(button) svg {
+  width: 14px;
+  height: 14px;
+}
+
+.overview-facilities {
+  display: grid;
+  min-height: 140px;
+  grid-template-columns: minmax(72px, 0.84fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+}
+
+/* conic-gradient의 각 구간으로 운영 상태 비율을 그리고, 가운데에 전체 개소를 표시합니다. */
+.overview-donut {
+  position: relative;
+  display: grid;
+  width: min(100%, 142px);
+  aspect-ratio: 1;
+  place-items: center;
+  justify-self: center;
+  border-radius: 50%;
+  font-size: clamp(10px, 1vw, 14px);
+  text-align: center;
+}
+
+.overview-donut__chart,
+.overview-compliance__chart {
+  position: absolute;
+  inset: 0;
+}
+
+.overview-donut__center {
+  position: relative;
+  pointer-events: none;
+  display: grid;
+  width: 73%;
+  aspect-ratio: 1;
+  align-content: center;
+  border-radius: 50%;
+  background: var(--overview-panel);
+  line-height: 1.15;
+}
+
+.overview-donut br {
+  display: none;
+}
+
+.overview-donut strong {
+  font-size: clamp(20px, 2vw, 29px);
+}
+
+.overview-legend {
+  display: grid;
+  gap: 9px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: clamp(11px, 1.03vw, 15px);
+}
+
+.overview-legend li {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr);
+  align-items: center;
+  gap: 1px 5px;
+}
+
+.overview-legend strong {
+  grid-column: 2;
+}
+
+.overview-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  background: var(--status-normal);
+}
+
+.overview-dot--yellow {
+  background: var(--overview-yellow);
+}
+
+.overview-dot--red {
+  background: var(--overview-red);
+}
+
+.overview-compliance {
+  padding: 12px;
+}
+
+.overview-compliance__bar {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 2px 9px;
+  border-radius: 12px;
+  overflow: hidden;
+  color: white;
+  font-size: clamp(10px, 1vw, 13px);
+  font-weight: 700;
+}
+
+.overview-compliance__chart {
+  z-index: -1;
+}
+
+.overview-split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0 0;
+}
+
+.overview-split div + div {
+  padding-inline-start: 8px;
+  border-inline-start: 1px solid var(--overview-line);
+}
+
+.overview-split dt,
+.overview-map__count dt {
+  font-size: clamp(11px, 1.06vw, 14px);
+  font-weight: 650;
+}
+
+.overview-split dd,
+.overview-map__count dd {
+  margin: 0;
+  font-size: clamp(15px, 1.55vw, 23px);
+  font-weight: 800;
+}
+
+.overview-split small,
+.overview-map__count small {
+  font-size: 0.62em;
+  font-weight: 600;
+}
+
+.overview-map__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px;
+  align-items: center;
+  padding: 6px 10px;
+}
+
+.overview-map__drawing {
+  position: relative;
+  min-width: 0;
+}
+
+.overview-map__drawing > svg {
+  display: block;
+  width: 100%;
+  max-height: 310px;
+}
+
+.overview-map__land {
+  fill: var(--auth-hover);
+  stroke: var(--overview-panel);
+}
+
+.overview-map__boundary {
+  fill: none;
+  stroke: var(--overview-panel);
+}
+
+.overview-map__pin--green {
+  color: var(--overview-green);
+  fill: var(--overview-green);
+}
+
+.overview-map__pin--blue {
+  color: var(--overview-blue);
+  fill: var(--overview-blue);
+}
+
+.overview-map__zoom {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline-start: 0;
+  display: grid;
+}
+
+.overview-map__zoom button {
+  width: 28px;
+  font-size: 16px;
+}
+
+.overview-map__zoom button:disabled {
+  opacity: 0.5;
+}
+
+.overview-map__count {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--overview-line);
+  border-radius: 10px;
+}
+
+.overview-map__count div + div {
+  padding-top: 8px;
+  border-top: 1px solid var(--overview-line);
+}
+
+.overview-map__count svg,
+.overview-gps__counts svg {
+  width: 14px;
+  height: 14px;
+  vertical-align: middle;
+}
+
+.overview-gps__counts,
+.overview-gps__chart {
+  margin: 0;
+  padding: 10px;
+}
+
+.overview-gps__chart {
+  border-top: 1px solid var(--overview-line);
+}
+
+.overview-gps__chart h3 {
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+
+.overview-gps__trend {
+  width: 100%;
+  aspect-ratio: 370 / 156;
+  height: auto;
+}
+
+.overview-stats .overview-stats__chart {
+  display: block;
+  padding: 0;
+}
+
+.overview-stats {
+  padding: 8px 10px 14px;
+}
+
+.overview-stat-controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+
+.overview-stat-controls button[aria-pressed='true'] {
+  background: var(--auth-action);
+  color: white;
+}
+
+/* 막대의 높이는 데이터 값을 축 최댓값으로 나눈 비율입니다. 마지막 막대는 가장 최근 날짜입니다. */
+.overview-bars {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  height: 165px;
+  gap: 6px;
+  padding-bottom: 20px;
+}
+
+.overview-bars__axis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  text-align: end;
+  font-size: 10px;
+}
+
+.overview-bars__plot {
+  display: flex;
+  align-items: end;
+  gap: clamp(2px, 0.65vw, 10px);
+  margin: 0;
+  padding: 0 4px;
+  border-bottom: 1px solid var(--overview-muted);
+  border-left: 1px solid var(--overview-muted);
+  background: repeating-linear-gradient(
+    to top,
+    transparent 0 calc(20% - 1px),
+    var(--overview-line) calc(20% - 1px) 20%
+  );
+  list-style: none;
+}
+
+.overview-bars__plot li {
+  position: relative;
+  display: flex;
+  height: 100%;
+  min-width: 0;
+  flex: 1;
+  align-items: end;
+  justify-content: center;
+  font-size: clamp(8px, 0.8vw, 12px);
+}
+
+.overview-bars__bar {
+  position: relative;
+  width: 100%;
+  border-radius: 4px 4px 0 0;
+  background: var(--chart-1);
+}
+
+.overview-bars__plot li:last-child .overview-bars__bar {
+  background: var(--status-normal);
+}
+
+.overview-bars__bar strong {
+  position: absolute;
+  inset-block-end: calc(100% + 2px);
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.overview-bars__plot li > span {
+  position: absolute;
+  inset-block-start: calc(100% + 2px);
+}
+
+.overview-table {
+  overflow-x: auto;
+  padding: 8px 10px 12px;
+}
+
+.overview-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: clamp(11px, 0.93vw, 14px);
+  white-space: nowrap;
+}
+
+.overview-table th,
+.overview-table td {
+  padding: 7px 5px;
+  border-bottom: 1px solid var(--overview-line);
+  text-align: start;
+}
+
+.overview-table th {
+  background: var(--ops-header);
+}
+
+.overview-status {
+  padding: 2px 8px;
+  border-radius: 14px;
+  background: var(--overview-mint);
+  color: var(--overview-green);
+  font-weight: 750;
+}
+
+.overview-status--pending {
+  background: var(--status-warning-bg);
+  color: var(--status-warning);
+}
+
+/* 벨 옆 숫자와 헤더 드롭다운을 배치합니다. 작은 화면에서도 화면 너비를 넘지 않게 제한합니다. */
+.ops-header__bell {
+  position: relative;
+}
+
+.ops-header__badge {
+  position: absolute;
+  inset-block-start: -4px;
+  inset-inline-end: 0;
+  display: grid;
+  min-width: 15px;
+  height: 15px;
+  place-items: center;
+  padding-inline: 2px;
+  border-radius: 20px;
+  background: var(--status-danger);
+  color: white;
+  font-size: 10px;
+  line-height: 1;
+}
+
+.ops-header__popover--alerts {
+  width: min(380px, calc(100vw - 32px));
+  min-width: 0;
+}
+
+.ops-alerts {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ops-alerts li {
+  display: grid;
+  grid-template-columns: 9px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 0;
+  border-top: 1px solid var(--auth-border);
+  font-size: 13px;
+}
+
+.ops-alerts time {
+  color: var(--auth-muted);
+}
+
+.ops-alerts__indicator {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--chart-4);
+}
+
+.ops-alerts__indicator--urgent {
+  background: var(--status-danger);
+}
+
+.ops-alerts__indicator--warning {
+  background: var(--status-warning);
+}
+
+@media (width <= 1250px) {
+  .overview-middle {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .overview-gps {
+    grid-column: 1 / -1;
+  }
+
+  .overview-gps__chart svg {
+    max-height: 230px;
+  }
+}
+
+@media (width <= 1020px) {
+  .overview-kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .overview-bottom {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (width <= 670px) {
+  .overview-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .overview-middle {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .overview-kpi {
+    min-height: 114px;
+  }
+
+  .overview-kpi__icon {
+    opacity: 0.4;
+  }
+}

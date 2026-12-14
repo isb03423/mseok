@@ -1,0 +1,284 @@
+/* 화면의 상태와 그래프는 main.css에 정의한 공통 팔레트를 사용합니다. */
+
+/* 기존 종합현황의 카드와 테마를 재사용하고, 통계 화면의 필터와 두 열 차트만 배치합니다. */
+.biosecurity-stats > .overview-intro {
+  margin: 2px 0 4px;
+}
+
+.biosecurity-stats__controls,
+.biosecurity-stats__region,
+.biosecurity-stats__periods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.biosecurity-stats__controls {
+  justify-content: space-between;
+  padding: 8px 10px;
+}
+
+.biosecurity-stats__empty {
+  margin: 0;
+  padding: 24px 12px;
+  text-align: center;
+}
+
+.biosecurity-stats__controls :is(button, select) {
+  min-height: 35px;
+  padding-inline: 12px;
+  font-size: 14px;
+}
+
+.biosecurity-stats__periods button {
+  min-width: 57px;
+}
+
+.biosecurity-stats__periods button[aria-pressed='true'] {
+  border-color: var(--auth-action);
+  background: var(--auth-action);
+  color: white;
+}
+
+.biosecurity-stats__region button {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+}
+
+.biosecurity-stats__region svg {
+  width: 15px;
+  height: 15px;
+}
+
+.biosecurity-stats__kpis,
+.biosecurity-stats__row {
+  display: grid;
+  gap: 10px;
+}
+
+.biosecurity-stats__kpis {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.biosecurity-stats__kpis .overview-kpi {
+  min-height: 90px;
+}
+
+.biosecurity-stats__row {
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+}
+
+.biosecurity-stats {
+  --stats-complete: var(--status-normal);
+  --stats-pending: var(--status-warning);
+  --stats-suspected: var(--status-danger);
+  --stats-entries: var(--chart-5);
+  --stats-certificates: var(--chart-teal);
+}
+
+/* ECharts가 카드 너비에 맞춰 그래프와 축을 다시 배치합니다. */
+.biosecurity-stats__chart {
+  padding: 7px 10px 9px;
+}
+
+/* 막대그래프와 꺾은선 그래프는 카드 너비를 채우되 세로 높이는 같은 기준을 적용합니다. */
+.biosecurity-stats__chart .biosecurity-stats__responsive-chart {
+  height: clamp(174px, 18vw, 220px);
+}
+
+.biosecurity-stats__bar-legend {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 3px;
+  font-size: 13px;
+}
+
+.biosecurity-stats__bar-legend span {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.biosecurity-stats__bar-legend span::before {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--stats-entries);
+  content: '';
+}
+
+.biosecurity-stats__bar-legend span + span::before {
+  background: var(--stats-certificates);
+}
+
+/* ECharts 도넛 위에 이행률을 겹쳐 배치합니다. */
+.biosecurity-stats__compliance {
+  display: grid;
+  min-height: 200px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 7px;
+  align-items: center;
+  padding: 12px 9px;
+}
+
+.biosecurity-stats__donut {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  width: min(100%, 178px);
+  aspect-ratio: 1;
+  place-items: center;
+  justify-self: center;
+  border-radius: 50%;
+}
+
+.biosecurity-stats__donut-chart {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.biosecurity-stats__donut-center {
+  display: grid;
+  width: 76%;
+  aspect-ratio: 1;
+  place-content: center;
+  border-radius: 50%;
+  pointer-events: none;
+  text-align: center;
+}
+
+.biosecurity-stats__donut strong {
+  font-size: clamp(21px, 2.4vw, 33px);
+  line-height: 1.15;
+}
+
+.biosecurity-stats__donut span {
+  color: var(--auth-muted);
+  font-weight: 600;
+}
+
+.biosecurity-stats__donut-legend {
+  display: grid;
+  gap: 9px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.biosecurity-stats__donut-legend li {
+  display: grid;
+  grid-template-columns: 11px minmax(0, 1fr) auto;
+  gap: 4px;
+  align-items: center;
+  font-size: clamp(11px, 1vw, 14px);
+}
+
+.biosecurity-stats__donut-legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--stats-tone);
+}
+
+.biosecurity-tone--complete {
+  --stats-tone: var(--stats-complete);
+}
+
+.biosecurity-tone--pending {
+  --stats-tone: var(--stats-pending);
+}
+
+.biosecurity-tone--suspected {
+  --stats-tone: var(--stats-suspected);
+}
+
+/* 같은 열 구성의 표를 나란히 배치하고, 카드 너비를 넘으면 가로로 이동합니다. */
+.biosecurity-stats__table {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  overflow-x: auto;
+}
+
+.biosecurity-stats__table table {
+  width: auto;
+  min-width: min(100%, 340px);
+  flex: 1 0 auto;
+}
+
+.biosecurity-stats__table :is(th, td) {
+  white-space: nowrap;
+}
+
+.biosecurity-stats__table th[scope='row'] {
+  background: transparent;
+}
+
+.biosecurity-stats__table strong {
+  color: var(--stats-complete);
+}
+
+/* 차량 등록 조회와 같은 하단 여백을 두고, 남는 높이는 하단 표와 차트가 있는 줄에 배분합니다. */
+@media (width > 1250px) {
+  .ops-workspace:has(> .ops-main > .biosecurity-stats),
+  .ops-main:has(> .biosecurity-stats),
+  .admin-overview.biosecurity-stats,
+  .biosecurity-stats__row--bottom > .overview-card {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .ops-main:has(> .biosecurity-stats),
+  .admin-overview.biosecurity-stats,
+  .biosecurity-stats__row--bottom,
+  .biosecurity-stats__row--bottom .biosecurity-stats__chart {
+    flex: 1;
+  }
+
+  .ops-main:has(> .biosecurity-stats) {
+    padding-block-end: 20px;
+  }
+
+  .biosecurity-stats__row--bottom .biosecurity-stats__chart {
+    align-content: center;
+  }
+}
+
+/* 데스크톱 화면 높이가 낮을 때 하단 카드까지 보이도록 차트 높이와 표의 세로 여백을 줄입니다. */
+@media (width > 1250px) and (height <= 980px) {
+  .biosecurity-stats__chart .biosecurity-stats__responsive-chart {
+    height: clamp(174px, calc(100svh - 750px), 220px);
+  }
+
+  .biosecurity-stats__table :is(th, td) {
+    padding-block: 5px;
+  }
+}
+
+/* 작은 화면에서 두 차트를 위아래로 배치하고 필터와 요약 카드는 가로 너비에 맞춰 줄을 나눕니다. */
+@media (width <= 960px) {
+  .biosecurity-stats__row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .biosecurity-stats__compliance {
+    grid-template-columns: minmax(0, 200px) minmax(0, 190px);
+    justify-content: center;
+  }
+}
+
+@media (width <= 620px) {
+  .biosecurity-stats__kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .biosecurity-stats__controls {
+    justify-content: flex-start;
+  }
+}

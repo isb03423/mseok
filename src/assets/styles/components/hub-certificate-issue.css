@@ -1,0 +1,309 @@
+/* 화면의 상태와 그래프는 main.css에 정의한 공통 팔레트를 사용합니다. */
+
+/* 상단은 공통 차량 카드, 아래는 내역 목록과 미리보기를 좌우 두 열로 배치합니다. */
+.hub-issue__filters {
+  grid-template-columns: auto minmax(270px, 1.55fr) minmax(130px, 0.8fr) minmax(150px, 1fr) auto;
+  align-items: center;
+}
+
+.hub-issue__filters h2,
+.hub-issue__submit,
+.hub-issue__toolbar,
+.hub-issue__toolbar button,
+.hub-issue__primary,
+.hub-issue__secondary {
+  display: inline-flex;
+  gap: 5px;
+  justify-content: center;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.hub-issue__filters label,
+.hub-issue__dates {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.hub-issue__dates {
+  grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
+}
+
+.hub-issue__filters .vehicle-register__notice {
+  grid-column: 1 / -1;
+}
+
+.hub-issue__delta {
+  color: var(--vehicle-green);
+  font-size: 13px;
+}
+
+.hub-issue__message {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--vehicle-green-bg);
+  color: var(--vehicle-green);
+  font-size: 14px;
+}
+
+.hub-issue__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.82fr) minmax(280px, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+
+.hub-issue__table table {
+  font-size: clamp(11px, 0.88vw, 14px);
+}
+
+.hub-issue__table :is(th, td) {
+  padding-inline: 4px;
+}
+
+.hub-issue__table input[type='checkbox'] {
+  width: 15px;
+  min-height: 15px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--auth-action);
+}
+
+/* 발급 내역의 어느 칸에서도 미리보기 대상을 선택할 수 있음을 표시합니다. */
+.hub-issue__record {
+  cursor: pointer;
+}
+
+.hub-issue__record:hover,
+.hub-issue__selected {
+  background: var(--info-bg);
+}
+
+.hub-issue__row-actions {
+  white-space: nowrap;
+}
+
+/* 재출력 버튼도 발급 버튼과 같은 테두리 포함 크기로 그리고 위쪽 기준선을 맞춥니다. */
+.hub-issue__row-actions button {
+  inline-size: 54px;
+  block-size: 26px;
+  vertical-align: top;
+}
+
+.hub-issue__row-actions button + :where(button) {
+  margin-inline-start: 3px;
+}
+
+.hub-issue :is(.hub-issue__primary, .hub-issue__secondary) {
+  padding: 3px 6px;
+  border: 1px solid var(--auth-border);
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.hub-issue :is(.hub-issue__secondary, .hub-issue__toolbar button) {
+  background: var(--vehicle-panel);
+  color: inherit;
+}
+
+.hub-issue .hub-issue__primary {
+  border-color: var(--auth-action);
+  background: var(--auth-action);
+  color: white;
+}
+
+.hub-issue button:where(:disabled) {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.hub-issue
+  :where(
+    .hub-issue__filters,
+    .hub-issue__toolbar,
+    .hub-issue__row-actions,
+    .hub-issue__preview-actions
+  )
+  svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* 미리보기와 인쇄는 같은 필증 본문을 사용하고, 카드 안쪽에 여백을 둡니다. */
+.hub-issue__paper {
+  margin: 10px;
+}
+
+.hub-issue__preview-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  margin: 10px;
+}
+
+.hub-issue__preview-actions button {
+  min-height: 36px;
+  font-size: 14px;
+}
+
+.hub-issue__empty {
+  margin: 0;
+  padding: 12px;
+  color: var(--auth-muted);
+}
+
+/* 데스크톱에서는 남은 화면 높이를 두 카드가 함께 채우고, 하단에 같은 여백을 둡니다. */
+@media screen and (width > 1250px) {
+  .ops-workspace:has(> .ops-main > .hub-issue),
+  .ops-main:has(> .hub-issue),
+  .hub-issue {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .ops-main:has(> .hub-issue),
+  .hub-issue,
+  .hub-issue__body {
+    flex: 1;
+  }
+
+  .ops-main:has(> .hub-issue) {
+    padding-block-end: 20px;
+  }
+
+  .hub-issue {
+    gap: 9px;
+  }
+
+  .hub-issue .vehicle-register__summary article {
+    min-height: 72px;
+    padding-block: 6px;
+  }
+
+  .hub-issue__body {
+    align-items: stretch;
+  }
+
+  .hub-issue__body > :is(.hub-issue__list, .hub-issue__preview) {
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* 목록과 미리보기의 표가 카드 안의 남는 높이를 행마다 나누어 씁니다. */
+  .hub-issue__table,
+  .hub-issue__paper {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+  }
+
+  .hub-issue__paper > table {
+    flex: 1 0 auto;
+  }
+
+  .hub-issue__table {
+    container-type: size;
+    min-block-size: calc(38px * var(--hub-issue-table-rows) + 1px);
+  }
+
+  /* 마지막 페이지에도 머리글과 본문 행은 첫 페이지와 같은 높이를 사용합니다. */
+  .hub-issue__table tr {
+    height: calc((100cqh - 1px) / var(--hub-issue-table-rows));
+  }
+
+  .hub-issue__table :is(th, td) {
+    padding-block: 4px;
+  }
+
+  .hub-issue__preview .gps-panel__header {
+    min-height: 40px;
+    padding-block: 5px;
+  }
+
+  .hub-issue__paper {
+    margin: 8px;
+    padding-block: 8px;
+  }
+
+  .hub-issue__paper > img {
+    width: min(36%, 110px);
+  }
+
+  .hub-issue__paper :is(th, td) {
+    padding-block: 2px;
+  }
+
+  .hub-issue__preview-actions {
+    margin: 0 8px 8px;
+  }
+
+  .hub-issue__preview-actions button {
+    min-height: 32px;
+  }
+}
+
+@media (width <= 1250px) {
+  .hub-issue__filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .hub-issue__dates {
+    grid-column: 1 / -1;
+  }
+
+  .hub-issue__body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (width <= 590px) {
+  .hub-issue__filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hub-issue__dates {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+
+  .hub-issue__dates > span:first-child {
+    grid-column: 1 / -1;
+  }
+
+}
+
+/* 재출력할 때 브라우저에는 선택된 문서만 남겨 목록이나 사이드바가 함께 인쇄되지 않게 합니다. */
+@media print {
+  :where(body:has(.hub-issue__paper))
+    :is(
+      .ops-sidebar,
+      .ops-header,
+      .ops-main > h1,
+      .hub-issue > .overview-intro,
+      .hub-issue > .vehicle-register__summary,
+      .hub-issue__filters,
+      .hub-issue__list,
+      .hub-issue__preview > .gps-panel__header,
+      .hub-issue__preview-actions,
+      .hub-issue__message
+    ) {
+    display: none;
+  }
+
+  :where(body:has(.hub-issue__paper)) :is(.ops-console, .hub-issue__body) {
+    display: block;
+    min-height: 0;
+    background: white;
+  }
+
+  .hub-issue__paper {
+    background: white;
+    color: black;
+  }
+}
