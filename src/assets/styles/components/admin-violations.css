@@ -15,13 +15,13 @@
   color: var(--facility-color);
 }
 
-/* 행마다 왼쪽 유형명, 가운데 막대 트랙, 오른쪽 건수가 같은 높이로 맞물리게 합니다. */
+/* 행마다 왼쪽 유형명, 가운데 막대 트랙, 오른쪽 건수가 겹치지 않고 같은 높이로 맞물리게 합니다. */
 .violation-bars {
   position: relative;
 
   --violation-row-height: 36px;
-  --violation-track-start: max(116px, 44%);
-  --violation-count-width: 43px;
+  --violation-track-start: max(124px, 42%);
+  --violation-count-width: 84px;
 
   margin-top: 9px;
 }
@@ -37,9 +37,24 @@
   height: var(--violation-row-height);
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   border-bottom: 1px solid var(--vehicle-border);
-  font-size: clamp(12px, 1.05vw, 16px);
+  font-size: clamp(12px, 1vw, 15px);
   font-weight: 650;
+}
+
+.violation-bars__labels li span {
+  max-width: calc(var(--violation-track-start) - 10px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.violation-bars__labels li strong {
+  min-width: 76px;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .violation-bars .violation-bars__chart {
@@ -86,17 +101,8 @@
   font-weight: 750;
 }
 
-/* 선택된 행은 배경으로 구분합니다. 버튼의 선택 상태도 함께 표시해 키보드와 보조기기로 확인할 수 있습니다. */
-.violation-row--selected {
-  background: var(--auth-hover);
-}
-
 .admin-violations .vehicle-register__table :is(th, td) {
   padding-block: 7px;
-}
-
-.admin-violations .vehicle-register__table tbody tr:has(button) {
-  cursor: pointer;
 }
 
 /* 페이지마다 내용 길이와 건수가 달라도 같은 열 너비와 행 높이를 사용합니다. */

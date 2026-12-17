@@ -27,6 +27,13 @@
   gap: 6px;
 }
 
+/* 출입 구분 필터 제거 후에도 조회·초기화 버튼이 데스크톱 2행 우측 끝에 정렬되도록 배치합니다. */
+@media (width > 1170px) {
+  .vehicle-visits__actions {
+    grid-column: -2 / -1;
+  }
+}
+
 .vehicle-visits__actions button,
 .vehicle-visits__sort {
   display: inline-flex;
@@ -71,11 +78,6 @@
 .vehicle-visits__badge--blue {
   background: var(--info-bg);
   color: var(--info-text);
-}
-
-.vehicle-visits__badge--purple {
-  background: color-mix(in srgb, var(--chart-purple) 20%, var(--auth-surface));
-  color: var(--auth-label);
 }
 
 .vehicle-visits__status {

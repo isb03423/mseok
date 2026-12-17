@@ -22,7 +22,6 @@ const fields = [
   ['소독내용', 'treatment'],
   ['소독일시', 'date'],
   ['소독완료여부', 'completion'],
-  ['유효기간', 'validity'],
 ]
 </script>
 

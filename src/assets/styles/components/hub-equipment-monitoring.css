@@ -1,0 +1,208 @@
+/* 소독설비 모니터링 화면은 main.css와 차량 조회 공통 카드 변수를 공유합니다. */
+
+/* 상단 3개 카드(영상·주요 센서·이상 알림)를 화면 너비에 맞춰 나란히 배치합니다. */
+.hub-equipment__top {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: 10px;
+    align-items: stretch;
+}
+
+.hub-equipment__top > .vehicle-register__card {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.hub-equipment__camera {
+    flex: 1;
+    min-height: 240px;
+    margin: 8px;
+    border-radius: 8px;
+}
+
+/* 4개 주요 센서를 2×2 격자로 묶어 세로 길이가 과도하게 늘어나지 않게 합니다. */
+.hub-equipment__sensors {
+    display: grid;
+    flex: 1;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding: 8px;
+    align-content: start;
+}
+
+.hub-equipment__sensor {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 8px;
+    align-items: start;
+    padding: 10px;
+    box-shadow: none;
+}
+
+.hub-equipment__sensor > svg {
+    width: 20px;
+    height: 20px;
+    margin-top: 2px;
+    color: var(--auth-label);
+}
+
+.hub-equipment__sensor h3 {
+    margin: 0;
+    color: var(--auth-label);
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.hub-equipment__sensor p {
+    margin: 4px 0 0;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+
+.hub-equipment__sensor strong {
+    font-size: 20px;
+    line-height: 1.1;
+}
+
+.hub-equipment__sensor small {
+    display: block;
+    margin-top: 3px;
+    color: var(--auth-muted);
+    font-size: 12px;
+}
+
+.hub-equipment__sensor .facility-overview__badge {
+    min-width: 0;
+    align-self: start;
+}
+
+/* 선택한 설비 상세 카드의 측정 항목을 가로 균등 열로 정리합니다. */
+.hub-equipment__detail > p {
+    margin: 10px 12px 0;
+    color: var(--auth-muted);
+    font-size: 13px;
+}
+
+/* 이상 알림 목록은 기본 불릿을 제거하고 아이콘·내용·시각 3열로 정렬합니다. */
+.hub-equipment__alerts ul {
+    display: grid;
+    gap: 0;
+    margin: 0;
+    padding: 0 10px 8px;
+    list-style: none;
+}
+
+.hub-equipment__alerts li {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr) auto;
+    gap: 8px;
+    align-items: start;
+    padding: 9px 0;
+    border-top: 1px solid var(--vehicle-border);
+    font-size: 13px;
+}
+
+.hub-equipment__alerts li:first-child {
+    border-top: 0;
+}
+
+.hub-equipment__alerts li > svg {
+    width: 17px;
+    height: 17px;
+    margin-top: 2px;
+}
+
+.hub-equipment__alerts li strong {
+    display: block;
+    font-size: 13px;
+    line-height: 1.3;
+}
+
+.hub-equipment__alerts li p {
+    margin: 3px 0 0;
+    color: var(--auth-muted);
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.hub-equipment__alerts li .hub-plate__detail-button {
+    margin-top: 6px;
+}
+
+.hub-equipment__alerts time {
+    color: var(--auth-muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.equipment-alert--info {
+    color: var(--info-text);
+}
+
+
+.hub-equipment__sensor-warning {
+    color: var(--status-danger);
+    font-weight: 750;
+}
+
+.hub-equipment__detail dl {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    margin: 10px 12px 12px;
+}
+
+.hub-equipment__detail dl > div {
+    padding: 10px;
+    border: 1px solid var(--vehicle-border);
+    border-radius: 8px;
+    background: var(--auth-background);
+}
+
+.hub-equipment__detail dt {
+    color: var(--auth-muted);
+    font-size: 12px;
+    font-weight: 650;
+}
+
+.hub-equipment__detail dd {
+    margin: 4px 0 0;
+    font-size: 16px;
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
+}
+
+.hub-equipment__charts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
+@media (width <= 1200px) {
+    .hub-equipment__top {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .hub-equipment__alerts {
+        grid-column: 1 / -1;
+    }
+}
+
+@media (width <= 860px) {
+    .hub-equipment__top,
+    .hub-equipment__charts {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .hub-equipment__detail dl {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (width <= 540px) {
+    .hub-equipment__sensors {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

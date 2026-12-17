@@ -3,20 +3,28 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import {
-  ChevronLeft,
-  ChevronRight,
   CircleCheck,
   Search,
   TriangleAlert,
   Truck,
 } from 'lucide-vue-next'
+import { ElTableColumn } from 'element-plus'
 import { ADMIN_CERTIFICATE_TOTALS, ADMIN_CERTIFICATES } from '../api/adminCertificateDemo.js'
-import { DISTRICTS_BY_PROVINCE } from '../constants/koreanDistricts.js'
+import { DISTRICTS_BY_PROVINCE, regionSearchNames } from '../constants/koreanDistricts.js'
+import { isDemoMode } from '../api/client.js'
+import { datePart, loadCertificates, timePart } from '../api/operations.js'
+import { useApiQuery } from '../composables/useApiQuery.js'
+import { useDebouncedSearch } from '../composables/useDebouncedSearch.js'
+import ApiQueryStatus from '../components/ApiQueryStatus.vue'
+import AppDataTable from '../components/AppDataTable.vue'
+import AppPagination from '../components/AppPagination.vue'
+import InlineFeedback from '../components/InlineFeedback.vue';
 
+const demoMode = isDemoMode()
 const PAGE_SIZE = 10
 // 기본 조회 기간에 이틀치 예시를 포함해 페이지 이동을 확인할 수 있게 합니다.
-const start = ref('2026-12-09')
-const end = ref('2026-12-10')
+const start = ref(demoMode ? '2026-12-09' : '')
+const end = ref(demoMode ? '2026-12-10' : '')
 const province = ref('')
 const district = ref('')
 const query = ref('')
@@ -24,24 +32,44 @@ const page = ref(1)
 const provinces = Object.keys(DISTRICTS_BY_PROVINCE)
 const districts = computed(() => DISTRICTS_BY_PROVINCE[province.value]?.split(' ') ?? [])
 const numberFormat = new Intl.NumberFormat('ko-KR')
+const keyword = useDebouncedSearch(query)
 
 // 상단 집계는 시안 값입니다. 유효율은 유효 필증 수를 전체 발급 수로 나누어 계산합니다.
-const { issued, valid, expired } = ADMIN_CERTIFICATE_TOTALS
-const stats = [
+const stats = computed(() => {
+  const data = listing.data.value?.summary
+  // 로딩 중에도 상단 소독필증 집계 카드 3개를 유지해 화면이 흔들리지 않게 합니다.
+  if (!demoMode && !data) {
+    return [
+      { label: '금일 발급', count: null, icon: Truck, tone: 'normal' },
+      { label: '유효 필증', count: null, icon: CircleCheck, tone: 'normal', rate: '' },
+      { label: '만료 필증', count: null, icon: TriangleAlert, tone: 'stopped' },
+    ]
+  }
+  const { issued, valid, expired } = demoMode ? ADMIN_CERTIFICATE_TOTALS : {
+    issued: data.todayIssuedCount, valid: data.validCount, expired: data.expiredCount,
+  }
+  return [
   { label: '금일 발급', count: issued, icon: Truck, tone: 'normal' },
   {
     label: '유효 필증',
     count: valid,
     icon: CircleCheck,
     tone: 'normal',
-    rate: issued ? ((valid / issued) * 100).toFixed(1) + '%' : '0.0%',
+    rate: demoMode ? (issued ? ((valid / issued) * 100).toFixed(1) : '0.0') + '%' : data.validRate + '%',
   },
   { label: '만료 필증', count: expired, icon: TriangleAlert, tone: 'stopped' },
-]
+  ]
+})
 
 // 번호에 있는 공백과 하이픈을 빼서 예시처럼 붙여 입력해도 찾을 수 있게 합니다.
 const normalize = (value) => value.replace(/[\s-]/g, '')
 const invalidRange = computed(() => Boolean(start.value && end.value && start.value > end.value))
+// 기존 날짜·지역·번호 필터의 값을 서버에 직접 전달합니다.
+const listing = useApiQuery(() => !demoMode && !invalidRange.value && ({
+  fromDate: start.value, toDate: end.value,
+  region: regionSearchNames(province.value, district.value),
+  keyword: keyword.value, page: page.value - 1, size: PAGE_SIZE,
+}), loadCertificates)
 const matches = computed(() => {
   if (invalidRange.value) return []
   const searchText = normalize(query.value)
@@ -56,15 +84,20 @@ const matches = computed(() => {
         normalize(item.number).includes(searchText)),
   ).sort((left, right) => (right.date + right.time).localeCompare(left.date + left.time))
 })
-const totalPages = computed(() => Math.max(1, Math.ceil(matches.value.length / PAGE_SIZE)))
+const total = computed(() => demoMode ? matches.value.length : listing.data.value?.pageInfo.totalElements ?? 0)
+const totalPages = computed(() => Math.max(1, demoMode ? Math.ceil(total.value / PAGE_SIZE) : listing.data.value?.pageInfo.totalPages ?? 1))
 const pageRows = computed(() =>
-  matches.value.slice((page.value - 1) * PAGE_SIZE, page.value * PAGE_SIZE),
+  demoMode ? matches.value.slice((page.value - 1) * PAGE_SIZE, page.value * PAGE_SIZE)
+    : listing.data.value?.items.map((item) => ({
+      date: datePart(item.issuedAt), time: timePart(item.issuedAt),
+      plate: item.plateNumber, number: item.certificateNo, facility: item.facilityName, valid: item.status === 'VALID',
+    })) ?? [],
 )
 
 // 조건을 바꿀 때 이전 페이지 번호 때문에 새 결과가 보이지 않는 상황을 막습니다.
-watch([start, end, province, district, query], () => {
+watch([start, end, province, district, demoMode ? query : keyword], () => {
   page.value = 1
-})
+}, { flush: 'sync' })
 
 function displayIssuedAt(item) {
   return start.value && start.value === end.value
@@ -91,7 +124,7 @@ function displayIssuedAt(item) {
         <div>
           <h2>{{ stat.label }}</h2>
           <p>
-            <strong>{{ numberFormat.format(stat.count) }}</strong> 건
+            <strong>{{ stat.count == null ? '—' : numberFormat.format(stat.count) }}</strong> 건
           </p>
         </div>
         <div class="facility-overview__symbol">
@@ -134,9 +167,9 @@ function displayIssuedAt(item) {
           placeholder="차량번호 / 필증번호 검색"
         />
       </label>
-      <p v-if="invalidRange" class="vehicle-register__notice" role="alert">
-        발급 시작일은 종료일보다 늦을 수 없습니다.
-      </p>
+      <!-- 날짜를 수정할 수 있도록 기간 오류는 검색 조건 영역에 표시합니다. -->
+      <InlineFeedback v-if="invalidRange" class="vehicle-register__notice"
+        message="발급 시작일은 종료일보다 늦을 수 없습니다." />
     </form>
 
     <section
@@ -146,74 +179,46 @@ function displayIssuedAt(item) {
       <header class="vehicle-register__results-header">
         <h2 id="admin-certificates-title">
           소독필증 목록
-          <span aria-live="polite">(전체 {{ numberFormat.format(matches.length) }}건)</span>
+          <span aria-live="polite">(전체 {{ numberFormat.format(total) }}건)</span>
         </h2>
       </header>
-      <div
-        class="vehicle-register__table admin-certificates__table"
-        :style="{ '--certificate-table-rows': PAGE_SIZE + 1 }"
-      >
-        <table aria-label="관리자 소독필증 목록">
-          <thead>
-            <tr>
-              <th scope="col">번호</th>
-              <th scope="col">발급 일시</th>
-              <th scope="col">차량번호</th>
-              <th scope="col">필증번호</th>
-              <th scope="col">발급 시설</th>
-              <th scope="col">상태</th>
-            </tr>
-          </thead>
-          <tbody>
-            <!-- 목록 번호는 페이지를 넘겨도 이어지고, 각 필증의 상태는 색과 글자로 함께 표시합니다. -->
-            <tr v-for="(item, index) in pageRows" :key="item.number">
-              <td>{{ (page - 1) * PAGE_SIZE + index + 1 }}</td>
-              <td>
-                <time :datetime="item.date + 'T' + item.time + '+09:00'">{{
-                  displayIssuedAt(item)
-                }}</time>
-              </td>
-              <td>{{ item.plate }}</td>
-              <th scope="row">{{ item.number }}</th>
-              <td>{{ item.facility }}</td>
-              <td>
-                <span
-                  class="vehicle-register__badge"
-                  :class="{ 'vehicle-register__badge--danger': !item.valid }"
-                  >{{ item.valid ? '유효' : '만료' }}</span
-                >
-              </td>
-            </tr>
-            <tr v-if="!pageRows.length">
-              <td colspan="6" class="vehicle-register__empty">
-                조회 조건에 맞는 소독필증이 없습니다.
-              </td>
-            </tr>
-          </tbody>
-        </table>
+      <ApiQueryStatus :pending="listing.pending.value" :error="listing.error.value" @retry="listing.retry" />
+      <div class="vehicle-register__table admin-certificates__table">
+        <AppDataTable
+          :data="pageRows"
+          row-key="number"
+          aria-label="관리자 소독필증 목록"
+          empty-text="조회 조건에 맞는 소독필증이 없습니다."
+        >
+          <ElTableColumn label="번호" width="68">
+            <template #default="{ $index }">{{ (page - 1) * PAGE_SIZE + $index + 1 }}</template>
+          </ElTableColumn>
+          <ElTableColumn label="발급 일시" min-width="150">
+            <template #default="{ row }">
+              <time :datetime="row.date + 'T' + row.time + '+09:00'">{{ displayIssuedAt(row) }}</time>
+            </template>
+          </ElTableColumn>
+          <ElTableColumn prop="plate" label="차량번호" min-width="115" />
+          <ElTableColumn prop="number" label="필증번호" min-width="165" />
+          <ElTableColumn prop="facility" label="발급 시설" min-width="165" />
+          <ElTableColumn label="상태" width="95">
+            <template #default="{ row }">
+              <span
+                class="vehicle-register__badge"
+                :class="{ 'vehicle-register__badge--danger': !row.valid }"
+                >{{ row.valid ? '유효' : '만료' }}</span
+              >
+            </template>
+          </ElTableColumn>
+        </AppDataTable>
       </div>
-      <nav class="vehicle-register__pagination" aria-label="소독필증 목록 페이지">
-        <button type="button" aria-label="이전 페이지" :disabled="page === 1" @click="page--">
-          <ChevronLeft aria-hidden="true" />
-        </button>
-        <button
-          v-for="value in totalPages"
-          :key="value"
-          type="button"
-          :aria-current="page === value ? 'page' : undefined"
-          @click="page = value"
-        >
-          {{ value }}
-        </button>
-        <button
-          type="button"
-          aria-label="다음 페이지"
-          :disabled="page === totalPages"
-          @click="page++"
-        >
-          <ChevronRight aria-hidden="true" />
-        </button>
-      </nav>
+      <AppPagination
+        v-model:current-page="page"
+        :page-count="totalPages"
+        :disabled="listing.pending.value"
+        label="소독필증 목록 페이지"
+        always-show
+      />
     </section>
   </div>
 </template>

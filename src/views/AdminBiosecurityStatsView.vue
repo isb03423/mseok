@@ -2,26 +2,24 @@
 
 <script setup>
 import { computed, ref } from 'vue'
-import { use } from 'echarts/core'
-import { BarChart, LineChart, PieChart } from 'echarts/charts'
-import { GridComponent, TooltipComponent } from 'echarts/components'
-import { SVGRenderer } from 'echarts/renderers'
-import VChart from 'vue-echarts'
 import { RotateCcw } from 'lucide-vue-next'
 import {
   BIOSECURITY_PERIODS,
   BIOSECURITY_REGIONS,
   BIOSECURITY_STATS,
 } from '../api/adminBiosecurityStatsDemo.js'
-import { DISTRICTS_BY_PROVINCE } from '../constants/koreanDistricts.js'
-
-use([BarChart, LineChart, PieChart, GridComponent, TooltipComponent, SVGRenderer])
-const chartInit = { renderer: 'svg' }
+import { DISTRICTS_BY_PROVINCE, shortProvinceName } from '../constants/koreanDistricts.js'
+import { isDemoMode } from '../api/client.js'
+import { getData } from '../api/operations.js'
+import { useApiQuery } from '../composables/useApiQuery.js'
+import ApiQueryStatus from '../components/ApiQueryStatus.vue'
+import ConsoleChart from '../components/ConsoleChart.vue'
 
 // 실제 응답을 받을 때도 기간별 자료를 같은 구조로 넘기면 작업 화면 전체가 함께 갱신됩니다.
 const props = defineProps({ data: { type: Object, default: () => BIOSECURITY_STATS } })
 const period = ref('monthly')
 const region = ref('')
+const demoMode = isDemoMode()
 const provinces = Object.keys(DISTRICTS_BY_PROVINCE)
 const provinceAliases = new Map(BIOSECURITY_REGIONS.map(({ name, province }) => [name, province]))
 const formatNumber = new Intl.NumberFormat('ko-KR')
@@ -30,6 +28,10 @@ const fmtRate = (value) => value.toFixed(1) + '%'
 const periodLabel = computed(
   () => BIOSECURITY_PERIODS.find((item) => item.id === period.value).label,
 )
+// 기간별 이행률은 백엔드에서 계산한 비율을 사용합니다. 집계 건수에서 비율을 역산하지 않습니다.
+const report = useApiQuery(() => !demoMode && ({
+  granularity: period.value.toUpperCase(), region: shortProvinceName(region.value),
+}), (params, signal) => getData('/admin/biosecurity-statistics', params, signal))
 
 function summarize(rows) {
   return rows.reduce(
@@ -49,7 +51,7 @@ function percentage(value, total) {
 }
 
 function compliance(row) {
-  return percentage(row.completed, row.completed + row.pending + row.suspected)
+  return row.rate ?? percentage(row.completed, row.completed + row.pending + row.suspected)
 }
 
 // 선택 지역을 먼저 걸러낸 뒤, 같은 기간 자료에서 추이 차트와 가장 최근의 요약·지역 표를 만듭니다.
@@ -59,10 +61,15 @@ const filteredRows = (rows) =>
   region.value ? rows.filter((row) => provinceOf(row) === region.value) : rows
 // 자료가 없는 시·도는 0건이나 0%로 표시하지 않고 빈 상태를 안내합니다.
 const hasRegionData = computed(() =>
-  records.value.some((record) => filteredRows(record.regions).length),
+  demoMode ? records.value.some((record) => filteredRows(record.regions).length)
+    : Boolean(report.data.value?.kpi.entryCount || report.data.value?.kpi.certificateCount),
 )
+// 로딩 중에는 통계 카드와 차트 틀을 유지해 모달 뒤 화면이 비어 보이지 않게 합니다.
+const showStatsBody = computed(() => hasRegionData.value || (!demoMode && report.pending.value))
 const trend = computed(() =>
-  records.value.map((record) => ({
+  !demoMode ? report.data.value?.periodTrend.map((point) => ({
+    label: point.period, entries: point.entryCount, certificates: point.certificateCount, rate: point.complianceRate,
+  })) ?? [] : records.value.map((record) => ({
     label: record.label,
     ...summarize(filteredRows(record.regions)),
   })),
@@ -71,7 +78,9 @@ const latestRegions = computed(() => filteredRows(records.value.at(-1)?.regions 
 // 시·도는 한 행씩 표시하고, 세로로 길어지지 않도록 여섯 지역씩 가로로 나눕니다.
 const regionalGroups = computed(() => {
   const latestByProvince = new Map(latestRegions.value.map((row) => [provinceOf(row), row]))
-  const rows = (region.value ? [region.value] : provinces).map((province) => ({
+  const rows = !demoMode ? report.data.value?.regionStats.map((item) => ({
+    province: item.region, row: { entries: item.entryCount, certificates: item.certificateCount, rate: item.complianceRate },
+  })) ?? [] : (region.value ? [region.value] : provinces).map((province) => ({
     province,
     row: latestByProvince.get(province),
   }))
@@ -80,35 +89,53 @@ const regionalGroups = computed(() => {
     rows.slice(index * groupSize, (index + 1) * groupSize),
   )
 })
-const latest = computed(() => summarize(latestRegions.value))
-const latestLabel = computed(() => records.value.at(-1)?.label ?? '')
+const latest = computed(() => {
+  if (demoMode) return summarize(latestRegions.value)
+  const data = report.data.value
+  if (!data) return { entries: 0, certificates: 0, completed: 0, pending: 0, suspected: 0, rate: 0 }
+  return {
+    entries: data.kpi.entryCount, certificates: data.kpi.certificateCount, rate: data.kpi.complianceRate,
+    completed: data.complianceBreakdown.fulfilledCount, pending: data.complianceBreakdown.needsCheckCount,
+    suspected: data.kpi.suspectedCount, unfulfilled: data.complianceBreakdown.unfulfilledCount,
+  }
+})
+const latestLabel = computed(() => demoMode ? records.value.at(-1)?.label ?? '' : periodLabel.value)
 
-const kpis = computed(() => [
-  { label: '차량 출입', value: fmt(latest.value.entries), unit: '건' },
-  { label: '소독필증 발급', value: fmt(latest.value.certificates), unit: '건' },
-  { label: '방역 이행률', value: compliance(latest.value).toFixed(1), unit: '%' },
-  { label: '미이행 의심', value: fmt(latest.value.suspected), unit: '건', alert: true },
-])
+const kpis = computed(() => {
+  const loadingEmpty = !demoMode && !report.data.value
+  return [
+    { label: '차량 출입', value: loadingEmpty ? '—' : fmt(latest.value.entries), unit: '건' },
+    { label: '소독필증 발급', value: loadingEmpty ? '—' : fmt(latest.value.certificates), unit: '건' },
+    { label: '방역 이행률', value: loadingEmpty ? '—' : compliance(latest.value).toFixed(1), unit: '%' },
+    { label: '미이행 의심', value: loadingEmpty ? '—' : fmt(latest.value.suspected), unit: '건', alert: true },
+  ]
+})
 const donutSlices = computed(() => {
-  const { completed, pending, suspected } = latest.value
-  const total = completed + pending + suspected
+  const { completed, pending, suspected, unfulfilled = suspected } = latest.value
+  const total = completed + pending + unfulfilled
   return [
     { label: '이행 완료', tone: 'complete', rate: percentage(completed, total) },
     { label: '확인 중', tone: 'pending', rate: percentage(pending, total) },
-    { label: '미이행 의심', tone: 'suspected', rate: percentage(suspected, total) },
+    { label: '미이행 의심', tone: 'suspected', rate: percentage(unfulfilled, total) },
   ]
 })
 
 // 기간과 지역에 따라 축, 그래프, 수치 라벨이 같은 집계를 사용합니다.
+const tooltipStyle = {
+  confine: true,
+  backgroundColor: 'var(--auth-surface)',
+  borderColor: 'var(--auth-border)',
+  textStyle: { color: 'var(--auth-label)' },
+}
 const axesOption = computed(() => ({
   animation: false,
   textStyle: { color: 'var(--auth-label)' },
-  grid: { left: 72, right: 18, top: 26, bottom: 24 },
-  tooltip: { trigger: 'axis', confine: true },
+  grid: { left: 72, right: 18, top: 32, bottom: 24 },
+  tooltip: { trigger: 'axis', ...tooltipStyle },
   xAxis: {
     type: 'category',
     data: trend.value.map((row) => row.label),
-    axisLabel: { interval: 0 },
+    axisLabel: { interval: 'auto', hideOverlap: true },
     axisTick: { show: false },
   },
 }))
@@ -125,33 +152,45 @@ const valueLabel = (formatter) => ({
   formatter: ({ value }) => formatter(value),
 })
 
-const barOption = computed(() => ({
-  ...axesOption.value,
-  yAxis: { ...valueAxis, axisLabel: { formatter: fmt } },
-  series: [
-    { name: '차량 출입', key: 'entries' },
-    { name: '소독필증 발급', key: 'certificates' },
-  ].map(({ name, key }, index) => ({
-    name,
-    type: 'bar',
-    data: trend.value.map((row) => row[key]),
-    barMaxWidth: 32,
-    itemStyle: { color: 'var(--stats-' + key + ')' },
-    label: {
-      ...valueLabel(fmt),
-      color: 'var(--stats-' + key + ')',
-      distance: index === 0 ? 12 : 3,
-    },
-  })),
-}))
+const barOption = computed(() => {
+  // 막대가 8개 이하이면 두 시리즈 라벨을 같은 높이에 맞춰 0이나 유사 수치가 어긋나 보이지 않게 합니다.
+  const dense = trend.value.length > 8
+  return {
+    ...axesOption.value,
+    tooltip: { ...axesOption.value.tooltip, valueFormatter: (value) => fmt(value) + '건' },
+    yAxis: { ...valueAxis, axisLabel: { formatter: fmt } },
+    series: [
+      { name: '차량 출입', key: 'entries' },
+      { name: '소독필증 발급', key: 'certificates' },
+    ].map(({ name, key }, index) => ({
+      name,
+      type: 'bar',
+      data: trend.value.map((row) => row[key]),
+      barMaxWidth: 32,
+      itemStyle: { color: 'var(--stats-' + key + ')' },
+      labelLayout: { hideOverlap: true },
+      label: {
+        ...valueLabel(fmt),
+        color: 'var(--stats-' + key + ')',
+        distance: dense ? (index === 0 ? 14 : 4) : 5,
+      },
+    })),
+  }
+})
+
+// 이행률 최솟값에 맞춰 100%까지 4등분되는 눈금 간격을 사용해 90%·100% 라벨 겹침을 방지합니다.
+const rateAxisRange = computed(() => {
+  const lowest = Math.min(100, ...trend.value.map(compliance))
+  if (lowest >= 96) return { min: 96, max: 100, interval: 1 }
+  if (lowest >= 80) return { min: 80, max: 100, interval: 5 }
+  return { min: 0, max: 100, interval: 25 }
+})
 
 const rateOption = computed(() => ({
   ...axesOption.value,
   yAxis: {
     ...valueAxis,
-    min: Math.min(96, Math.floor(Math.min(100, ...trend.value.map(compliance)))),
-    max: 100,
-    splitNumber: 4,
+    ...rateAxisRange.value,
     axisLabel: { formatter: fmtRate },
   },
   tooltip: { ...axesOption.value.tooltip, valueFormatter: fmtRate },
@@ -162,6 +201,7 @@ const rateOption = computed(() => ({
       data: trend.value.map(compliance),
       itemStyle: { color: 'var(--stats-complete)' },
       symbolSize: 7,
+      labelLayout: { hideOverlap: true },
       label: valueLabel(fmtRate),
     },
   ],
@@ -176,7 +216,7 @@ const donutOption = computed(() => {
   }))
   return {
     animation: false,
-    tooltip: { trigger: 'item', confine: true, valueFormatter: fmtRate },
+    tooltip: { trigger: 'item', ...tooltipStyle, valueFormatter: fmtRate },
     series: [
       {
         type: 'pie',
@@ -215,17 +255,18 @@ const donutOption = computed(() => {
           <option value="">전체 시·도</option>
           <option v-for="province in provinces" :key="province">{{ province }}</option>
         </select>
-        <button type="button" aria-label="전체 시·도로 초기화" @click="region = ''">
-          <RotateCcw aria-hidden="true" />전체 시·도
+        <button type="button" aria-label="전체 시·도로 초기화" :disabled="!region" @click="region = ''">
+          <RotateCcw aria-hidden="true" />초기화
         </button>
       </div>
     </div>
 
     <!-- 최신 집계 구간의 네 지표를 표시합니다. 막대와 선은 그 구간까지의 전체 추이를 그립니다. -->
-    <p v-if="!hasRegionData" class="overview-card biosecurity-stats__empty" role="status">
+    <ApiQueryStatus :pending="report.pending.value" :error="report.error.value" @retry="report.retry" />
+    <p v-if="!hasRegionData && !report.pending.value && !report.error.value" class="overview-card biosecurity-stats__empty" role="status">
       선택한 조건의 방역통계 데이터가 없습니다.
     </p>
-    <div v-if="hasRegionData" class="biosecurity-stats__kpis" :aria-label="'요약 집계 ' + latestLabel">
+    <div v-if="showStatsBody" class="biosecurity-stats__kpis" :aria-label="'요약 집계 ' + latestLabel">
       <article
         v-for="item in kpis"
         :key="item.label"
@@ -239,19 +280,16 @@ const donutOption = computed(() => {
       </article>
     </div>
 
-    <div v-if="hasRegionData" class="biosecurity-stats__row biosecurity-stats__row--top">
+    <div v-if="showStatsBody" class="biosecurity-stats__row biosecurity-stats__row--top">
       <section class="overview-card">
         <header class="overview-card__header">
           <h2>{{ periodLabel }} 차량 출입 및 소독필증 발급 추이</h2>
         </header>
         <!-- 월별에도 두 수치가 겹치지 않도록 기간별로 두 줄을 두고 막대와 같은 색으로 표시합니다. -->
         <div class="biosecurity-stats__chart">
-          <VChart
+          <ConsoleChart
             class="biosecurity-stats__responsive-chart"
-            :init-options="chartInit"
             :option="barOption"
-            autoresize
-            role="img"
             :aria-label="periodLabel + ' 차량 출입 및 소독필증 발급 추이'"
           />
           <div class="biosecurity-stats__bar-legend">
@@ -264,11 +302,9 @@ const donutOption = computed(() => {
         <header class="overview-card__header"><h2>방역 이행률</h2></header>
         <div class="biosecurity-stats__compliance">
           <div class="biosecurity-stats__donut">
-            <VChart
+            <ConsoleChart
               class="biosecurity-stats__donut-chart"
-              :init-options="chartInit"
               :option="donutOption"
-              autoresize
               aria-hidden="true"
             />
             <div class="biosecurity-stats__donut-center">
@@ -290,7 +326,7 @@ const donutOption = computed(() => {
       </section>
     </div>
 
-    <div v-if="hasRegionData" class="biosecurity-stats__row biosecurity-stats__row--bottom">
+    <div v-if="showStatsBody" class="biosecurity-stats__row biosecurity-stats__row--bottom">
       <section class="overview-card">
         <header class="overview-card__header"><h2>지역별 방역 현황</h2></header>
         <div
@@ -331,12 +367,9 @@ const donutOption = computed(() => {
         <header class="overview-card__header"><h2>방역 이행률 추이</h2></header>
         <!-- 선과 각 점에는 같은 이행률 계산식을 적용합니다. 마우스를 점에 올리면 해당 시점의 수치를 볼 수 있습니다. -->
         <div class="biosecurity-stats__chart">
-          <VChart
+          <ConsoleChart
             class="biosecurity-stats__responsive-chart"
-            :init-options="chartInit"
             :option="rateOption"
-            autoresize
-            role="img"
             :aria-label="periodLabel + ' 방역 이행률 추이'"
           />
         </div>

@@ -30,13 +30,6 @@ export function demoCertificateNumber(row) {
   return 'HSD-' + row.date.replaceAll('-', '') + '-' + String(row.sequence).padStart(4, '0')
 }
 
-// 시연용 필증은 소독일부터 7일 후 만료되며, UTC 날짜 계산으로 실행 환경의 시간대 차이를 피합니다.
-export function demoCertificateExpiryDate(date) {
-  const expires = new Date(date + 'T00:00:00Z')
-  expires.setUTCDate(expires.getUTCDate() + 7)
-  return expires.toISOString().slice(0, 10)
-}
-
 export function createHubDemoCertificateRows() {
   // 화면을 다시 열면 새 시연 목록을 반환합니다. 한 화면에서 발급해도 원본 자료는 바뀌지 않습니다.
   return visits.map(([plate, purpose, time, sequence, status = 'issued'], index) => {

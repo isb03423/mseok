@@ -7,6 +7,7 @@ import {
   ChevronRight,
   ClipboardList,
   FileCheck2,
+  House,
   List,
   MapPin,
   Satellite,
@@ -16,14 +17,24 @@ import {
   Warehouse,
   WifiOff,
 } from 'lucide-vue-next'
+import { ElTableColumn } from 'element-plus'
+import { displayDateTime, facilityLabel } from '../api/operations.js'
+import { mapCoordinate } from '../utils/kakaoMaps.js'
+import AppDataTable from '../components/AppDataTable.vue'
+import KakaoMap from '../components/KakaoMap.vue'
+import { ADMIN_DISINFECTION_FACILITIES } from '../api/adminDisinfectionFacilityDemo.js'
+import { ADMIN_CHECKPOINTS } from '../api/adminCheckpointDemo.js'
+import { dailyChange } from '../utils/dailyChange.js'
+import { countFacilityStatuses, displayFacilityStatus } from '../utils/facilityStatus.js'
 
 const ConsoleChart = defineAsyncComponent(() => import('../components/ConsoleChart.vue'))
 
 // 종합현황의 상세보기는 콘솔에 메뉴 선택을 알려 기존 업무 화면으로 이동합니다.
 const emit = defineEmits(['open-section'])
+const props = defineProps({ data: { type: Object, default: null }, loading: Boolean })
 
 // 시안 재현용 데이터입니다. 전국 관리자 화면에서만 표시하며 서버나 GPS 장비에 연결하지 않습니다.
-const indicators = [
+const sampleIndicators = [
   {
     label: '등록 차량',
     value: '86,247',
@@ -60,54 +71,95 @@ const indicators = [
     icon: TriangleAlert,
   },
 ]
-const facilityStates = [
-  { name: '정상 운영', count: 529, color: 'green' },
-  { name: '점검 중', count: 12, color: 'yellow' },
-  { name: '운영 중단', count: 9, color: 'red' },
+const sampleFacilityStates = [
+  { status: 'normal', name: '정상 운영', count: 529, color: 'green' },
+  { status: 'inspection', name: '점검 중', count: 12, color: 'yellow' },
+  { status: 'stopped', name: '운영 중단', count: 9, color: 'red' },
 ]
-const facilityTotal = facilityStates.reduce((total, { count }) => total + count, 0)
-const visits = [
-  ['14:28', '83가 9012', '거점소독시설', '홍성 거점소독시설', '완료'],
-  ['14:10', '12가 3456', '거점소독시설', '보령 거점소독시설', '완료'],
-  ['13:47', '91나 5678', '통제초소', '예산 통제초소', '확인중'],
-  ['13:26', '45버 7789', '거점소독시설', '청양 거점소독시설', '완료'],
-  ['13:02', '77거 2468', '통제초소', '공주 통제초소', '완료'],
+const sampleVisits = [
+  ['2026.12.10 14:28', '83가 9012', '거점소독시설', '홍성 거점소독시설', '완료'],
+  ['2026.12.10 14:10', '12가 3456', '거점소독시설', '보령 거점소독시설', '완료'],
+  ['2026.12.10 13:47', '91나 5678', '통제초소', '예산 통제초소', '확인중'],
+  ['2026.12.10 13:26', '45버 7789', '거점소독시설', '청양 거점소독시설', '완료'],
+  ['2026.12.10 13:02', '77거 2468', '통제초소', '공주 통제초소', '완료'],
 ]
 
-// 지도 좌표는 판넬 안의 SVG 좌표입니다. 지도의 확대는 이 좌표 전체에 같은 비율로 적용합니다.
-const points = [
-  [91, 46, 0],
-  [113, 56, 1],
-  [132, 41, 0],
-  [152, 56, 0],
-  [100, 78, 0],
-  [121, 89, 1],
-  [147, 80, 1],
-  [169, 79, 0],
-  [85, 99, 1],
-  [104, 119, 1],
-  [133, 113, 0],
-  [159, 110, 1],
-  [186, 104, 0],
-  [77, 125, 0],
-  [93, 151, 0],
-  [122, 147, 0],
-  [154, 142, 1],
-  [177, 154, 0],
-  [102, 175, 0],
-  [139, 174, 1],
-  [161, 174, 0],
-  [78, 191, 1],
-  [113, 204, 0],
-  [144, 196, 0],
-]
-const zoom = ref(1)
-function changeZoom(amount) {
-  zoom.value = Math.min(2, Math.max(1, Number((zoom.value + amount).toFixed(1))))
-}
+// 시설별 예시 상태를 먼저 정한 뒤 운영 카드, 차트, 지도에서 같은 결과를 사용합니다.
+const facilities = computed(() => props.data?.facilityMapMarkers.map((item) => ({
+  ...item, status: displayFacilityStatus(item),
+})) ?? [])
+const hubFacilities = computed(() => facilities.value.filter((item) => item.facilityType === 'DISINFECTION_HUB'))
+const checkpoints = computed(() => facilities.value.filter((item) => item.facilityType === 'CHECKPOINT'))
+
+// 집계에는 지도에 표시할 좌표가 없는 시설도 포함합니다.
+const indicators = computed(() => {
+  // API 로딩 중에는 시연 숫자 대신 빈 스켈레톤 값으로 상단 5개 KPI 카드를 유지합니다.
+  if (props.loading) return sampleIndicators.map((item) => ({ ...item, value: '—', change: '전일 대비 —' }))
+  if (!props.data) return sampleIndicators
+  const { kpi } = props.data
+  const hubCount = hubFacilities.value.length
+  const operatingHubs = hubFacilities.value.filter((item) => item.status === 'normal').length
+  const hubChange = `전체 ${formatNumber(hubCount)}개소 (가동률 ${percent(share(operatingHubs, hubCount))})`
+  const values = [
+    [kpi.registeredVehicleCount, '전일 대비 —'],
+    [kpi.todayEntryCount, kpi.todayEntryDiff],
+    [kpi.todayCertificateCount, kpi.todayCertificateDiff],
+    [operatingHubs, hubChange],
+    [kpi.suspectedViolationCount, kpi.suspectedViolationDiff],
+  ]
+  return sampleIndicators.map((item, index) => {
+    const [value, change] = values[index]
+    return { ...item, value: formatNumber(value),
+      change: typeof change === 'string' ? change : dailyChange(value, change, item.unit) }
+  })
+})
+const facilityStates = computed(() => {
+  if (props.loading) return sampleFacilityStates.map((item) => ({ ...item, count: 0 }))
+  if (!props.data) return sampleFacilityStates
+  const counts = countFacilityStatuses(facilities.value)
+  return sampleFacilityStates.map((item) => ({ ...item, count: counts[item.status] }))
+})
+const facilityTotal = computed(() => facilityStates.value.reduce((total, { count }) => total + count, 0))
+const share = (count, total) => total ? count / total * 100 : 0
+const percent = (value) => value.toFixed(1) + '%'
+const complianceRate = computed(() => props.loading ? 0 : props.data?.complianceSummary.complianceRate ?? 98.7)
+const noncomplianceRate = computed(() => {
+  if (props.loading) return 0
+  const summary = props.data?.complianceSummary
+  return summary ? share(summary.unfulfilledCount, summary.totalCount) : 1.3
+})
+const gpsTotal = computed(() => props.data ? props.data.gpsSummary.receivingCount + props.data.gpsSummary.noSignalCount : 0)
+// 서버가 최신순으로 내려준 이력 중 종합현황 미리보기에는 처음 5건을 표시합니다.
+const visits = computed(() => {
+  if (props.loading) return []
+  if (!props.data) return sampleVisits
+  return props.data.recentEntries.slice(0, 5).map((item) => [
+    displayDateTime(item.enteredAt), item.plateNumber ?? '—', facilityLabel(item.facilityType),
+    item.facilityName, ({ FULFILLED: '완료', UNFULFILLED: '미이행', NEEDS_CHECK: '확인중' })[item.judgment] ?? '—',
+    item.entryId,
+  ])
+})
+
+// 핀 아이콘은 시설 유형을 나타내고, 색상과 툴팁에는 차트에 집계된 운영 상태를 적용합니다.
+const points = computed(() => {
+  if (props.loading) return []
+  const records = props.data ? [...hubFacilities.value, ...checkpoints.value] : [
+    ...ADMIN_DISINFECTION_FACILITIES.map((item) => ({ ...item, facilityType: 'DISINFECTION_HUB' })),
+    ...ADMIN_CHECKPOINTS.map((item) => ({ ...item, facilityType: 'CHECKPOINT' })),
+  ]
+  return records.flatMap((item) => {
+    const point = mapCoordinate(item)
+    const name = item.facilityName ?? item.name
+    const status = sampleFacilityStates.find((state) => state.status === item.status)?.name
+    return point ? [{
+      ...point, id: item.facilityId ?? item.id, label: name, title: status ? `${name} · ${status}` : name,
+      tone: item.facilityType === 'CHECKPOINT' ? 'checkpoint' : 'hub', status: item.status,
+    }] : []
+  })
+})
 
 // 통계 지표와 기간을 바꾸면 막대에 표시할 값과 축의 단위가 함께 바뀝니다.
-const metrics = [
+const sampleMetrics = [
   {
     label: '출입 차량 수',
     values: [15842, 16287, 15903, 16418, 17265, 17037, 18421],
@@ -122,14 +174,33 @@ const metrics = [
   },
   { label: '방역 이행률', values: [97.8, 98.0, 98.1, 98.3, 98.4, 98.6, 98.7], max: 100, unit: '%' },
 ]
+// 5등분 눈금이 소수점 없이 떨어지고 최고 막대 위에 라벨 공간이 남도록 Y축 최댓값을 올립니다.
+function niceAxisMax(rawMax) {
+  const safe = Math.max(5, rawMax)
+  const roughStep = safe / 5
+  const magnitude = 10 ** Math.floor(Math.log10(roughStep))
+  const normalized = roughStep / magnitude
+  const factor = [1, 2, 3, 4, 5, 6, 8, 10].find((step) => normalized <= step) ?? 10
+  return factor * magnitude * 5
+}
+
+const metrics = computed(() => {
+  if (props.loading) return sampleMetrics.map((item) => ({ ...item, values: [] }))
+  if (!props.data) return sampleMetrics
+  const fields = ['entryCount', 'certificateCount', 'complianceRate']
+  return sampleMetrics.map((item, index) => {
+    const values = props.data.statisticsTrend.map((point) => point[fields[index]])
+    return { ...item, values, max: item.unit ? 100 : niceAxisMax(Math.max(0, ...values)) }
+  })
+})
 const metricIndex = ref(0)
 const period = ref(7)
-const metric = computed(() => metrics[metricIndex.value])
+const metric = computed(() => metrics.value[metricIndex.value])
 const bars = computed(() =>
   metric.value.values
     .map((value, index) => ({
       value,
-      label: '12/' + String(index + 4).padStart(2, '0'),
+      label: props.data?.statisticsTrend[index].date.slice(5).replace('-', '/') ?? '12/' + String(index + 4).padStart(2, '0'),
     }))
     .slice(-period.value),
 )
@@ -143,12 +214,12 @@ const statsOption = computed(() => {
   return {
     animation: false,
     textStyle: chartText,
-    grid: { left: 40, right: 0, top: 9, bottom: 23 },
+    grid: { left: 46, right: 8, top: 24, bottom: 20 },
     xAxis: {
       type: 'category',
       data: bars.value.map(({ label }) => label),
       axisTick: { show: false },
-      axisLabel: { interval: 0, fontSize: 11 },
+      axisLabel: { interval: 'auto', hideOverlap: true, fontSize: 11 },
     },
     yAxis: {
       type: 'value',
@@ -170,6 +241,7 @@ const statsOption = computed(() => {
       label: {
         show: true,
         position: 'top',
+        distance: 6,
         color: chartText.color,
         fontWeight: 700,
         formatter: ({ value }) => formatValue(value),
@@ -179,38 +251,39 @@ const statsOption = computed(() => {
 })
 
 // 도넛의 색과 범례에 같은 팔레트와 집계 건수를 사용합니다.
-const facilityOption = {
+const facilityOption = computed(() => ({
   animation: false,
   series: [{
     type: 'pie',
     radius: ['73%', '100%'],
     label: { show: false },
     silent: true,
-    data: facilityStates.map(({ name, count, color }) => ({
+    data: facilityStates.value.map(({ name, count, color }) => ({
       name,
       value: count,
       itemStyle: { color: 'var(--overview-' + color + ')' },
     })),
   }],
-}
+}))
 
-const complianceOption = {
+const complianceOption = computed(() => ({
   animation: false,
   grid: { left: 0, right: 0, top: 0, bottom: 0, outerBoundsMode: 'none' },
   xAxis: { type: 'value', show: false, max: 100 },
   yAxis: { type: 'category', show: false, data: ['방역 이행률'] },
   series: [
-    { type: 'bar', stack: 'rate', data: [98.7], itemStyle: { color: 'var(--status-normal)' }, silent: true },
-    { type: 'bar', stack: 'rate', data: [1.3], itemStyle: { color: 'var(--status-unknown)' }, silent: true },
+    { type: 'bar', stack: 'rate', data: [complianceRate.value], itemStyle: { color: 'var(--status-normal)' }, silent: true },
+    { type: 'bar', stack: 'rate', data: [noncomplianceRate.value], itemStyle: { color: 'var(--status-unknown)' }, silent: true },
   ].map((series) => ({ ...series, barWidth: '100%' })),
-}
+}))
 
 // 이전 시연 SVG의 추이를 시각 좌표에서 건수로 환산해 같은 흐름을 유지합니다.
 const gpsTrend = [[6, 9318], [7.3, 12045], [8.6, 13409], [9.9, 14545], [11.3, 14545], [12.6, 16591], [14, 18421]]
 const gpsOption = {
   animation: false,
   textStyle: { ...chartText, fontSize: 14 },
-  grid: { left: 63, right: 25, top: 24, bottom: 32 },
+  // 카드 하단 여백이 늘어난 만큼 그래프 상단 공간을 줄여 눈금 사이 높이를 확보합니다.
+  grid: { left: 63, right: 25, top: 18, bottom: 32 },
   xAxis: {
     type: 'value',
     min: 6,
@@ -288,7 +361,7 @@ const gpsOption = {
               <li v-for="state in facilityStates" :key="state.name">
                 <span class="overview-dot" :class="'overview-dot--' + state.color"></span>
                 <span>{{ state.name }}</span>
-                <strong>{{ state.count }}개소 ({{ ((state.count / facilityTotal) * 100).toFixed(1) }}%)</strong>
+                <strong>{{ state.count }}개소 ({{ percent(facilityTotal ? state.count / facilityTotal * 100 : 0) }})</strong>
               </li>
             </ul>
           </div>
@@ -304,16 +377,16 @@ const gpsOption = {
           <div class="overview-compliance">
             <div class="overview-compliance__bar">
               <ConsoleChart class="overview-compliance__chart" :option="complianceOption" aria-hidden="true" />
-              <span>▸ 방역 이행 98.7%</span><span>미이행 1.3%</span>
+              <span>▸ 방역 이행 {{ percent(complianceRate) }}</span><span>미이행 {{ percent(noncomplianceRate) }}</span>
             </div>
             <dl class="overview-split">
               <div>
                 <dt>이행 차량</dt>
-                <dd>85,111 <small>대</small></dd>
+                <dd>{{ data ? formatNumber(data.complianceSummary.fulfilledCount) : loading ? '—' : '85,111' }} <small>대</small></dd>
               </div>
               <div>
                 <dt>미이행 차량</dt>
-                <dd>1,136 <small>대</small></dd>
+                <dd>{{ data ? formatNumber(data.complianceSummary.unfulfilledCount) : loading ? '—' : '1,136' }} <small>대</small></dd>
               </div>
             </dl>
           </div>
@@ -325,60 +398,21 @@ const gpsOption = {
           <h2><MapPin aria-hidden="true" />전국 방역시설 현황</h2>
         </header>
         <div class="overview-map__body">
-          <!-- 실제 지리 데이터 대신 시연용 지도와 시설 위치를 같은 좌표계에 표시합니다. -->
           <div class="overview-map__drawing">
-            <svg viewBox="50 22 168 217" role="img" aria-label="시연용 대한민국 방역시설 분포도">
-              <g :transform="`translate(133 120) scale(${zoom}) translate(-133 -120)`">
-                <path
-                  class="overview-map__land"
-                  d="M150 24l10 9 11 17 13 14 8 19 8 17-2 14 5 17-3 17-9 12-10 6 1 12-10 8-14-1-8 10-14-2-8 9-10-1-5 14-13-4-7 4-5-8-13 6-8-9 5-10-9-8-5-14 4-10-6-10 8-10-3-10 11-12-4-9 7-8-5-9 10-4 3-10 16-3 5-8 17 2 7-7 13 2z M144 222l8-6 16 1 5 7-10 6-15-2z"
-                />
-                <path
-                  class="overview-map__boundary"
-                  d="M88 68l25 19 18-19 30-3m-47 22-4 27 18 12 24-10 34-7m-76 5-29 12m47 0 2 28-22 16-30-8m52-8 26-13 40 8m-66 5 14 27 30 3m-66-14 2 23-17 13"
-                />
-                <g
-                  v-for="([x, y, kind], index) in points"
-                  :key="index"
-                  :transform="`translate(${x} ${y})`"
-                  :class="kind ? 'overview-map__pin--blue' : 'overview-map__pin--green'"
-                >
-                  <path d="M0 5C-1 3-5 0-5-3a5 5 0 1 1 10 0c0 3-4 6-5 8z" />
-                  <circle cy="-3" r="1.8" fill="white" />
-                </g>
-              </g>
-            </svg>
-            <div class="overview-map__zoom">
-              <button
-                type="button"
-                aria-label="지도 확대"
-                :disabled="zoom >= 2"
-                @click="changeZoom(0.2)"
-              >
-                +
-              </button>
-              <button
-                type="button"
-                aria-label="지도 축소"
-                :disabled="zoom <= 1"
-                @click="changeZoom(-0.2)"
-              >
-                −
-              </button>
-            </div>
+            <KakaoMap label="전국 방역시설 위치 지도" :markers="points" facility-markers />
           </div>
           <dl class="overview-map__count">
             <div>
-              <dt><MapPin class="overview-map__pin--green" />거점소독시설</dt>
-              <dd>128 <small>개소</small></dd>
+              <dt><House class="overview-map__pin" aria-hidden="true" />거점소독시설</dt>
+              <dd>{{ data ? hubFacilities.length : loading ? '—' : 128 }} <small>개소</small></dd>
             </div>
             <div>
-              <dt><MapPin class="overview-map__pin--blue" />통제초소</dt>
-              <dd>412 <small>개소</small></dd>
+              <dt><Warehouse class="overview-map__pin" aria-hidden="true" />통제초소</dt>
+              <dd>{{ data ? checkpoints.length : loading ? '—' : 412 }} <small>개소</small></dd>
             </div>
             <div>
               <dt>전체</dt>
-              <dd>550 <small>개소</small></dd>
+              <dd>{{ data ? facilityTotal : loading ? '—' : 550 }} <small>개소</small></dd>
             </div>
           </dl>
         </div>
@@ -394,19 +428,19 @@ const gpsOption = {
         <dl class="overview-split overview-gps__counts">
           <div>
             <dt><MapPin aria-hidden="true" /> GPS 수신 차량</dt>
-            <dd>84,632 <small>대 (98.1%)</small></dd>
+            <dd>{{ data ? formatNumber(data.gpsSummary.receivingCount) : loading ? '—' : '84,632' }} <small>대 ({{ data ? percent(share(data.gpsSummary.receivingCount, gpsTotal)) : loading ? '—' : '98.1%' }})</small></dd>
           </div>
           <div>
             <dt><WifiOff aria-hidden="true" /> GPS 미수신 차량</dt>
-            <dd>1,615 <small>대 (1.9%)</small></dd>
+            <dd>{{ data ? formatNumber(data.gpsSummary.noSignalCount) : loading ? '—' : '1,615' }} <small>대 ({{ data ? percent(share(data.gpsSummary.noSignalCount, gpsTotal)) : loading ? '—' : '1.9%' }})</small></dd>
           </div>
         </dl>
         <div class="overview-gps__chart">
-          <h3>실시간 이동 차량 추이</h3>
+          <h3>{{ data ? '실시간 이동 차량 추이 (시연)' : '실시간 이동 차량 추이' }}</h3>
           <ConsoleChart
             class="overview-gps__trend"
             :option="gpsOption"
-            aria-label="06시부터 14시까지 이동 차량이 증가해 18,421대에 도달"
+            aria-label="06시부터 14시까지 이동 차량이 증가하는 시연 그래프"
           />
         </div>
       </section>
@@ -449,32 +483,30 @@ const gpsOption = {
           </button>
         </header>
         <div class="overview-table">
-          <table aria-label="최근 차량 출입 이력">
-            <thead>
-              <tr>
-                <th scope="col">발생시각</th>
-                <th scope="col">차량번호</th>
-                <th scope="col">시설구분</th>
-                <th scope="col">시설명</th>
-                <th scope="col">소독 여부</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="[time, plate, facility, name, status] in visits" :key="plate">
-                <td>2026.12.10 {{ time }}</td>
-                <td>{{ plate }}</td>
-                <td>{{ facility }}</td>
-                <td>{{ name }}</td>
-                <td>
-                  <span
-                    class="overview-status"
-                    :class="{ 'overview-status--pending': status !== '완료' }"
-                    >{{ status }}</span
-                  >
-                </td>
-              </tr>
-            </tbody>
-          </table>
+          <AppDataTable
+            :data="visits.map(([time, plate, facility, name, status, id]) => ({ id: id ?? plate, time, plate, facility, name, status }))"
+            row-key="id"
+            aria-label="최근 차량 출입 이력"
+            empty-text="최근 출입 이력이 없습니다."
+          >
+            <ElTableColumn prop="time" label="발생시각" width="90" />
+            <ElTableColumn prop="plate" label="차량번호" min-width="95" />
+            <ElTableColumn prop="facility" label="시설구분" min-width="95" />
+            <ElTableColumn label="시설명" min-width="120" show-overflow-tooltip>
+              <template #default="{ row }">
+                <span :title="row.name">{{ row.name }}</span>
+              </template>
+            </ElTableColumn>
+            <ElTableColumn label="소독 여부" width="84">
+              <template #default="{ row }">
+                <span
+                  class="overview-status"
+                  :class="{ 'overview-status--pending': row.status !== '완료' }"
+                  >{{ row.status }}</span
+                >
+              </template>
+            </ElTableColumn>
+          </AppDataTable>
         </div>
       </section>
     </div>

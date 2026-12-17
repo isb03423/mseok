@@ -2,8 +2,15 @@
 
 <script setup>
 import { computed, defineAsyncComponent, ref } from 'vue'
-import { ChevronLeft, ChevronRight, ClipboardCheck, TriangleAlert, Truck } from 'lucide-vue-next'
+import { ClipboardCheck, TriangleAlert, Truck } from 'lucide-vue-next'
+import { ElTableColumn } from 'element-plus'
 import { ADMIN_VIOLATIONS, VIOLATION_STATES, VIOLATION_TYPES } from '../api/adminViolationDemo.js'
+import { isDemoMode } from '../api/client.js'
+import { displayDateTime, getData, violationLabels } from '../api/operations.js'
+import { useApiQuery } from '../composables/useApiQuery.js'
+import ApiQueryStatus from '../components/ApiQueryStatus.vue'
+import AppDataTable from '../components/AppDataTable.vue'
+import AppPagination from '../components/AppPagination.vue'
 
 const DetectionBarChart = defineAsyncComponent(() => import('../components/ConsoleChart.vue'))
 
@@ -13,9 +20,16 @@ const props = defineProps({ items: { type: Array, default: () => ADMIN_VIOLATION
 const PAGE_SIZE = 7
 const page = ref(1)
 const selectedId = ref('')
+const demoMode = isDemoMode();
+const fmt = new Intl.NumberFormat('ko-KR');
+const listing = useApiQuery(() => !demoMode && ({ page: page.value - 1, size: PAGE_SIZE }),
+  (params, signal) => getData('/biosecurity-violations', params, signal))
+const summary = useApiQuery(() => !demoMode, (_, signal) =>
+  getData('/admin/biosecurity-violations/summary', {}, signal))
+const typeLabel = (code) => VIOLATION_TYPES[code]?.label ?? violationLabels[code] ?? code ?? '—'
 
 // 요약과 차트는 목록을 세어 계산합니다. 별도 숫자를 적어 두지 않아 목록이 바뀌어도 집계가 어긋나지 않습니다.
-const cards = computed(() => [
+const sampleCards = computed(() => [
   { label: '금일 탐지', count: props.items.length, tone: 'stopped', icon: TriangleAlert },
   {
     label: '확인 필요',
@@ -36,8 +50,16 @@ const cards = computed(() => [
     icon: Truck,
   },
 ])
+const cards = computed(() => {
+  if (demoMode) return sampleCards.value
+  const data = summary.data.value?.kpi
+  // 로딩 중에도 상단 탐지 집계 카드 4개의 자리를 유지합니다.
+  if (!data) return sampleCards.value.map((card) => ({ ...card, count: null }))
+  const counts = [data.todayDetectedCount, data.needsCheckCount, data.inProgressCount, data.completedCount]
+  return sampleCards.value.map((card, index) => ({ ...card, count: counts[index] }))
+})
 const types = computed(() =>
-  Object.entries(VIOLATION_TYPES).map(([id, type]) => ({
+  !demoMode ? summary.data.value?.byType ?? [] : Object.entries(VIOLATION_TYPES).map(([id, type]) => ({
     label: type.label,
     count: props.items.filter((item) => item.type === id).length,
   })),
@@ -71,18 +93,23 @@ const chartOption = computed(() => ({
 }))
 
 // 현재 페이지에 선택이 없으면 해당 페이지 첫 행의 상세를 보여 줍니다.
-const totalPages = computed(() => Math.max(1, Math.ceil(props.items.length / PAGE_SIZE)))
+const total = computed(() => demoMode ? props.items.length : listing.data.value?.pageInfo.totalElements ?? 0)
+const totalPages = computed(() => Math.max(1, demoMode ? Math.ceil(total.value / PAGE_SIZE) : listing.data.value?.pageInfo.totalPages ?? 1))
 const currentPage = computed(() => Math.min(page.value, totalPages.value))
 const rows = computed(() =>
-  props.items.slice((currentPage.value - 1) * PAGE_SIZE, currentPage.value * PAGE_SIZE),
+  demoMode ? props.items.slice((currentPage.value - 1) * PAGE_SIZE, currentPage.value * PAGE_SIZE)
+    : listing.data.value?.items.map((item) => ({
+      id: item.violationId, plate: item.plateNumber ?? '—', type: item.violationType,
+      status: ({ PENDING: 'required', IN_PROGRESS: 'reviewing', DONE: 'resolved' })[item.reviewStatus] ?? 'required',
+      time: displayDateTime(item.detectedAt),
+    })) ?? [],
 )
 const selected = computed(
   () => rows.value.find((item) => item.id === selectedId.value) ?? rows.value[0],
 )
-const visiblePages = computed(() => {
-  const first = Math.max(1, Math.min(currentPage.value - 1, totalPages.value - 2))
-  return Array.from({ length: Math.min(3, totalPages.value) }, (_, index) => first + index)
-})
+// 출입과 소독 시각은 선택한 탐지 건의 상세에서 읽습니다. 목록의 최근 결과를 임의로 연결하지 않습니다.
+const detail = useApiQuery(() => !demoMode && selected.value?.id,
+  (id, signal) => getData('/biosecurity-violations/' + id, {}, signal))
 
 function changePage(target) {
   page.value = target
@@ -93,6 +120,9 @@ function changePage(target) {
 <template>
   <div class="vehicle-register vehicle-register--fill-results admin-violations">
     <p class="overview-intro">소독·출입·이동 기록을 연계하여 방역 미이행 의심 사례를 확인합니다.</p>
+    <ApiQueryStatus :pending="listing.pending.value" :error="listing.error.value" @retry="listing.retry" />
+    <!-- 목록과 별도로 진행되는 요약 조회의 대기와 오류도 확인할 수 있게 합니다. -->
+    <ApiQueryStatus :pending="summary.pending.value && !listing.pending.value" :error="summary.error.value" @retry="summary.retry" />
 
     <!-- 공통 카드와 상태 색으로 탐지 상황을 표시합니다. 상태를 색뿐 아니라 글자로도 구분합니다. -->
     <div
@@ -108,7 +138,7 @@ function changePage(target) {
         <div>
           <h2>{{ card.label }}</h2>
           <p>
-            <strong>{{ card.count }}</strong> 건
+            <strong>{{ card.count == null ? '—' : fmt.format(card.count) }}</strong> 건
           </p>
         </div>
         <div class="facility-overview__symbol">
@@ -133,7 +163,7 @@ function changePage(target) {
           <ul class="violation-bars__labels" aria-label="탐지 유형별 건수">
             <li v-for="{ label, count } in types" :key="label">
               <span>{{ label }}</span>
-              <strong>{{ count }}건</strong>
+              <strong>{{ fmt.format(count) }}건</strong>
             </li>
           </ul>
           <DetectionBarChart
@@ -148,6 +178,7 @@ function changePage(target) {
         aria-labelledby="violation-detail-title"
       >
         <h2 id="violation-detail-title">탐지 상세정보</h2>
+        <ApiQueryStatus :pending="detail.pending.value" :error="detail.error.value" @retry="detail.retry" />
         <!-- 목록에서 선택한 한 건의 차량과 연계 기록을 보여 줍니다. -->
         <dl v-if="selected" class="violation-detail">
           <div>
@@ -156,16 +187,16 @@ function changePage(target) {
           </div>
           <div>
             <dt>탐지 유형</dt>
-            <dd>{{ VIOLATION_TYPES[selected.type].label }}</dd>
+            <dd>{{ typeLabel(selected.type) }}</dd>
           </div>
           <div>
             <dt>출입 기록</dt>
-            <dd>{{ selected.visit }}</dd>
+            <dd>{{ demoMode ? selected.visit : detail.data.value?.entryRecord?.facilityName ?? '—' }}</dd>
           </div>
           <div>
             <dt>소독 기록</dt>
             <dd :class="{ 'violation-detail__missing': selected.record === '연계 기록 없음' }">
-              {{ selected.record }}
+              {{ demoMode ? selected.record : displayDateTime(detail.data.value?.latestDisinfectionAt) }}
             </dd>
           </div>
         </dl>
@@ -179,87 +210,51 @@ function changePage(target) {
     >
       <header class="vehicle-register__results-header">
         <h2 id="violation-results-title">
-          방역 미이행 탐지 목록 <span>전체 {{ items.length }}건</span>
+          방역 미이행 탐지 목록 <span>전체 {{ fmt.format(total) }}건</span>
         </h2>
       </header>
-      <!-- 차량 등록 조회와 같은 높이 규칙을 쓰되 머리글과 현재 페이지의 최대 행 수를 기준으로 나눕니다. -->
-      <div class="vehicle-register__table" :style="{ '--vehicle-result-rows': PAGE_SIZE + 1 }">
-        <table aria-label="방역 미이행 탐지 목록">
-          <thead>
-            <tr>
-              <th scope="col">차량번호</th>
-              <th scope="col">탐지 사유</th>
-              <th scope="col">발생 시각</th>
-              <th scope="col">상태</th>
-            </tr>
-          </thead>
-          <tbody>
-            <!-- 행 클릭과 차량번호 버튼은 같은 항목을 선택합니다. 버튼에서는 클릭이 행으로 다시 전달되지 않게 합니다. -->
-            <tr
-              v-for="item in rows"
-              :key="item.id"
-              :class="{ 'violation-row--selected': selected?.id === item.id }"
-              @click="selectedId = item.id"
-            >
-              <th scope="row">
-                <button
-                  class="vehicle-register__row-button"
-                  type="button"
-                  :aria-pressed="selected?.id === item.id"
-                  @click.stop="selectedId = item.id"
-                >
-                  {{ item.plate }}
-                </button>
-              </th>
-              <td>{{ VIOLATION_TYPES[item.type].label }}</td>
-              <td>
-                <time>{{ item.time }}</time>
-              </td>
-              <td>
-                <span
-                  class="facility-overview__badge"
-                  :class="'facility-tone--' + VIOLATION_STATES[item.status].tone"
-                  >{{ VIOLATION_STATES[item.status].label }}</span
-                >
-              </td>
-            </tr>
-            <tr v-if="!rows.length">
-              <td colspan="4" class="vehicle-register__empty">탐지 내역이 없습니다.</td>
-            </tr>
-          </tbody>
-        </table>
+      <div class="vehicle-register__table">
+        <AppDataTable
+          :data="rows"
+          row-key="id"
+          :current-row-key="selected?.id ?? ''"
+          aria-label="방역 미이행 탐지 목록"
+          empty-text="탐지 내역이 없습니다."
+          :row-class-name="({ row }) => (selected?.id === row.id ? 'violation-row--selected is-selected' : '')"
+          clickable
+          @row-click="(row) => (selectedId = row.id)"
+        >
+          <ElTableColumn label="차량번호" min-width="115">
+            <template #default="{ row }">
+              <span class="app-data-table__primary">{{ row.plate }}</span>
+            </template>
+          </ElTableColumn>
+          <ElTableColumn label="탐지 사유" min-width="170">
+            <template #default="{ row }">{{ typeLabel(row.type) }}</template>
+          </ElTableColumn>
+          <ElTableColumn label="발생 시각" min-width="145">
+            <template #default="{ row }">
+              <time>{{ row.time }}</time>
+            </template>
+          </ElTableColumn>
+          <ElTableColumn label="상태" width="105">
+            <template #default="{ row }">
+              <span
+                class="facility-overview__badge"
+                :class="'facility-tone--' + VIOLATION_STATES[row.status].tone"
+                >{{ VIOLATION_STATES[row.status].label }}</span
+              >
+            </template>
+          </ElTableColumn>
+        </AppDataTable>
       </div>
-      <nav
-        v-if="totalPages > 1"
-        class="vehicle-register__pagination"
-        aria-label="방역 미이행 목록 페이지"
-      >
-        <button
-          type="button"
-          aria-label="이전 페이지"
-          :disabled="currentPage === 1"
-          @click="changePage(currentPage - 1)"
-        >
-          <ChevronLeft aria-hidden="true" />
-        </button>
-        <button
-          v-for="value in visiblePages"
-          :key="value"
-          type="button"
-          :aria-current="currentPage === value ? 'page' : undefined"
-          @click="changePage(value)"
-        >
-          {{ value }}
-        </button>
-        <button
-          type="button"
-          aria-label="다음 페이지"
-          :disabled="currentPage === totalPages"
-          @click="changePage(currentPage + 1)"
-        >
-          <ChevronRight aria-hidden="true" />
-        </button>
-      </nav>
+      <AppPagination
+        :current-page="currentPage"
+        :page-count="totalPages"
+        :disabled="listing.pending.value"
+        label="방역 미이행 목록 페이지"
+        @change="changePage"
+      />
     </section>
   </div>
 </template>

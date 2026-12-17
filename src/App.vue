@@ -1,5 +1,7 @@
 <script setup>
 import { provide, ref } from 'vue'
+import { ElConfigProvider } from 'element-plus'
+import ko from 'element-plus/es/locale/lang/ko'
 
 // 브라우저에 저장할 테마 설정의 키입니다. 선택 기록이 없으면 기기 설정을 확인합니다.
 const THEME_KEY = 'admin-theme'
@@ -22,8 +24,10 @@ provide('app-theme', { isDark, toggleTheme })
 </script>
 
 <template>
-  <div class="app-theme" :data-theme="isDark ? 'dark' : 'light'">
-    <!-- 현재 URL에 해당하는 관리자 또는 운전자 화면을 이 자리에 표시합니다. -->
-    <RouterView />
-  </div>
+  <ElConfigProvider :locale="ko">
+    <div class="app-theme" :data-theme="isDark ? 'dark' : 'light'">
+      <!-- 현재 URL에 해당하는 관리자 또는 운전자 화면을 이 자리에 표시합니다. -->
+      <RouterView />
+    </div>
+  </ElConfigProvider>
 </template>

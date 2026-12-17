@@ -1,22 +1,24 @@
 /* 화면의 상태와 그래프는 main.css에 정의한 공통 팔레트를 사용합니다. */
 
-/* 왼쪽의 영상·인식 결과와 오른쪽의 필증을 나란히 두고, 최근 기록은 두 열 아래에 둡니다. */
-.hub-plate__top {
+/* 왼쪽 전체를 현장 영상 카메라로 두고, 오른쪽에 번호판 인식 결과와 소독필증 작성을 세로로 배치합니다. */
+.hub-plate__workspace {
   display: grid;
-  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
-  gap: 10px;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  gap: 12px;
   align-items: stretch;
+  min-height: 0;
 }
 
-.hub-plate__capture {
+.hub-plate__panel {
   display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
   gap: 10px;
-  align-content: start;
+  min-height: 0;
 }
 
 .hub-plate__camera {
   position: relative;
-  min-height: 340px;
+  min-height: 360px;
   display: grid;
   place-items: center;
   overflow: hidden;
@@ -29,10 +31,19 @@
   width: 100%;
 }
 
-.hub-plate__camera-frame img {
+.hub-plate__camera-frame img,
+.hub-plate__camera-frame video {
   display: block;
   width: 100%;
   height: auto;
+}
+
+/* 밝거나 어두운 영상에서도 번호판 박스가 보이도록 실선과 어두운 외곽선을 함께 적용합니다. */
+.hub-plate__detection-box {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid #a3e635;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 80%);
 }
 
 /* 크게 보기에서는 기존 카드 자체를 뷰포트 위에 띄워 영상과 선택 번호판을 유지합니다. */
@@ -50,7 +61,7 @@
 
 .hub-plate__camera-label,
 .hub-plate__camera-time,
-.hub-plate__camera-actions button {
+.hub-plate__camera-actions :is(button, a) {
   padding: 6px 8px;
   border: 0;
   border-radius: 7px;
@@ -88,7 +99,7 @@
   gap: 4px;
 }
 
-.hub-plate__camera-actions button {
+.hub-plate__camera-actions :is(button, a) {
   display: grid;
   min-width: 32px;
   min-height: 32px;
@@ -102,6 +113,11 @@
 
 .hub-plate__camera-actions button:disabled {
   opacity: 0.65;
+}
+
+.hub-plate__camera-actions :is(button, a):focus-visible {
+  outline: 2px solid #a6c4d9;
+  outline-offset: -2px;
 }
 
 .hub-plate__camera-plate {
@@ -142,10 +158,36 @@
   border: 4px double var(--auth-muted);
   border-radius: 7px;
   background: var(--auth-hover);
-  font-size: clamp(19px, 2.55vw, 36px);
+  font-size: clamp(19px, 2.4vw, 34px);
   font-weight: 850;
   text-align: center;
   white-space: nowrap;
+}
+
+.hub-plate__correction {
+  min-width: 0;
+}
+
+/* 번호판 정정 입력칸은 기존 번호판 상자 모양을 유지해 레이아웃이 흔들리지 않게 합니다. */
+.hub-plate .hub-plate__number-input {
+  width: 100%;
+  min-height: 0;
+  padding: 4px 7px;
+  border: 4px double var(--brand);
+  border-radius: 7px;
+  background: var(--auth-surface);
+  color: inherit;
+  font-size: clamp(19px, 2.4vw, 34px);
+  font-weight: 850;
+  text-align: center;
+}
+
+.hub-plate__result-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-inline-start: auto;
 }
 
 .hub-plate__result-meta,
@@ -168,9 +210,7 @@
   font-weight: 750;
 }
 
-.hub-plate__region-field,
-.hub-plate__filters,
-.hub-plate__filters label {
+.hub-plate__region-field {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
@@ -191,11 +231,12 @@
   accent-color: var(--vehicle-green);
 }
 
-/* 필증 표 안에서도 직접 입력할 수 있도록 테마 색과 작은 입력칸을 사용합니다. */
-.hub-plate__certificate-input {
-  width: min(100%, 180px);
-  min-height: 26px;
-  padding-inline: 6px;
+/* 필증 표 안에서도 직접 입력할 수 있도록 테마 색과 작은 입력칸을 사용합니다.
+   공통 .vehicle-register input 규칙보다 높은 선택자로 크기와 여백을 맞춥니다. */
+.hub-plate .hub-plate__certificate-input {
+  width: min(100%, 220px);
+  min-height: 28px;
+  padding: 2px 8px;
   border: 1px solid var(--vehicle-border);
   border-radius: 5px;
   background: var(--auth-surface);
@@ -203,9 +244,23 @@
   font: inherit;
 }
 
+/* 기타 체크 시 오른쪽에 바로 이어지도록 인라인 너비를 유지합니다. */
+.hub-plate__region-field .hub-plate__certificate-input {
+  flex: 1 1 110px;
+  width: min(100%, 160px);
+  min-height: 26px;
+}
+
+/* 기타 체크박스가 선택되기 전에는 비활성 상태로 표시해 입력 가능 여부를 구분합니다. */
+.hub-plate .hub-plate__certificate-input:disabled {
+  background: var(--ops-header);
+  color: var(--auth-muted);
+  opacity: 0.72;
+  cursor: not-allowed;
+}
+
 .hub-plate__print,
 .hub-plate__detail-button,
-.hub-plate__search,
 .hub-plate__tag {
   display: inline-flex;
   gap: 4px;
@@ -214,31 +269,43 @@
   white-space: nowrap;
 }
 
-.hub-plate__print,
-.hub-plate__filters {
+.hub-plate__print {
   font-size: 13px;
   font-weight: 650;
 }
 
-.hub-plate__filters :is(input, select) {
-  width: auto;
-}
-
-/* 날짜, 선택 상자, 조회 버튼의 테두리 포함 높이를 같게 맞춥니다. */
-.hub-plate__filters :is(input, select, .hub-plate__search) {
-  block-size: 38px;
-}
-
-.hub-plate__filters .hub-plate__search {
-  min-inline-size: 54px;
-}
-
 .hub-plate__detail-button {
-  padding: 3px 6px;
-  border: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--control-border, var(--auth-border));
   border-radius: 6px;
   background: var(--ops-header);
-  color: inherit;
+  color: var(--auth-label);
+  font-weight: 650;
+}
+
+/* 어두운 카메라 배경 안에서는 밝은 버튼과 선택 상자로 글자 대비를 확보합니다. */
+.hub-plate__camera .hub-plate__detail-button,
+.hub-plate__camera select {
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--control-border, var(--auth-border));
+  border-radius: 7px;
+  background: var(--auth-surface);
+  color: var(--auth-label);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.hub-plate__camera .hub-plate__detail-button:enabled:hover {
+  background: var(--auth-hover);
+}
+
+.hub-plate__certificate-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-inline-start: auto;
 }
 
 .hub-plate__tag {
@@ -248,20 +315,7 @@
   font-weight: 750;
 }
 
-.hub-plate__tag--green,
-.hub-plate__status--normal {
-  background: var(--vehicle-green-bg);
-  color: var(--vehicle-green);
-}
-
-.hub-plate__tag--red,
-.hub-plate__status--stopped {
-  background: var(--vehicle-danger-bg);
-  color: var(--vehicle-danger);
-}
-
-.hub-plate__tag--blue,
-.hub-plate__status--processing {
+.hub-plate__tag--blue {
   background: var(--info-bg);
   color: var(--info-text);
 }
@@ -272,15 +326,16 @@
   height: 15px;
 }
 
-.hub-plate__empty {
-  margin: 0;
-  padding: 12px;
-  color: var(--auth-muted);
+/* 화면과 인쇄가 모두 같은 필증 표를 사용합니다. */
+.hub-plate__certificate {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
 }
 
-/* 화면과 인쇄가 모두 같은 필증 표를 사용합니다. */
 .hub-plate__paper {
   margin: 8px;
+  overflow: auto;
 }
 
 .hub-plate__print-only {
@@ -288,24 +343,23 @@
 }
 
 @media screen and (width > 1050px) {
-  /* 번호판이 잘리지 않도록 사진 프레임을 비율대로 줄여 인식 결과 공간을 확보합니다. */
-  .hub-plate__capture > .hub-plate__camera:not(.hub-plate__camera--expanded) {
+  /* 데스크톱에서는 카메라가 왼쪽 전체 높이를 차지하고, 오른쪽 소독필증 본문은 남는 높이에 맞춰 스크롤합니다. */
+  .hub-plate {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .hub-plate__workspace {
+    flex: 1 1 0;
+  }
+
+  .hub-plate__camera:not(.hub-plate__camera--expanded) {
+    height: 100%;
     min-height: 0;
   }
 
-  .hub-plate__capture > .hub-plate__camera:not(.hub-plate__camera--expanded) .hub-plate__camera-frame {
-    width: min(100%, clamp(360px, 49svh, 510px));
-  }
-
-  /* 왼쪽 두 카드의 높이에 필증을 맞추고, 부족한 공간은 필증 내부에서 스크롤합니다. */
-  .hub-plate__certificate {
-    display: grid;
-    contain: size;
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-
   .hub-plate__paper {
-    overflow: auto;
+    padding: 12px 16px;
   }
 
   .hub-plate__paper > img {
@@ -313,12 +367,12 @@
   }
 
   .hub-plate__paper :is(th, td) {
-    padding-block: 2px;
+    padding-block: 5px;
   }
 }
 
 @media (width <= 1050px) {
-  .hub-plate__top {
+  .hub-plate__workspace {
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -333,7 +387,7 @@
   }
 }
 
-/* 인쇄 시 헤더, 영상, 검색 기록을 제외하고 소독필증 카드만 페이지에 표시합니다. */
+/* 인쇄 시 헤더, 영상, 인식 결과를 제외하고 소독필증 카드만 페이지에 표시합니다. */
 @media print {
   :where(body:has(.hub-plate__certificate))
     :is(
@@ -343,13 +397,12 @@
       .hub-plate > .overview-intro,
       .hub-plate__camera,
       .hub-plate__result,
-      .hub-plate__history,
       .hub-plate > [role='status']
     ) {
     display: none;
   }
 
-  :where(body:has(.hub-plate__certificate)) :is(.ops-console, .hub-plate__top) {
+  :where(body:has(.hub-plate__certificate)) :is(.ops-console, .hub-plate__workspace, .hub-plate__panel) {
     display: block;
     min-height: 0;
     background: white;

@@ -1,7 +1,7 @@
 <!-- 관리자의 거점소독시설 현황 화면 -->
 
 <script setup>
-import { CircleCheck, House, TriangleAlert, Truck, Wrench } from 'lucide-vue-next'
+import { CircleCheck, TriangleAlert, Truck, Wrench } from 'lucide-vue-next'
 import {
   ADMIN_DISINFECTION_FACILITIES,
   ADMIN_DISINFECTION_TOTALS,
@@ -46,6 +46,5 @@ const items = ADMIN_DISINFECTION_FACILITIES.map((item) => ({ ...item, count: ite
     :stats="stats"
     :items="items"
     :states="FACILITY_STATES"
-    :marker-icon="House"
   />
 </template>

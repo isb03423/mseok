@@ -1,7 +1,7 @@
 <!-- 관리자의 통제초소현황 화면 -->
 
 <script setup>
-import { CircleCheck, ShieldCheck, TriangleAlert, Truck, Warehouse } from 'lucide-vue-next'
+import { CircleCheck, ShieldCheck, TriangleAlert, Truck } from 'lucide-vue-next'
 import {
   ADMIN_CHECKPOINT_TOTALS,
   ADMIN_CHECKPOINTS,
@@ -9,13 +9,13 @@ import {
 } from '../api/adminCheckpointDemo.js'
 import AdminFacilityStatus from '../components/AdminFacilityStatus.vue'
 
-// 초소 수와 운영률은 운영 중인 수와 중단된 수에서 계산합니다. 금일 통과 차량은 단위를 대로 표시합니다.
+// 시연용 전체 초소 수와 운영률은 정상 운영 수와 중단 수에서 계산합니다. 금일 통과 차량 단위는 대입니다.
 const { operating, stopped, passed } = ADMIN_CHECKPOINT_TOTALS
 const total = operating + stopped
 const stats = [
   { title: '전체 초소', count: total, icon: Truck, tone: 'normal' },
   {
-    title: '운영 중',
+    title: '정상 운영',
     count: operating,
     icon: CircleCheck,
     tone: 'normal',
@@ -47,6 +47,5 @@ const config = {
     :stats="stats"
     :items="ADMIN_CHECKPOINTS"
     :states="CHECKPOINT_STATES"
-    :marker-icon="Warehouse"
   />
 </template>

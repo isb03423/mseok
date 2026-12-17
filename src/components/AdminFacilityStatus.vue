@@ -1,7 +1,17 @@
 <script setup>
-import { computed, nextTick, ref } from 'vue'
-import { Search } from 'lucide-vue-next'
-import { DISTRICTS_BY_PROVINCE } from '../constants/koreanDistricts.js'
+import { computed, nextTick, ref, watch } from 'vue'
+import { RotateCw, Search } from 'lucide-vue-next'
+import { ElTableColumn } from 'element-plus'
+import { DISTRICTS_BY_PROVINCE, regionSearchNames } from '../constants/koreanDistricts.js'
+import { apiMessage, isDemoMode } from '../api/client.js'
+import { displayDateTime, loadAllPages, loadFacilities, syncFacilities } from '../api/operations.js'
+import { useApiQuery } from '../composables/useApiQuery.js'
+import ApiQueryStatus from './ApiQueryStatus.vue'
+import AppDataTable from './AppDataTable.vue'
+import InlineFeedback from './InlineFeedback.vue'
+import { countFacilityStatuses, displayFacilityStatus } from '../utils/facilityStatus.js'
+import { mapCoordinate } from '../utils/kakaoMaps.js'
+import KakaoMap from './KakaoMap.vue'
 
 // 화면마다 다른 집계·목록·문구는 부모에서 받습니다. 검색과 지도 선택 동작은 여기에서 같이 관리합니다.
 const props = defineProps({
@@ -9,59 +19,148 @@ const props = defineProps({
   stats: { type: Array, required: true },
   items: { type: Array, required: true },
   states: { type: Object, required: true },
-  markerIcon: { type: Object, required: true },
 })
 
 const province = ref('')
 const query = ref('')
 const selectedId = ref('')
-const zoom = ref(1)
+const refreshing = ref(false)
+const refreshError = ref('')
 const table = ref(null)
-const provinces = Object.keys(DISTRICTS_BY_PROVINCE)
+const catalogProvinces = ref([])
+const provinces = computed(() => [...new Set([...Object.keys(DISTRICTS_BY_PROVINCE), ...catalogProvinces.value])])
 const fmt = new Intl.NumberFormat('ko-KR')
 
-// 같은 목록에서 지도 마커와 표를 만들기 때문에 지역·검색어 조건이 두 곳에 같이 적용됩니다.
-const facilities = computed(() =>
-  props.items.filter(
+const demoMode = isDemoMode()
+const facilityType = props.config.variant ? 'CHECKPOINT' : 'DISINFECTION_HUB'
+const catalog = useApiQuery(() => !demoMode && ({
+  region: regionSearchNames(province.value), facilityType,
+}), (params, signal) => loadAllPages(loadFacilities, params, signal))
+const stateLabels = {
+  inspection: { label: '점검 중', summary: '점검 중' },
+  ...props.states,
+}
+// 지도 범례는 마커와 표에 쓰는 운영 상태를 같은 순서와 색으로 표시합니다.
+const legendStatuses = ['normal', 'inspection', 'stopped']
+const lastSyncedAt = computed(() => catalog.data.value?.lastSyncedAt)
+// 원본 목록에 추가된 시도도 검색 메뉴에 반영하고, 조회 중에는 기존 선택지를 유지합니다.
+watch(() => catalog.data.value?.catalogProvinces, (names) => {
+  if (names) catalogProvinces.value = names
+})
+// 종합현황과 같은 표시 상태를 사용해 목록, 지도, 집계에서 시설 상태를 일치시킵니다.
+const regionalFacilities = computed(() => catalog.data.value?.items.map((item) => ({
+  id: item.facilityId, name: item.facilityName, province: item.region, district: '',
+  count: item.todayCount, status: displayFacilityStatus(item), inspectedAt: item.lastInspectedDate ?? '—',
+  address: item.address, hours: item.operatingHours, phone: item.publicContactPhone,
+})) ?? [])
+
+// 이름이나 주소 검색은 목록과 지도에만 적용하고, 상단 카드에는 같은 지역의 전체 시설을 집계합니다.
+const cards = computed(() => {
+  if (demoMode) return props.stats
+  const data = catalog.data.value?.summary
+  // 로딩 중에도 시설·초소 상단 운영 집계 카드 뼈대를 그대로 표시합니다.
+  if (!data) return props.stats.map((stat) => ({ ...stat, count: null, rate: '' }))
+  const totals = countFacilityStatuses(regionalFacilities.value)
+  const rate = data.totalCount ? `${((totals.normal / data.totalCount) * 100).toFixed(1)}%` : ''
+  const counts = facilityType === 'CHECKPOINT'
+    ? [data.totalCount, totals.normal, totals.stopped, data.todayProcessedCount]
+    : [data.totalCount, totals.normal, totals.inspection, totals.stopped]
+  return props.stats.map((stat, index) => ({
+    ...stat, count: counts[index], rate: index === 1 ? rate : '',
+  }))
+})
+
+// 지역의 모든 페이지를 받은 뒤 기존 API 검색 조건과 같이 시설명과 주소를 비교합니다.
+const facilities = computed(() => {
+  if (!demoMode) {
+    const search = query.value.toLowerCase()
+    return regionalFacilities.value.filter((item) =>
+      item.name.toLowerCase().includes(search) || item.address?.toLowerCase().includes(search),
+    )
+  }
+  return props.items.filter(
     (item) =>
       (!province.value || item.province === province.value) &&
       item.name.replace(/\s/g, '').includes(query.value.replace(/\s/g, '')),
-  ),
-)
+  )
+})
+// 표에 표시된 시설 ID로 마커를 찾아 검색 결과와 예시 상태를 지도에서도 일치시킵니다.
+const markerTone = facilityType === 'CHECKPOINT' ? 'checkpoint' : 'hub'
+const markers = computed(() => {
+  const coordinates = new Map(catalog.data.value?.mapMarkers.map((item) => [item.facilityId, item]))
+  return facilities.value.flatMap((item) => {
+    const point = mapCoordinate(demoMode ? item : coordinates.get(item.id))
+    return point ? [{
+      ...point, id: item.id, label: '지도 ' + item.name, tone: markerTone, status: item.status,
+      title: item.name + ' · ' + (stateLabels[item.status]?.summary ?? '상태 미확인'),
+    }] : []
+  })
+})
+
+watch([province, query], resetSelection)
+
+// 저장이 끝난 뒤 현재 검색 조건을 다시 조회하므로 실패해도 이미 표시한 시설은 남습니다.
+async function refreshFacilities() {
+  if (refreshing.value) return
+  refreshing.value = true
+  refreshError.value = ''
+  try {
+    await syncFacilities(facilityType)
+    resetSelection()
+    catalog.retry()
+  } catch (failure) {
+    refreshError.value = apiMessage(failure, '공공데이터를 새로 불러오지 못했습니다.')
+  } finally {
+    refreshing.value = false
+  }
+}
 
 function resetSelection() {
   selectedId.value = ''
-  if (table.value) table.value.scrollTop = 0
+  table.value?.resetScroll?.()
 }
 
-// 지도에서 시설을 고르면 같은 시설의 행을 강조하고 표 안에서 해당 행이 보이도록 스크롤합니다.
+// 지도에서 시설을 고르면 같은 시설의 행을 강조하고, ElTable 본문 영역 안에서 해당 행이 보이도록 스크롤합니다.
 async function selectFacility(id, fromMap = false) {
   selectedId.value = selectedId.value === id ? '' : id
   if (!fromMap || !selectedId.value) return
   await nextTick()
-  const container = table.value
-  const row = container?.querySelector('tr[data-facility="' + id + '"]')
-  if (!container || !row) return
-  const top = row.getBoundingClientRect().top - container.getBoundingClientRect().top
-  if (top < 0 || top + row.clientHeight > container.clientHeight) container.scrollTop += top
+  const index = facilities.value.findIndex((item) => item.id === id)
+  if (index >= 0) table.value?.scrollToRow?.(index)
 }
 
-function changeZoom(delta) {
-  zoom.value = Math.max(1, Math.min(1.8, Number((zoom.value + delta).toFixed(1))))
+function facilityRowClass({ row }) {
+  return selectedId.value === row.id ? 'facility-overview__selected' : ''
 }
+
 </script>
 
 <template>
   <div class="vehicle-register facility-overview" :class="config.variant">
-    <p class="overview-intro">{{ config.description }}</p>
+    <div class="facility-overview__toolbar">
+      <p class="overview-intro">{{ config.description }}</p>
+      <div v-if="!demoMode" class="facility-overview__sync">
+        <span v-if="lastSyncedAt" role="status">마지막 갱신 {{ displayDateTime(lastSyncedAt) }}</span>
+        <button
+          type="button"
+          class="gps-panel__button facility-overview__refresh"
+          :disabled="refreshing || catalog.pending.value"
+          @click="refreshFacilities"
+        >
+          <RotateCw aria-hidden="true" />
+          {{ refreshing ? '갱신 중…' : '새로고침' }}
+        </button>
+      </div>
+    </div>
+    <InlineFeedback :message="refreshError" />
 
-    <!-- 상단에는 전국 단위 집계, 목록 제목에는 현재 조회된 시연 시설 수를 표시합니다. -->
+    <!-- 상단에는 지역별 운영 집계, 지도 옆에는 필터와 일치하는 시설 목록을 표시합니다. -->
     <div
       class="vehicle-register__summary facility-overview__summary"
       :aria-label="config.entity + ' 운영 집계'"
     >
       <article
-        v-for="stat in stats"
+        v-for="stat in cards"
         :key="stat.title"
         class="vehicle-register__card facility-overview__stat"
         :class="'facility-tone--' + stat.tone"
@@ -69,7 +168,7 @@ function changeZoom(delta) {
         <div>
           <h2>{{ stat.title }}</h2>
           <p>
-            <strong>{{ fmt.format(stat.count) }}</strong> {{ stat.unit ?? '개소' }}
+            <strong>{{ stat.count == null ? '—' : fmt.format(stat.count) }}</strong> {{ stat.unit ?? '개소' }}
           </p>
         </div>
         <div class="facility-overview__symbol">
@@ -84,70 +183,28 @@ function changeZoom(delta) {
     <div class="facility-overview__body">
       <section
         class="vehicle-register__card facility-overview__map-card"
-        :aria-label="config.entity + ' 분포 지도'"
+        :aria-label="config.entity + ' 위치 분포도'"
       >
         <div class="facility-overview__map">
-          <!-- 지도 도식과 마커에 같은 확대를 적용해 확대해도 서로 어긋나지 않도록 합니다. -->
-          <div class="facility-overview__map-layer" :style="{ scale: zoom }">
-            <svg viewBox="50 22 168 217" preserveAspectRatio="none" aria-hidden="true">
-              <path
-                class="facility-overview__land"
-                d="M150 24l10 9 11 17 13 14 8 19 8 17-2 14 5 17-3 17-9 12-10 6 1 12-10 8-14-1-8 10-14-2-8 9-10-1-5 14-13-4-7 4-5-8-13 6-8-9 5-10-9-8-5-14 4-10-6-10 8-10-3-10 11-12-4-9 7-8-5-9 10-4 3-10 16-3 5-8 17 2 7-7 13 2z M144 222l8-6 16 1 5 7-10 6-15-2z"
-              />
-              <path
-                class="facility-overview__boundary"
-                d="M88 68l25 19 18-19 30-3m-47 22-4 27 18 12 24-10 34-7m-76 5-29 12m47 0 2 28-22 16-30-8m52-8 26-13 40 8m-66 5 14 27 30 3m-66-14 2 23-17 13"
-              />
-            </svg>
-            <button
-              v-for="item in facilities"
-              :key="item.id"
-              type="button"
-              class="facility-overview__marker"
-              :class="'facility-tone--' + item.status"
-              :style="{
-                left: ((item.x - 50) / 168) * 100 + '%',
-                top: ((item.y - 22) / 217) * 100 + '%',
-              }"
-              :aria-label="'지도 ' + item.name"
-              :aria-pressed="selectedId === item.id"
-              :title="item.name + ' · ' + states[item.status].summary"
-              @click="selectFacility(item.id, true)"
-            >
-              <component :is="markerIcon" aria-hidden="true" />
-            </button>
-          </div>
-          <p v-if="!facilities.length" class="facility-overview__map-empty">
+          <KakaoMap
+            :label="config.entity + ' 지도'"
+            :markers="markers"
+            :selected-id="selectedId"
+            interactive
+            facility-markers
+            @select="selectFacility($event, true)"
+          />
+          <p v-if="!markers.length && !catalog.pending.value" class="kakao-map__notice">
             표시할 {{ config.emptySubject }} 없습니다.
           </p>
-          <div class="facility-overview__zoom">
-            <button
-              class="gps-panel__button"
-              type="button"
-              aria-label="시설 지도 확대"
-              :disabled="zoom >= 1.8"
-              @click="changeZoom(0.2)"
-            >
-              +
-            </button>
-            <button
-              class="gps-panel__button"
-              type="button"
-              aria-label="시설 지도 축소"
-              :disabled="zoom <= 1"
-              @click="changeZoom(-0.2)"
-            >
-              −
-            </button>
-          </div>
         </div>
         <div
           v-if="config.showLegend"
           class="facility-overview__legend"
-          aria-label="시설 운영 상태 범례"
+          aria-label="지도 운영 상태 범례"
         >
-          <span v-for="(state, key) in states" :key="key" :class="'facility-tone--' + key">
-            <i aria-hidden="true"></i>{{ state.summary }}
+          <span v-for="status in legendStatuses" :key="status" :class="'facility-tone--' + status">
+            <i class="facility-overview__legend-dot" aria-hidden="true"></i>{{ stateLabels[status]?.label }}
           </span>
         </div>
       </section>
@@ -163,7 +220,7 @@ function changeZoom(delta) {
           </h2>
         </header>
         <div class="facility-overview__filters">
-          <select v-model="province" aria-label="시설 지역" @change="resetSelection">
+          <select v-model="province" aria-label="시설 지역">
             <option value="">전체 지역</option>
             <option v-for="name in provinces" :key="name">{{ name }}</option>
           </select>
@@ -174,56 +231,45 @@ function changeZoom(delta) {
               type="search"
               :aria-label="config.searchLabel"
               :placeholder="config.searchLabel"
-              @input="resetSelection"
             />
           </label>
         </div>
-        <div ref="table" class="vehicle-register__table facility-overview__table">
-          <table :aria-label="config.entity + ' 목록'">
-            <thead>
-              <tr>
-                <th scope="col">{{ config.nameColumn }}</th>
-                <th scope="col">지역</th>
-                <th scope="col">운영 상태</th>
-                <th scope="col">{{ config.countColumn }}</th>
-                <th scope="col">최근 점검일</th>
-              </tr>
-            </thead>
-            <tbody>
-              <!-- 행은 마우스로 선택하고 시설명 버튼은 키보드로도 같은 마커를 강조할 수 있게 합니다. -->
-              <tr
-                v-for="item in facilities"
-                :key="item.id"
-                :data-facility="item.id"
-                :class="{ 'facility-overview__selected': selectedId === item.id }"
-                @click="selectFacility(item.id)"
-              >
-                <th scope="row">
-                  <button
-                    class="vehicle-register__row-button"
-                    type="button"
-                    :aria-pressed="selectedId === item.id"
-                    @click.stop="selectFacility(item.id)"
-                  >
-                    {{ item.name }}
-                  </button>
-                </th>
-                <td>{{ item.province }} {{ item.district }}</td>
-                <td>
-                  <span class="facility-overview__badge" :class="'facility-tone--' + item.status">{{
-                    states[item.status].label
-                  }}</span>
-                </td>
-                <td>{{ fmt.format(item.count) }}{{ config.countUnit }}</td>
-                <td>{{ item.inspectedAt }}</td>
-              </tr>
-              <tr v-if="!facilities.length">
-                <td colspan="5" class="vehicle-register__empty">
-                  검색 조건에 맞는 {{ config.emptySubject }} 없습니다.
-                </td>
-              </tr>
-            </tbody>
-          </table>
+        <ApiQueryStatus :pending="catalog.pending.value" :error="catalog.error.value" @retry="catalog.retry" />
+        <div class="vehicle-register__table facility-overview__table">
+          <AppDataTable
+            ref="table"
+            :data="facilities"
+            row-key="id"
+            :current-row-key="selectedId"
+            :aria-label="config.entity + ' 목록'"
+            :empty-text="'검색 조건에 맞는 ' + config.emptySubject + ' 없습니다.'"
+            :row-class-name="facilityRowClass"
+            height="100%"
+            clickable
+            @row-click="(row) => selectFacility(row.id)"
+          >
+            <ElTableColumn :label="config.nameColumn" min-width="140">
+              <template #default="{ row }">
+                <span class="app-data-table__primary">{{ row.name }}</span>
+              </template>
+            </ElTableColumn>
+            <ElTableColumn label="주소" min-width="180">
+              <template #default="{ row }">{{ row.address || '—' }}</template>
+            </ElTableColumn>
+            <ElTableColumn label="운영 상태" min-width="115" align="center">
+              <template #default="{ row }">
+                <span class="facility-overview__badge" :class="'facility-tone--' + row.status">{{
+                  stateLabels[row.status]?.label ?? '—'
+                }}</span>
+                <small v-if="row.hours" class="facility-overview__detail">{{ row.hours }}</small>
+                <small v-if="row.phone" class="facility-overview__detail">{{ row.phone }}</small>
+              </template>
+            </ElTableColumn>
+            <ElTableColumn :label="config.countColumn" width="105">
+              <template #default="{ row }">{{ fmt.format(row.count) }}{{ config.countUnit }}</template>
+            </ElTableColumn>
+            <ElTableColumn prop="inspectedAt" label="최근 점검일" width="110" />
+          </AppDataTable>
         </div>
       </section>
     </div>

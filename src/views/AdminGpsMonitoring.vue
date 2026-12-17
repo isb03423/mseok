@@ -4,23 +4,35 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import {
   ChartNoAxesColumn,
-  ChevronLeft,
-  ChevronRight,
   CirclePause,
+  Clock,
+  Gauge,
   List,
   MapPin,
   Maximize,
   Minimize,
+  Radio,
   Satellite,
   Search,
+  ShieldCheck,
   SlidersHorizontal,
   TriangleAlert,
   Truck,
   WifiOff,
 } from 'lucide-vue-next'
+import { ElTableColumn } from 'element-plus'
 import { GPS_STATES, GPS_SUMMARY, GPS_VEHICLES } from '../api/adminGpsDemo.js'
+import { isDemoMode } from '../api/client.js'
+import { displayDateTime, getData, timePart, vehicleTypes } from '../api/operations.js'
+import { useApiQuery } from '../composables/useApiQuery.js'
+import ApiQueryStatus from '../components/ApiQueryStatus.vue'
+import AppDataTable from '../components/AppDataTable.vue'
+import AppPagination from '../components/AppPagination.vue'
+import { dailyChange } from '../utils/dailyChange.js'
+import { mapCoordinate } from '../utils/kakaoMaps.js'
+import KakaoMap from '../components/KakaoMap.vue'
 
-const PAGE_SIZE = 10
+const demoMode = isDemoMode()
 const icons = {
   pin: MapPin,
   offline: WifiOff,
@@ -42,10 +54,38 @@ const query = ref('')
 const listState = ref('')
 const filtersOpen = ref(false)
 const page = ref(1)
-const selectedId = ref(GPS_VEHICLES[0].id)
-const zoom = ref(1)
+// 차량 상태 필터를 열었을 때 카드 전체 높이가 커지지 않도록 표시 행 수를 8건으로 줄입니다.
+const pageSize = computed(() => (filtersOpen.value ? 8 : 10))
+watch(pageSize, (next, prev) => {
+  page.value = Math.floor(((page.value - 1) * prev) / next) + 1
+}, { flush: 'sync' })
+const selectedId = ref(demoMode ? GPS_VEHICLES[0].id : '')
 const enlarged = ref(false)
 const mapToggle = ref(null)
+const gpsCodes = { moving: 'DRIVING', parked: 'STOPPED', alert: 'SUSPECTED', offline: 'NO_SIGNAL' }
+const gpsStatus = Object.fromEntries(Object.entries(gpsCodes).map(([key, code]) => [code, key]))
+const filteredStates = computed(() =>
+  activeStates.value.filter((state) => !listState.value || listState.value === state),
+)
+// 관리 서버의 모의 GPS 수집 데이터와 수신 상태를 사용합니다. 목록과 상세는 각각 조회합니다.
+const listing = useApiQuery(() => !demoMode && ({
+  page: page.value - 1, size: pageSize.value, plateNumber: query.value,
+  statuses: filteredStates.value.map((state) => gpsCodes[state]).join(','),
+}), (params, signal) => getData('/admin/gps/realtime', params, signal))
+const summary = computed(() => {
+  if (demoMode) return GPS_SUMMARY
+  const data = listing.data.value?.kpi
+  // 로딩 중에도 상단 KPI 카드 레이아웃이 밀리지 않도록 기본 뼈대를 유지합니다.
+  if (!data) return GPS_SUMMARY.map((item) => ({ ...item, value: '—', rate: '', delta: '전일 대비 —' }))
+  const keys = ['receivingCount', 'noSignalCount', 'drivingCount', 'stoppedCount', 'suspectedCount']
+  const rates = [data.receivingRate, data.noSignalRate]
+  return GPS_SUMMARY.map((item, index) => ({
+    ...item,
+    value: data[keys[index]].toLocaleString('ko-KR'),
+    rate: index < 2 ? rates[index].toFixed(1) + '%' : '',
+    delta: dailyChange(data[keys[index]], data.diffs?.[keys[index]], '대'),
+  }))
+})
 
 // 지도 체크박스, 목록 필터, 차량번호 검색이 같은 목록을 거릅니다. 지도에는 페이지에 관계없이 일치 차량을 표시합니다.
 const matchingVehicles = computed(() =>
@@ -56,29 +96,80 @@ const matchingVehicles = computed(() =>
       vehicle.plate.replace(/\s/g, '').includes(query.value.replace(/\s/g, '')),
   ),
 )
-const totalPages = computed(() => Math.max(1, Math.ceil(matchingVehicles.value.length / PAGE_SIZE)))
+// 지도는 서버의 전체 마커를 받습니다. 현재 페이지 밖 마커를 선택해도 차량 상세를 열 수 있습니다.
+const mapVehicles = computed(() => {
+  if (demoMode) return matchingVehicles.value
+  if (!filteredStates.value.length) return []
+  return listing.data.value?.mapMarkers.flatMap((item) => {
+    const point = mapCoordinate(item)
+    const status = gpsStatus[item.status]
+    return point && filteredStates.value.includes(status) ? [{
+      ...point, id: item.vehicleId, plate: item.plateNumber, status,
+    }] : []
+  }) ?? []
+})
+const mapCounts = computed(() => {
+  const data = listing.data.value?.kpi
+  if (!data) return {}
+  return { all: data.receivingCount + data.noSignalCount, moving: data.drivingCount,
+    parked: data.stoppedCount, alert: data.suspectedCount, offline: data.noSignalCount }
+})
+const countText = (count) => count == null ? '—' : count.toLocaleString('ko-KR') + '대'
+const totalPages = computed(() => Math.max(1, demoMode ? Math.ceil(matchingVehicles.value.length / pageSize.value) : listing.data.value?.pageInfo.totalPages ?? 1))
 const pageVehicles = computed(() =>
-  matchingVehicles.value.slice((page.value - 1) * PAGE_SIZE, page.value * PAGE_SIZE),
+  demoMode ? matchingVehicles.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value)
+    : (!filteredStates.value.length ? [] : listing.data.value?.items.map((item) => ({
+      id: item.vehicleId, plate: item.plateNumber, status: gpsStatus[item.status] ?? 'offline',
+      region: item.region, latitude: item.latitude, longitude: item.longitude,
+    })) ?? []),
 )
-const selected = computed(() =>
-  matchingVehicles.value.find((vehicle) => vehicle.id === selectedId.value),
+const selectedRow = computed(() =>
+  pageVehicles.value.find((item) => item.id === selectedId.value) ??
+  mapVehicles.value.find((item) => item.id === selectedId.value) ??
+  pageVehicles.value[0],
 )
+const detail = useApiQuery(() => !demoMode && selectedRow.value?.id, (id, signal) =>
+  getData('/admin/gps/realtime/' + id, { hours: 3 }, signal))
+const selected = computed(() => {
+  if (demoMode) return matchingVehicles.value.find((vehicle) => vehicle.id === selectedId.value)
+  const result = detail.data.value
+  if (!result || result.vehicleId !== selectedRow.value?.id) return null
+  const { latitude, longitude } = selectedRow.value
+  return {
+    ...selectedRow.value, speed: result.currentSpeedKmh, receivedAt: displayDateTime(result.lastReceivedAt),
+    purpose: vehicleTypes[result.vehicleType] ?? result.vehicleType ?? '—',
+    region: result.ownerRegion, position: result.currentAddress ?? (latitude != null && longitude != null ? latitude + ', ' + longitude : '기록 없음'),
+    disinfectionSite: result.latestDisinfection?.facilityName, entrySite: result.latestEntry?.facilityName,
+    certificate: result.certificateNo, speeds: result.speedTrend.map((point) => point.speedKmh),
+  }
+})
+const speedLabels = computed(() => {
+  if (demoMode) return ['11:30', '12:00', '12:30', '13:00', '13:30', '14:00', '14:30']
+  const points = detail.data.value?.speedTrend ?? []
+  if (points.length < 2) return points.map((point) => timePart(point.recordedAt))
+  const indices = [...new Set([0, Math.floor((points.length - 1) / 2), points.length - 1])]
+  return indices.map((index) => timePart(points[index].recordedAt))
+})
 
 // 필터가 바뀌면 선택 차량이 있는 페이지를 엽니다. 선택이 사라졌다면 첫 번째 결과를 표시합니다.
 watch(matchingVehicles, (vehicles) => {
+  if (!demoMode) return
   const selectionIndex = vehicles.findIndex((vehicle) => vehicle.id === selectedId.value)
   if (selectionIndex < 0) selectedId.value = vehicles[0]?.id ?? ''
-  page.value = selectionIndex > 0 ? Math.floor(selectionIndex / PAGE_SIZE) + 1 : 1
+  page.value = selectionIndex > 0 ? Math.floor(selectionIndex / pageSize.value) + 1 : 1
+})
+watch([query, filteredStates], () => {
+  if (!demoMode) {
+    page.value = 1
+    selectedId.value = ''
+  }
 })
 
 function openVehicle(id) {
   selectedId.value = id
+  if (!demoMode) return
   const index = matchingVehicles.value.findIndex((vehicle) => vehicle.id === id)
-  page.value = Math.floor(index / PAGE_SIZE) + 1
-}
-
-function changeZoom(delta) {
-  zoom.value = Math.max(1, Math.min(1.8, Number((zoom.value + delta).toFixed(1))))
+  page.value = Math.floor(index / pageSize.value) + 1
 }
 
 async function toggleEnlarged() {
@@ -93,42 +184,57 @@ function handleMapEscape(event) {
   toggleEnlarged()
 }
 
-// 선택 차량의 속도(0~100km/h)를 SVG 높이에 맞춰 변환해 선과 채움 영역을 그립니다.
-const speedCoordinates = computed(() =>
-  (selected.value?.speeds ?? []).map((speed, index, speeds) => [
-    42 + (index * 292) / (speeds.length - 1),
-    144 - speed * 1.2,
-  ]),
-)
-const speedLine = computed(() => speedCoordinates.value.map(([x, y]) => `${x},${y}`).join(' '))
-const speedArea = computed(() => `42,144 ${speedLine.value} 334,144`)
+// 최고 속도가 100km/h를 넘을 때도 그래프 상단에 잘리지 않도록 20km/h 단위로 눈금 상한을 계산합니다.
+const speedScaleMax = computed(() => {
+  const peak = Math.max(0, ...(selected.value?.speeds ?? []))
+  return Math.max(100, Math.ceil(peak / 20) * 20)
+})
+const speedTicks = computed(() => {
+  const step = speedScaleMax.value / 5
+  return [5, 4, 3, 2, 1, 0].map((level) => Math.round(step * level))
+})
 
-const mapLabels = [
-  ['서울', 35, 25],
-  ['경기', 39, 32],
-  ['강원', 59, 27],
-  ['충북', 50, 43],
-  ['충남', 29, 50],
-  ['세종', 41, 50],
-  ['대전', 43, 56],
-  ['경북', 64, 53],
-  ['전북', 34, 61],
-  ['대구', 63, 64],
-  ['울산', 74, 68],
-  ['경남', 53, 74],
-  ['광주', 28, 76],
-  ['부산', 70, 79],
-  ['전남', 34, 84],
-  ['제주', 34, 95],
-]
+// 선택 차량의 속도를 SVG 플롯 영역(x: 40~342, y: 22~142) 좌표로 변환해 추이 선과 채움 영역을 그립니다.
+const speedCoordinates = computed(() => {
+  const speeds = selected.value?.speeds ?? []
+  if (speeds.length === 1) {
+    return [[191, 142 - (speeds[0] / speedScaleMax.value) * 120]]
+  }
+  return speeds.map((speed, index) => [
+    40 + (index * 302) / Math.max(1, speeds.length - 1),
+    142 - (speed / speedScaleMax.value) * 120,
+  ])
+})
+const speedLine = computed(() => speedCoordinates.value.map(([x, y]) => `${x},${y}`).join(' '))
+const speedArea = computed(() => `40,142 ${speedLine.value} 342,142`)
+const latestSpeedPoint = computed(() => speedCoordinates.value.at(-1) ?? null)
+
+// 최근 3시간 속도 이력의 평균·최고 속도를 계산해 차트 상단 요약으로 표시합니다.
+const speedSummary = computed(() => {
+  const speeds = selected.value?.speeds ?? []
+  if (!speeds.length) return null
+  const peak = Math.round(Math.max(...speeds))
+  const average = Math.round(speeds.reduce((sum, value) => sum + value, 0) / speeds.length)
+  return { average, peak }
+})
+
+// 관제 마커의 색과 설명에 목록과 같은 GPS 상태를 사용합니다.
+const gpsTones = { moving: 'blue', parked: 'green', alert: 'red', offline: 'gray' }
+const vehicleMarkers = computed(() => mapVehicles.value.map((vehicle) => ({
+  ...vehicle,
+  label: '지도 차량 ' + vehicle.plate,
+  title: vehicle.plate + ' · ' + GPS_STATES[vehicle.status].label,
+  tone: gpsTones[vehicle.status],
+})))
 </script>
 
 <template>
   <div class="vehicle-register gps-monitor">
     <p class="overview-intro">전국 축산관계차량의 실시간 위치와 운행 상태를 모니터링합니다.</p>
+    <ApiQueryStatus :pending="listing.pending.value" :error="listing.error.value" @retry="listing.retry" />
     <div class="vehicle-register__summary gps-monitor__summary" aria-label="GPS 관제 현황">
       <article
-        v-for="item in GPS_SUMMARY"
+        v-for="item in summary"
         :key="item.title"
         class="vehicle-register__card"
         :class="{
@@ -150,7 +256,7 @@ const mapLabels = [
     </div>
 
     <div class="gps-monitor__body">
-      <!-- 지도 그림과 마커를 같은 층에 두어 확대할 때 둘이 함께 움직입니다. -->
+      <!-- 크게 보기는 같은 지도의 컨테이너를 넓혀 선택 상태를 유지합니다. -->
       <section
         class="vehicle-register__card gps-monitor__map"
         :class="{ 'gps-monitor__map--enlarged': enlarged }"
@@ -169,6 +275,7 @@ const mapLabels = [
             <component :is="enlarged ? Minimize : Maximize" aria-hidden="true" />
           </button>
         </header>
+        <!-- 체크박스의 전체·부분 선택은 그대로 쓰고, 표시에는 지도 범례의 상태색을 사용합니다. -->
         <div class="gps-map__filters" role="group" aria-label="지도 차량 상태">
           <label>
             <input
@@ -176,94 +283,38 @@ const mapLabels = [
               :indeterminate.prop="activeStates.length > 0 && !allStatesSelected"
               type="checkbox"
             />
-            전체
+            <span class="gps-map__filter-chip">
+              <span class="gps-map__filter-indicator" aria-hidden="true"></span>
+              전체
+            </span>
           </label>
           <label v-for="(state, key) in GPS_STATES" :key="key" :class="'gps-state--' + key">
-            <input v-model="activeStates" type="checkbox" :value="key" /> {{ state.label }}
+            <input v-model="activeStates" type="checkbox" :value="key" />
+            <span class="gps-map__filter-chip">
+              <span class="gps-map__filter-indicator" aria-hidden="true"></span>
+              {{ state.label }}
+            </span>
           </label>
         </div>
         <div class="gps-map">
-          <div class="gps-map__layer" :style="{ scale: zoom }">
-            <!-- 화면 시연을 위한 한반도 도식입니다. 실제 지도 서비스에 요청을 보내지 않습니다. -->
-            <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-              <path
-                class="gps-map__land"
-                d="M53 4L59 3l4 5 3 8 6 7 3 10 5 9 1 9 4 8-2 9-6 5 1 6-5 3-2 6-8 1-5-2-6 3-8-1-6 3-5-1-6 3-6-3-2-4-5-1 1-6-4-4 3-5-3-4 2-7-3-3 3-4-2-5 5-6-4-4 6-4-2-5 5-3-1-7 6-4-2-6 6-2 5-5 6 2 5-5zM27 94l4-3 7 1 2 2-3 3-7 1zM12 69l2-1 1 3-2 2zM14 79l3 1-1 3-3-1zM20 87l4 1-2 3-3-1z"
-              />
-              <path
-                class="gps-map__parks"
-                d="M58 9l7 7 4 13 5 9-6 7-10-4-3-13-7-7z M62 52l9-5 10 11-3 10-12 5-9-7z M23 65l7-5 9 4 1 9-10 6-8-3z M23 19l8-5 8 3-4 10-12 1z"
-              />
-              <path
-                class="gps-map__boundary"
-                d="M23 23l15 7 10-5 13 6 10-2M18 36l15 2 5-8m-5 8 2 10 13 4 8-10 18 3m-26 7-4 10 8 10 22-7m-30-3-12-6-14 8m34 8-9 10-18-3m18 3 4 8m12-17 11 10m-22-41-3-15"
-              />
-              <path
-                class="gps-map__roads"
-                d="M28 16l4 12 4 10 7 6 8 8 10 5 10 8 1 14M29 24l-7 13 6 10-3 10 6 14-3 9 6 6M26 50l13-1 9 6 10-7 12-9M31 71l12-2 9 5 15 3M36 30l12-9 13 1 8 11M40 83l7-9 3-13 8-11 3-15"
-              />
-            </svg>
-            <span
-              v-for="[label, x, y] in mapLabels"
-              :key="label"
-              class="gps-map__label"
-              :style="{ left: x + '%', top: y + '%' }"
-              aria-hidden="true"
-              >{{ label }}</span
-            >
-            <button
-              v-for="vehicle in matchingVehicles"
-              :key="vehicle.id"
-              type="button"
-              class="gps-map__marker"
-              :class="'gps-state--' + vehicle.status"
-              :style="{ left: vehicle.x + '%', top: vehicle.y + '%' }"
-              :aria-label="'지도 차량 ' + vehicle.plate"
-              :aria-pressed="selectedId === vehicle.id"
-              :title="vehicle.plate + ' · ' + GPS_STATES[vehicle.status].label"
-              @click="openVehicle(vehicle.id)"
-            >
-              <component
-                :is="
-                  vehicle.status === 'alert'
-                    ? TriangleAlert
-                    : vehicle.status === 'offline'
-                      ? WifiOff
-                      : Truck
-                "
-                aria-hidden="true"
-              />
-            </button>
-          </div>
-          <p v-if="!matchingVehicles.length" class="gps-map__empty">표시할 차량이 없습니다.</p>
-          <div class="gps-map__zoom" aria-label="지도 확대 및 축소">
-            <button
-              class="gps-panel__button"
-              type="button"
-              aria-label="지도 확대"
-              :disabled="zoom >= 1.8"
-              @click="changeZoom(0.2)"
-            >
-              +
-            </button>
-            <button
-              class="gps-panel__button"
-              type="button"
-              aria-label="지도 축소"
-              :disabled="zoom <= 1"
-              @click="changeZoom(-0.2)"
-            >
-              −
-            </button>
-          </div>
+          <KakaoMap
+            label="실시간 차량 위치 지도"
+            :markers="vehicleMarkers"
+            :selected-id="selectedId"
+            interactive
+            @select="openVehicle"
+          />
+          <p v-if="!mapVehicles.length && !listing.pending.value" class="kakao-map__notice">
+            표시할 차량 위치가 없습니다.
+          </p>
           <dl class="gps-map__legend">
             <div>
               <dt>전체</dt>
-              <dd>86,247대</dd>
+              <dd>{{ demoMode ? '86,247대' : countText(mapCounts.all) }}</dd>
             </div>
             <div v-for="(state, key) in GPS_STATES" :key="key" :class="'gps-state--' + key">
               <dt><span aria-hidden="true"></span>{{ state.label }}</dt>
-              <dd>{{ state.count }}대</dd>
+              <dd>{{ demoMode ? state.count + '대' : countText(mapCounts[key]) }}</dd>
             </div>
           </dl>
         </div>
@@ -271,8 +322,8 @@ const mapLabels = [
 
       <section class="vehicle-register__card gps-monitor__list" aria-labelledby="gps-list-title">
         <header class="gps-panel__header">
-          <h2 id="gps-list-title">
-            <List aria-hidden="true" /> 차량 목록 <small>(전체 86,247대)</small>
+          <h2 id="gps-list-title" tabindex="-1">
+            <List aria-hidden="true" /> 차량 목록 <small>(전체 {{ demoMode ? '86,247대' : countText(mapCounts.all) }})</small>
           </h2>
         </header>
         <div class="gps-list__search">
@@ -305,70 +356,37 @@ const mapLabels = [
           </select>
         </label>
         <div class="vehicle-register__table gps-list__table">
-          <table aria-label="GPS 관제 차량 목록">
-            <thead>
-              <tr>
-                <th scope="col">차량번호</th>
-                <th scope="col">상태</th>
-                <th scope="col">현재 위치(시·군)</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="vehicle in pageVehicles"
-                :key="vehicle.id"
-                :class="{ 'vehicle-register__selected': selectedId === vehicle.id }"
-                @click="openVehicle(vehicle.id)"
-              >
-                <th scope="row">
-                  <button
-                    class="vehicle-register__row-button"
-                    type="button"
-                    :aria-pressed="selectedId === vehicle.id"
-                    @click.stop="openVehicle(vehicle.id)"
-                  >
-                    {{ vehicle.plate }}
-                  </button>
-                </th>
-                <td>
-                  <span class="gps-status" :class="'gps-state--' + vehicle.status">{{
-                    GPS_STATES[vehicle.status].label
-                  }}</span>
-                </td>
-                <td>{{ vehicle.region }}</td>
-              </tr>
-              <tr v-if="!pageVehicles.length">
-                <td colspan="3" class="vehicle-register__empty">검색 결과가 없습니다.</td>
-              </tr>
-            </tbody>
-          </table>
+          <AppDataTable
+            :data="pageVehicles"
+            row-key="id"
+            :current-row-key="selectedId"
+            aria-label="GPS 관제 차량 목록"
+            empty-text="검색 결과가 없습니다."
+            :row-class-name="({ row }) => (selectedId === row.id ? 'vehicle-register__selected is-selected' : '')"
+            clickable
+            @row-click="(row) => openVehicle(row.id)"
+          >
+            <ElTableColumn label="차량번호" min-width="105">
+              <template #default="{ row }">
+                <span class="app-data-table__primary">{{ row.plate }}</span>
+              </template>
+            </ElTableColumn>
+            <ElTableColumn label="상태" width="106">
+              <template #default="{ row }">
+                <span class="gps-status" :class="'gps-state--' + row.status">{{
+                  GPS_STATES[row.status].label
+                }}</span>
+              </template>
+            </ElTableColumn>
+            <ElTableColumn prop="region" :label="demoMode ? '현재 위치(시·군)' : '등록 지역'" min-width="115" />
+          </AppDataTable>
         </div>
-        <nav
-          v-if="totalPages > 1"
-          class="vehicle-register__pagination"
-          aria-label="관제 차량 목록 페이지"
-        >
-          <button type="button" aria-label="이전 페이지" :disabled="page === 1" @click="page--">
-            <ChevronLeft aria-hidden="true" />
-          </button>
-          <button
-            v-for="number in totalPages"
-            :key="number"
-            type="button"
-            :aria-current="page === number ? 'page' : undefined"
-            @click="page = number"
-          >
-            {{ number }}
-          </button>
-          <button
-            type="button"
-            aria-label="다음 페이지"
-            :disabled="page === totalPages"
-            @click="page++"
-          >
-            <ChevronRight aria-hidden="true" />
-          </button>
-        </nav>
+        <AppPagination
+          v-model:current-page="page"
+          :page-count="totalPages"
+          :disabled="listing.pending.value"
+          label="관제 차량 목록 페이지"
+        />
       </section>
 
       <!-- 상세와 그래프는 같은 선택 차량을 참조하므로 지도나 표 어디에서 선택해도 함께 갱신됩니다. -->
@@ -379,111 +397,174 @@ const mapLabels = [
         <header class="gps-panel__header">
           <h2 id="gps-detail-title"><Truck aria-hidden="true" /> 선택 차량 상세정보</h2>
         </header>
-        <template v-if="selected">
-          <div class="gps-detail__identity">
-            <div>
-              <strong>{{ selected.plate }}</strong><span
-                class="gps-status"
-                :class="'gps-state--' + selected.status"
-                >{{ GPS_STATES[selected.status].label }}</span
-              >
+        <ApiQueryStatus :pending="detail.pending.value" :error="detail.error.value" @retry="detail.retry" />
+        <div v-if="selected" class="gps-detail__content" :class="'gps-state--' + selected.status">
+          <!-- 상단 영역에 차량번호·운행 상태·최종 수신 시각과 핵심 실시간 지표(현재 속도·GPS 상태)를 모읍니다. -->
+          <div class="gps-detail__hero">
+            <div class="gps-detail__identity">
+              <div class="gps-detail__plate-group">
+                <strong class="gps-detail__plate">{{ selected.plate }}</strong>
+                <span class="gps-status gps-status--detail" :class="'gps-state--' + selected.status">
+                  <span class="gps-status__dot" aria-hidden="true"></span>
+                  {{ GPS_STATES[selected.status].label }}
+                </span>
+              </div>
+              <div class="gps-detail__received">
+                <span class="gps-detail__received-label"><Clock aria-hidden="true" /> 최종 수신</span>
+                <time>{{ selected.receivedAt || '기록 없음' }}</time>
+              </div>
             </div>
-            <small>최종 수신<br />{{ selected.receivedAt }}</small>
+
+            <dl class="gps-detail__telemetry">
+              <div class="gps-detail__metric">
+                <dt><Gauge aria-hidden="true" /> 현재 속도</dt>
+                <dd :class="{ 'gps-detail__value--muted': selected.speed === null }">
+                  {{ selected.speed === null ? '기록 없음' : selected.speed + ' km/h' }}
+                </dd>
+              </div>
+              <div class="gps-detail__metric">
+                <dt>
+                  <component :is="selected.status === 'offline' ? WifiOff : Radio" aria-hidden="true" />
+                  GPS 상태
+                </dt>
+                <dd
+                  class="gps-detail__signal"
+                  :class="
+                    selected.status === 'offline' ? 'gps-detail__signal--offline' : 'gps-detail__signal--online'
+                  "
+                >
+                  <span class="gps-detail__signal-dot" aria-hidden="true"></span>
+                  {{ selected.status === 'offline' ? '미수신' : '정상 수신' }}
+                </dd>
+              </div>
+            </dl>
           </div>
-          <dl class="gps-detail__properties">
-            <div>
-              <dt>차량 용도</dt>
-              <dd>{{ selected.purpose }}</dd>
-            </div>
-            <div>
-              <dt>GPS 상태</dt>
-              <dd>{{ selected.status === 'offline' ? '미수신' : '정상 수신' }}</dd>
-            </div>
-            <div>
-              <dt>소유 지역</dt>
-              <dd>{{ selected.region }}</dd>
-            </div>
-            <div>
-              <dt>현재 속도</dt>
-              <dd>{{ selected.speed === null ? '기록 없음' : selected.speed + ' km/h' }}</dd>
-            </div>
-            <div>
-              <dt>현재 위치</dt>
-              <dd>
-                {{
-                  selected.status === 'offline'
-                    ? '마지막 위치 · ' + selected.position
-                    : selected.position
-                }}
-              </dd>
-            </div>
-            <div>
-              <dt>최근 소독시설</dt>
-              <dd>{{ selected.disinfectionSite || '기록 없음' }}</dd>
-            </div>
-            <div>
-              <dt>최근 출입시설</dt>
-              <dd>{{ selected.entrySite || '기록 없음' }}</dd>
-            </div>
-            <div>
-              <dt>소독 이력</dt>
-              <dd>
-                {{
-                  selected.certificate
-                    ? '소독 완료 (필증번호: ' + selected.certificate + ')'
-                    : '기록 없음'
-                }}
-              </dd>
-            </div>
-          </dl>
+
+          <!-- 차량 기본 제원, 현재 위치, 최근 소독·출입 이력을 의미 단위로 묶어 한눈에 비교할 수 있게 합니다. -->
+          <div class="gps-detail__sections">
+            <dl class="gps-detail__specs">
+              <div>
+                <dt>차량 용도</dt>
+                <dd>{{ selected.purpose }}</dd>
+              </div>
+              <div>
+                <dt>소유 지역</dt>
+                <dd :class="{ 'gps-detail__value--muted': !selected.region }">
+                  {{ selected.region || '기록 없음' }}
+                </dd>
+              </div>
+            </dl>
+
+            <dl class="gps-detail__location">
+              <div>
+                <dt><MapPin aria-hidden="true" /> 현재 위치</dt>
+                <dd>
+                  <span v-if="selected.status === 'offline'" class="gps-detail__location-tag">마지막 위치</span>
+                  <span>{{ selected.position }}</span>
+                </dd>
+              </div>
+            </dl>
+
+            <dl class="gps-detail__history">
+              <div>
+                <dt>최근 소독시설</dt>
+                <dd :class="{ 'gps-detail__value--muted': !selected.disinfectionSite }">
+                  {{ selected.disinfectionSite || '기록 없음' }}
+                </dd>
+              </div>
+              <div>
+                <dt>최근 출입시설</dt>
+                <dd :class="{ 'gps-detail__value--muted': !selected.entrySite }">
+                  {{ selected.entrySite || '기록 없음' }}
+                </dd>
+              </div>
+              <div>
+                <dt>소독 이력</dt>
+                <dd v-if="selected.certificate" class="gps-detail__certificate">
+                  <span class="gps-detail__cert-badge">
+                    <ShieldCheck aria-hidden="true" /> 소독 완료
+                  </span>
+                  <span class="gps-detail__cert-no">필증번호: {{ selected.certificate }}</span>
+                </dd>
+                <dd v-else class="gps-detail__value--muted">기록 없음</dd>
+              </div>
+            </dl>
+          </div>
+
+          <!-- 하단 차트 영역은 카드의 남은 높이를 채워 데이터 유무와 관계없이 균형 있는 배치를 유지합니다. -->
           <div class="gps-detail__chart">
-            <h3><ChartNoAxesColumn aria-hidden="true" /> 최근 3시간 이동 현황</h3>
+            <div class="gps-detail__chart-head">
+              <h3><ChartNoAxesColumn aria-hidden="true" /> 최근 3시간 이동 현황</h3>
+              <div v-if="speedSummary" class="gps-detail__chart-stats">
+                <span>평균 <strong>{{ speedSummary.average }}</strong></span>
+                <span>최고 <strong>{{ speedSummary.peak }} km/h</strong></span>
+              </div>
+            </div>
             <svg
               v-if="speedCoordinates.length"
-              viewBox="0 0 350 178"
+              viewBox="0 0 360 176"
               role="img"
               :aria-label="selected.plate + ' 최근 3시간 속도 추이'"
             >
+              <defs>
+                <linearGradient id="gps-speed-area-gradient" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" class="gps-chart__stop-top" />
+                  <stop offset="100%" class="gps-chart__stop-bottom" />
+                </linearGradient>
+              </defs>
               <path
                 class="gps-chart__grid"
-                d="M42 24h292M42 48h292M42 72h292M42 96h292M42 120h292M42 144h292M42 24v120"
+                d="M40 22h302M40 46h302M40 70h302M40 94h302M40 118h302"
               />
-              <polygon class="gps-chart__area" :points="speedArea" />
+              <path class="gps-chart__axis" d="M40 22v120h302" />
+              <polygon v-if="speedCoordinates.length > 1" class="gps-chart__area" :points="speedArea" />
               <polyline class="gps-chart__line" :points="speedLine" />
+              <g v-if="latestSpeedPoint" class="gps-chart__point">
+                <circle class="gps-chart__point-halo" :cx="latestSpeedPoint[0]" :cy="latestSpeedPoint[1]" r="6" />
+                <circle class="gps-chart__point-core" :cx="latestSpeedPoint[0]" :cy="latestSpeedPoint[1]" r="3" />
+              </g>
               <g class="gps-chart__labels">
-                <text x="7" y="13">km/h</text>
+                <text x="8" y="13">km/h</text>
                 <text
-                  v-for="(tick, index) in [100, 80, 60, 40, 20, 0]"
+                  v-for="(tick, index) in speedTicks"
                   :key="tick"
-                  x="34"
-                  :y="28 + 24 * index"
+                  x="33"
+                  :y="26 + 24 * index"
                   text-anchor="end"
                 >
                   {{ tick }}
                 </text>
                 <text
-                  v-for="(label, index) in [
-                    '11:30',
-                    '12:00',
-                    '12:30',
-                    '13:00',
-                    '13:30',
-                    '14:00',
-                    '14:30',
-                  ]"
-                  :key="label"
-                  :x="42 + index * 48.66"
-                  y="161"
+                  v-for="(label, index) in speedLabels"
+                  :key="index"
+                  :x="40 + (index * 302) / Math.max(1, speedLabels.length - 1)"
+                  y="160"
                   text-anchor="middle"
                 >
                   {{ label }}
                 </text>
               </g>
             </svg>
-            <p v-else>수신된 속도 데이터가 없습니다.</p>
+            <div v-else class="gps-detail__chart-empty">
+              <span class="gps-detail__empty-icon" aria-hidden="true">
+                <component :is="selected.status === 'offline' ? WifiOff : ChartNoAxesColumn" />
+              </span>
+              <p class="gps-detail__empty-title">수신된 속도 데이터가 없습니다.</p>
+              <p class="gps-detail__empty-desc">
+                {{
+                  selected.status === 'offline'
+                    ? 'GPS 신호가 복구되면 최근 3시간 이동 속도가 표시됩니다.'
+                    : '최근 3시간 내 기록된 주행 속도 이력이 없습니다.'
+                }}
+              </p>
+            </div>
           </div>
-        </template>
-        <p v-else class="gps-detail__empty">표시할 차량이 없습니다.</p>
+        </div>
+        <div v-else-if="!detail.pending.value && !detail.error.value" class="gps-detail__empty">
+          <span class="gps-detail__empty-icon" aria-hidden="true"><Truck /></span>
+          <p class="gps-detail__empty-title">표시할 차량이 없습니다.</p>
+          <p class="gps-detail__empty-desc">목록이나 지도에서 차량을 선택하거나 검색 조건을 조정해 주세요.</p>
+        </div>
       </section>
     </div>
   </div>

@@ -11,6 +11,7 @@
   --auth-background: #f5f6f8;
   --auth-surface: #fff;
   --auth-border: #dfe4e9;
+  --control-border: light-dark(#8995a3, #627488);
   --auth-muted: #667481;
   --auth-label: #465362;
   --auth-action: #233b50;
@@ -27,19 +28,18 @@
   --text-inverse: light-dark(#fff, #141c26);
   --button-disabled: light-dark(#e1e5e9, #354353);
   --button-disabled-text: var(--auth-muted);
-  --status-normal: light-dark(#43836a, #65b394);
+  --status-normal: light-dark(#2d6a52, #65b394);
   --status-warning: light-dark(#c18b39, #e0b05c);
-  --status-danger: light-dark(#bd4848, #e37878);
+  --status-danger: light-dark(#a63232, #e37878);
   --status-unknown: #a0aab5;
   --status-normal-bg: color-mix(in srgb, var(--status-normal) 16%, var(--auth-surface));
   --status-warning-bg: color-mix(in srgb, var(--status-warning) 20%, var(--auth-surface));
   --status-danger-bg: color-mix(in srgb, var(--status-danger) 16%, var(--auth-surface));
   --status-unknown-bg: color-mix(in srgb, var(--status-unknown) 18%, var(--auth-surface));
   --text-on-warning: light-dark(#222b35, var(--text-inverse));
-  --status-warning-text: light-dark(var(--auth-label), var(--status-warning));
+  --status-warning-text: light-dark(#82520e, var(--status-warning));
   --chart-1: light-dark(#a6c4d9, #c1d9ea);
   --chart-2: light-dark(#7fa7c2, #a6c4d9);
-  --chart-3: light-dark(#5d8baa, #7fa7c2);
   --chart-4: light-dark(#426e8c, #659bbc);
   --chart-5: light-dark(#31536f, #4f82a5);
   --chart-6: light-dark(#233b50, #426e8c);
@@ -47,6 +47,9 @@
   --chart-teal: light-dark(#398d91, #65b6ba);
   --info-text: light-dark(var(--chart-5), var(--chart-2));
   --info-bg: color-mix(in srgb, var(--chart-4) 16%, var(--auth-surface));
+  --scrollbar-thumb: #7b8896;
+  --scrollbar-track: transparent;
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23465362' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 
 /* color-scheme은 체크박스, 선택 상자 등 브라우저 기본 요소도 현재 테마에 맞춰 그리게 합니다. */
@@ -68,6 +71,9 @@
   --auth-action-hover: #426e8c;
   --auth-hover: #283747;
   --auth-focus: #a6c4d9;
+  --scrollbar-thumb: #6f849a;
+  --scrollbar-track: transparent;
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23c5d0db' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 
 /* 전환 버튼의 위치는 로그인 카드의 오른쪽 위를 기준으로 잡습니다. */
@@ -78,7 +84,7 @@
   inset-inline-end: 12px;
   min-height: 36px;
   padding: 4px 12px;
-  border: 1px solid var(--auth-border);
+  border: 1px solid var(--control-border);
   border-radius: 8px;
   background: var(--auth-surface);
   color: inherit;
@@ -88,6 +94,29 @@
 
 .app-theme__toggle:hover {
   background: var(--auth-hover);
+}
+
+/* 앱 전체 스크롤바를 얇고 테마에 맞는 색으로 통일해 기본 브라우저 스크롤바가 튀지 않게 합니다. */
+:where(.app-theme, .app-theme *) {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+/* 표준 scrollbar-color를 지원하지 않는 구형 WebKit 브라우저용 폴백입니다. */
+@supports not (scrollbar-color: auto) {
+  :where(.app-theme, .app-theme *)::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  :where(.app-theme, .app-theme *)::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background: var(--scrollbar-thumb);
+  }
+
+  :where(.app-theme, .app-theme *)::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
 }
 
 /* box-sizing을 지정하면 요소의 지정 너비에 여백과 테두리가 포함되어 좁은 화면에서 계산이 쉬워집니다. */
@@ -108,10 +137,25 @@ button {
   cursor: pointer;
 }
 
-/* 키보드로 탭을 이동할 때 현재 조작할 요소를 구분할 수 있게 포커스 테두리를 표시합니다. */
+/* 한국어 제목과 버튼 문구가 단어 중간에서 어색하게 끊기지 않도록 줄바꿈 기준을 맞춥니다. */
+:is(h1, h2, h3, button, .ops-header__profile, .overview-intro) {
+  word-break: keep-all;
+}
+
+/* 키보드로 탭을 이동할 때 포커스 테두리가 실제 박스 외곽과 모서리에 맞도록 표시합니다. */
 :focus-visible {
-  outline: 3px solid var(--auth-focus);
-  outline-offset: 3px;
+  outline: 2px solid var(--auth-focus);
+  outline-offset: 0;
+}
+
+/* 테두리가 있는 버튼과 입력 컨트롤은 강조 테두리를 박스 안쪽 외곽에 맞춰 크기·배치를 유지합니다. */
+:where(button, input:not([type='checkbox'], [type='radio']), select, textarea):focus-visible {
+  outline: 2px solid var(--auth-focus);
+  outline-offset: -2px;
+}
+
+:where(input:not([type='checkbox'], [type='radio']), select, textarea):focus-visible {
+  border-color: var(--auth-focus);
 }
 
 /* 관리자와 운전자 화면에서 공유하는 페이지 배경과 중앙 정렬입니다. */
@@ -123,11 +167,11 @@ button {
   background: var(--auth-background);
 }
 
-/* 카드 위쪽에 모드 버튼 공간을 확보해 좁은 화면에서도 로고와 겹치지 않게 합니다. */
+/* 카드 위쪽에 모드 버튼 공간을 확보해 일반 데스크톱에서도 스크롤 없이 주요 버튼이 보이게 합니다. */
 .admin-auth__panel {
   position: relative;
   width: min(100%, 720px);
-  min-height: min(920px, calc(100svh - 64px));
+  min-height: min(700px, calc(100svh - 64px));
   padding: 44px var(--auth-panel-inset) 24px;
   border: 1px solid var(--auth-border);
   border-radius: 5px;
@@ -178,7 +222,7 @@ button {
   min-width: 0;
   height: 60px;
   padding: 0 21px;
-  border: 3px solid var(--auth-border);
+  border: 2px solid var(--control-border);
   border-radius: 20px;
   background: transparent;
   color: inherit;
@@ -204,7 +248,7 @@ button {
 }
 
 .admin-auth__action--secondary {
-  border-color: var(--auth-border);
+  border-color: var(--control-border);
   background: transparent;
   color: inherit;
 }
@@ -252,6 +296,7 @@ button {
 .admin-auth__back {
   padding: 2px 0;
   border: 0;
+  border-radius: 4px;
   background: transparent;
   color: var(--auth-muted);
   font-weight: 700;
@@ -421,33 +466,6 @@ button {
   text-align: center;
 }
 
-.admin-auth__cards {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-  margin: 28px 0;
-}
-
-/* 카드의 기본 테두리와 여백입니다. 긴 값이 카드 바깥으로 넘치지 않도록 줄바꿈을 허용합니다. */
-.dashboard-card {
-  padding: 20px;
-  border: 1px solid var(--auth-border);
-  border-radius: 8px;
-  overflow-wrap: anywhere;
-}
-
-.dashboard-card h2 {
-  margin: 0 0 8px;
-  color: var(--auth-muted);
-  font-size: 16px;
-}
-
-.dashboard-card p {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 700;
-}
-
 /* 보조 버튼은 본문 글자색을 쓰므로 커서를 올려도 밝기 차이가 유지되는 배경을 씁니다. */
 .admin-auth__action--secondary:enabled:hover,
 .admin-auth__request:hover {
@@ -536,8 +554,7 @@ button {
 
 /* 아주 좁은 화면에서는 나란히 놓인 입력란과 카드를 한 열로 바꿉니다. */
 @media (width <= 370px) {
-  .admin-auth__name--with-id,
-  .admin-auth__cards {
+  .admin-auth__name--with-id {
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -634,6 +651,8 @@ button {
 }
 
 .driver-panel select {
+  --select-inset: var(--driver-select-inset);
+
   width: 100%;
   min-width: 0;
   height: 60px;
@@ -714,8 +733,12 @@ button {
   padding-top: 32px;
 }
 
+/* 긴 차량 정보도 카드 안에서 줄바꿈되도록 테두리와 여백을 설정합니다. */
 .driver-vehicle {
   padding: 16px clamp(12px, 5vw, 35px) 10px;
+  border: 1px solid var(--auth-border);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
 }
 
 .driver-vehicle__heading {
@@ -735,6 +758,7 @@ button {
 .driver-vehicle p {
   margin: 3px 0 12px;
   color: var(--auth-muted);
+  font-size: 20px;
   font-weight: 500;
 }
 
@@ -903,7 +927,6 @@ button {
 
   .driver-intro p,
   .driver-note,
-  .driver-certificate p,
   .driver-history__record {
     font-size: 17px;
   }
@@ -929,14 +952,14 @@ button {
   --ops-header: var(--auth-hover);
 }
 
-/* 화면이 스크롤되어도 메뉴는 위에 붙어 있습니다. 메뉴가 길면 사이드바 안에서 스크롤됩니다. */
+/* 화면이 스크롤되어도 메뉴는 위에 붙어 있고, 메뉴가 길어져도 하단 로그아웃 영역은 항상 보입니다. */
 .ops-sidebar {
   position: sticky;
   top: 0;
   display: flex;
   flex-direction: column;
   height: 100svh;
-  overflow: auto;
+  overflow: hidden;
   background: var(--ops-sidebar);
   color: var(--ops-sidebar-text);
 }
@@ -965,8 +988,15 @@ button {
   scale: 0.9;
 }
 
+/* 어두운 네이비 사이드바에서도 3:1 이상 대비를 유지하는 슬레이트 톤 얇은 스크롤바를 사용합니다. */
 .ops-sidebar__nav {
-  padding-top: 24px;
+  --scrollbar-thumb: #7899b3;
+  --scrollbar-track: transparent;
+
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-top: 16px;
 }
 
 .ops-sidebar__group {
@@ -974,6 +1004,8 @@ button {
 }
 
 .ops-sidebar__row {
+  display: flex;
+  align-items: center;
   width: 100%;
   min-height: 48px;
   gap: 10px;
@@ -993,16 +1025,6 @@ button {
   stroke-width: 1.65;
 }
 
-.ops-sidebar__row .ops-sidebar__chevron {
-  flex-basis: 20px;
-  margin-inline-start: auto;
-}
-
-/* 접힌 그룹은 화살표를 돌려 펼쳐진 그룹과 구분합니다. */
-.ops-sidebar__row[aria-expanded='false'] .ops-sidebar__chevron {
-  transform: rotate(-90deg);
-}
-
 .ops-sidebar__subrow {
   width: 100%;
   min-height: 33px;
@@ -1017,12 +1039,52 @@ button {
   color: white;
 }
 
-/* 위쪽 자동 여백이 남은 높이를 채워 테마 전환과 로그아웃 버튼을 아래쪽에 둡니다. */
+/* 메뉴 목록이 길어도 화면모드 전환과 로그아웃 버튼은 사이드바 하단에 고정합니다. */
 .ops-sidebar__footer {
   display: grid;
+  flex-shrink: 0;
   gap: 4px;
-  margin-top: auto;
-  padding-block: 20px 16px;
+  padding-block: 12px 14px;
+  border-top: 1px solid rgb(255 255 255 / 12%);
+}
+
+.ops-sidebar-backdrop {
+  display: none;
+}
+
+.ops-placeholder {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  margin-top: 12px;
+  padding: 20px;
+}
+
+.ops-placeholder p {
+  margin: 0;
+  color: var(--auth-muted);
+}
+
+.ops-confirm-dialog {
+  width: min(420px, calc(100vw - 32px));
+  padding: 20px;
+  color: inherit;
+}
+
+.ops-confirm-dialog::backdrop {
+  background: rgb(20 28 38 / 48%);
+}
+
+.ops-confirm-dialog h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.ops-confirm-dialog p {
+  margin: 10px 0 16px;
+  color: var(--auth-muted);
+  font-size: 14px;
+  line-height: 1.5;
 }
 
 .ops-workspace {
@@ -1074,6 +1136,10 @@ button {
   margin-inline-end: auto;
 }
 
+.ops-header :is(.ops-header__mobile, .ops-header__bell, .ops-header__profile) {
+  border-radius: 6px;
+}
+
 /* 알림·계정 팝업은 작업 영역 위로 띄워 여닫을 때 본문 위치가 움직이지 않도록 합니다. */
 .ops-header__popover {
   position: absolute;
@@ -1093,6 +1159,7 @@ button {
 
 .ops-header__popover button {
   padding: 6px 0;
+  border-radius: 4px;
   text-decoration: underline;
 }
 
@@ -1107,6 +1174,11 @@ button {
   font-size: 28px;
 }
 
+/* 메뉴 전환 시 접근성용 프로그램 포커스가 제목에 파란 테두리를 남기지 않게 합니다. */
+.ops-main > h1:where(:focus) {
+  outline: none;
+}
+
 /* 두 관리자 화면의 업무 표는 머리글과 본문을 가로·세로 가운데에 맞춥니다. */
 @media screen {
   .ops-main table :is(th, td) {
@@ -1118,16 +1190,85 @@ button {
   .ops-main .disinfection-certificate td {
     text-align: start;
   }
+
+  /* 호버와 선택에 같은 배경색을 사용합니다. 고정 열도 행의 색을 물려받으며 로딩 모달 중에는 호버 잔상을 숨깁니다. */
+  :is(.vehicle-register__table, .overview-table)
+    tbody > tr:is(
+      .vehicle-register__selected,
+      .facility-overview__selected,
+      .violation-row--selected,
+      .hub-issue__selected,
+      .hub-detections__selected,
+      .hub-equipment__selected
+    ),
+  body:not(:has(.loading-modal))
+    :is(.vehicle-register__table, .overview-table)
+    tbody > tr:hover:not(:has(> td:only-child[colspan])) {
+    --ops-grid-row-bg: var(--auth-hover);
+
+    background-color: var(--ops-grid-row-bg);
+    transition: none;
+  }
 }
 
-/* 시각적으로만 숨깁니다. 스크린 리더는 종합현황 제목을 계속 읽을 수 있습니다. */
-.ops-main__visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
+/* 노트북처럼 세로가 낮은 데스크톱 화면에서도 사이드바 전체가 스크롤 없이 한눈에 들어오게 조정합니다. */
+@media (width > 720px) and (height < 900px) {
+  .ops-sidebar__nav {
+    padding-top: 8px;
+  }
+
+  .ops-sidebar__group {
+    margin-top: 6px;
+  }
+
+  .ops-sidebar__row {
+    min-height: 38px;
+    padding: 5px 13px;
+    font-size: 16px;
+  }
+
+  .ops-sidebar__nav > .ops-sidebar__row {
+    margin-bottom: 6px;
+  }
+
+  .ops-sidebar__row svg {
+    flex-basis: 21px;
+    width: 21px;
+    height: 21px;
+  }
+
+  .ops-sidebar__subrow {
+    min-height: 28px;
+    padding: 3px 13px 3px 44px;
+    font-size: 14px;
+  }
+
+  .ops-sidebar__footer {
+    gap: 2px;
+    padding-block: 8px 10px;
+  }
+}
+
+@media (width > 720px) and (height < 760px) {
+  .ops-sidebar__brand img {
+    width: 78%;
+  }
+
+  .ops-sidebar__group {
+    margin-top: 3px;
+  }
+
+  .ops-sidebar__row {
+    min-height: 33px;
+    padding: 4px 13px;
+    font-size: 15px;
+  }
+
+  .ops-sidebar__subrow {
+    min-height: 24px;
+    padding: 2px 13px 2px 42px;
+    font-size: 13px;
+  }
 }
 
 /* 모바일에서는 두 열을 한 열로 바꾸고, 사이드바를 메뉴 버튼으로 여는 방식으로 표시합니다. */
@@ -1150,22 +1291,51 @@ button {
     display: flex;
   }
 
+  .ops-sidebar-backdrop {
+    position: fixed;
+    z-index: 2;
+    inset: 50px 0 0;
+    display: block;
+    background: rgb(20 28 38 / 45%);
+  }
+
   .ops-header {
     position: sticky;
     z-index: 4;
     top: 0;
-    gap: 8px;
-    padding-inline: 8px;
+    gap: 4px;
+    padding-inline: 6px;
   }
 
   .ops-header .ops-header__mobile {
     display: flex;
   }
 
+  /* 모바일 상단 조작 버튼과 보조 액션이 44px 이상 터치 영역을 확보하도록 맞춥니다. */
+  .ops-header :is(.ops-header__mobile, .ops-header__bell, .ops-header__profile),
+  .app-theme__toggle,
+  .admin-auth__links button,
+  .hub-plate__detail-button,
+  .gps-panel__button,
+  .overview-card__header button {
+    min-height: 44px;
+  }
+
+  .ops-header :is(.ops-header__mobile, .ops-header__bell) {
+    min-width: 44px;
+    justify-content: center;
+  }
+
+  /* 44px 터치 영역을 유지하면서 375px 화면에서도 시계와 알림 아이콘이 맞닿지 않게 여백을 조절합니다. */
+  .ops-header__badge {
+    inset-block-start: 4px;
+    inset-inline-end: 2px;
+  }
+
   .ops-header__clock {
     min-width: 0;
-    padding-inline: 6px;
-    font-size: 12px;
+    padding: 4px 8px;
+    font-size: 10.5px;
     white-space: nowrap;
   }
 
@@ -1235,6 +1405,42 @@ button {
   color: var(--button-disabled-text);
   cursor: default;
   opacity: 1;
+}
+
+/* 어두운 사이드바 위에서는 밝은 포커스 테두리를 안쪽에 그려 배경과 구분하고 잘림을 막습니다. */
+.ops-sidebar button:enabled:focus-visible {
+  outline: 2px solid #a6c4d9;
+  outline-offset: -2px;
+}
+
+/* 여백이 좁은 텍스트·아이콘 버튼은 글자나 아이콘을 가리지 않고 외곽 바로 바깥에 포커스를 맞춥니다. */
+.admin-auth__links button:enabled:focus-visible,
+.admin-auth__back:enabled:focus-visible,
+.ops-header :is(.ops-header__mobile, .ops-header__bell, .ops-header__profile):enabled:focus-visible,
+.ops-header__popover button:not(.ops-alerts__item):enabled:focus-visible {
+  outline-offset: 1px;
+}
+
+/* 진한 배경의 주요·활성 버튼은 박스 안쪽에 대비 링을 함께 그려 키보드 포커스가 배경에 묻히지 않게 합니다. */
+.admin-auth__action:not(:where(.admin-auth__action--secondary)):enabled:focus-visible,
+.vehicle-register__submit:enabled:focus-visible,
+.hub-issue .hub-issue__primary:enabled:focus-visible,
+.hub-detections__buttons .hub-issue__primary:enabled:focus-visible,
+.biosecurity-stats__periods button[aria-pressed='true']:enabled:focus-visible,
+.overview-stat-controls button[aria-pressed='true']:enabled:focus-visible {
+  outline: 2px solid var(--auth-focus);
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 4px var(--auth-surface);
+}
+
+/* 선택 상자 오른쪽 화살표에도 왼쪽 글자 여백과 같은 간격을 맞춥니다. */
+.app-theme select:not(.driver-registration__type select) {
+  appearance: none;
+  padding-inline: var(--select-inset, 12px) calc(var(--select-inset, 12px) + 22px);
+  background-image: var(--select-chevron);
+  background-position: right var(--select-inset, 12px) center;
+  background-repeat: no-repeat;
+  background-size: 16px 16px;
 }
 
 .app-theme :is(input, select, textarea):disabled {

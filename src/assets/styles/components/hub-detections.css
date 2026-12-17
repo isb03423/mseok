@@ -99,8 +99,16 @@
   margin-inline-start: auto;
 }
 
-.hub-detections__selected {
-  background: var(--info-bg);
+/* 조치 버튼 열을 오른쪽에 고정하고, 강조된 행의 배경색을 함께 적용합니다. */
+.hub-detections .vehicle-register__table :is(th, td):last-child {
+  position: sticky;
+  inset-inline-end: 0;
+  background: var(--ops-grid-row-bg, var(--vehicle-panel));
+  box-shadow: -4px 0 8px rgb(35 59 80 / 6%);
+}
+
+.hub-detections .vehicle-register__table thead th:last-child {
+  background: var(--ops-header);
 }
 
 .hub-detections :where(table) {
@@ -246,10 +254,6 @@
   margin-top: auto;
 }
 
-.hub-detections__detail .hub-issue__message {
-  margin: 4px 8px;
-}
-
 /* 사진 아래쪽을 덜어 목록과 상세 카드가 차량 등록 조회와 같은 하단 여백에 닿게 합니다. */
 @media (width > 1250px) {
   .ops-workspace:has(> .ops-main > .hub-detections),
@@ -293,8 +297,7 @@
 
   .ops-main:has(> .hub-detections) {
     min-block-size: 0;
-    padding-block-end: calc(20px / 0.94);
-    zoom: 0.94;
+    padding-block-end: 20px;
   }
 
   .vehicle-register.hub-detections,

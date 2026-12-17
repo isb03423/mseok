@@ -1,9 +1,8 @@
 <script setup>
-import { inject, ref } from 'vue'
+import { inject } from 'vue'
 import {
   Building2,
   ChartNoAxesColumn,
-  ChevronDown,
   FileText,
   LayoutGrid,
   LogOut,
@@ -37,14 +36,6 @@ const icons = {
   scan: ScanLine,
   document: FileText,
 }
-
-// 그룹 접기 상태는 사이드바에서만 사용합니다. 접힌 그룹 이름을 목록에 보관합니다.
-const collapsed = ref([])
-function toggleGroup(label) {
-  collapsed.value = collapsed.value.includes(label)
-    ? collapsed.value.filter((item) => item !== label)
-    : [...collapsed.value, label]
-}
 </script>
 
 <template>
@@ -58,7 +49,7 @@ function toggleGroup(label) {
     >
       <img :src="logo" alt="BIONEX Smart Farm Biosecurity" width="2170" height="725" />
     </button>
-    <!-- 하위 메뉴가 있는 항목은 접기 버튼을, 단일 메뉴는 바로 이동하는 버튼을 표시합니다. -->
+    <!-- 하위 메뉴가 있는 그룹은 접기 없이 항상 펼친 상태로 제목과 하위 버튼을 표시합니다. -->
     <nav class="ops-sidebar__nav" aria-label="업무 메뉴">
       <button
         class="ops-sidebar__row"
@@ -69,24 +60,12 @@ function toggleGroup(label) {
         <LayoutGrid aria-hidden="true" />
         <span>종합현황</span>
       </button>
-      <div v-for="(group, index) in groups" :key="group.label" class="ops-sidebar__group">
-        <button
-          v-if="group.children"
-          class="ops-sidebar__row"
-          type="button"
-          :aria-expanded="!collapsed.includes(group.label)"
-          :aria-controls="'console-group-' + index"
-          @click="toggleGroup(group.label)"
-        >
+      <div v-for="group in groups" :key="group.label" class="ops-sidebar__group">
+        <div v-if="group.children" class="ops-sidebar__row">
           <component :is="icons[group.icon]" aria-hidden="true" />
           <span>{{ group.label }}</span>
-          <ChevronDown class="ops-sidebar__chevron" aria-hidden="true" />
-        </button>
-        <div
-          v-if="group.children"
-          v-show="!collapsed.includes(group.label)"
-          :id="'console-group-' + index"
-        >
+        </div>
+        <div v-if="group.children">
           <button
             v-for="page in group.children"
             :key="page.label"

@@ -6,7 +6,7 @@ defineEmits(['certificate', 'history'])
 </script>
 
 <template>
-  <article class="dashboard-card driver-vehicle">
+  <article class="driver-vehicle">
     <div class="driver-vehicle__heading">
       <h3>{{ vehicle.plate }}</h3>
       <span class="driver-badge">{{ vehicle.status }}</span>

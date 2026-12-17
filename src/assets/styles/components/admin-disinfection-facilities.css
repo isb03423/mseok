@@ -1,25 +1,71 @@
 /* 화면의 상태와 그래프는 main.css에 정의한 공통 팔레트를 사용합니다. */
 
 /* 공통 차량 조회 카드와 테마 변수를 사용합니다. 운영 상태별 색은 집계·지도·표에서 같게 적용합니다. */
-.facility-tone--normal {
+.facility-tone--normal,
+.kakao-map__marker--facility[data-status='normal'] {
   --facility-color: var(--status-normal);
   --facility-tint: var(--status-normal-bg);
 }
 
-.facility-tone--inspection {
+.facility-tone--inspection,
+.kakao-map__marker--facility[data-status='inspection'] {
   --facility-color: var(--status-warning);
   --facility-tint: var(--status-warning-bg);
 }
 
-.facility-tone--stopped {
+.facility-tone--stopped,
+.kakao-map__marker--facility[data-status='stopped'] {
   --facility-color: var(--status-danger);
   --facility-tint: var(--status-danger-bg);
 }
 
-.facility-overview__summary .facility-overview__stat {
-  min-height: 98px;
+/* 갱신 버튼과 마지막 성공 시각을 상단에 두고 좁은 화면에서는 다음 줄로 보냅니다. */
+.facility-overview__toolbar,
+.facility-overview__sync {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.facility-overview__toolbar {
   justify-content: space-between;
-  gap: 6px;
+}
+
+.facility-overview__sync {
+  justify-content: flex-end;
+  margin-inline-start: auto;
+  font-size: 12px;
+}
+
+.facility-overview__refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-inline: 8px;
+  white-space: nowrap;
+}
+
+.facility-overview__refresh svg {
+  width: 14px;
+  height: 14px;
+}
+
+.facility-overview__detail {
+  display: block;
+  margin-top: 3px;
+  color: var(--auth-label);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.facility-overview__summary .facility-overview__stat {
+  min-height: 0;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 16px;
 }
 
 .facility-overview__symbol {
@@ -51,7 +97,7 @@
   padding: 6px;
 }
 
-/* 지도 레이어 한 곳에 확대율을 적용합니다. 도식과 마커는 이 레이어 위에서 함께 확대됩니다. */
+/* 시설 지도는 목록과 나란히 표시하고 좁은 화면에서는 너비를 채웁니다. */
 .facility-overview__map {
   position: relative;
   min-height: 325px;
@@ -62,73 +108,9 @@
   background: var(--auth-hover);
 }
 
-.facility-overview__map-layer,
-.facility-overview__map-layer > svg {
+.facility-overview__map > .kakao-map {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
-}
-
-.facility-overview__land {
-  fill: var(--auth-hover);
-  stroke: var(--vehicle-border);
-  stroke-width: 1;
-}
-
-.facility-overview__boundary {
-  fill: none;
-  stroke: var(--vehicle-panel);
-  stroke-width: 0.8;
-}
-
-.facility-overview__marker {
-  position: absolute;
-  display: grid;
-  width: 25px;
-  height: 25px;
-  place-items: center;
-  padding: 1px;
-  border: 2px solid var(--vehicle-panel);
-  border-radius: 7px;
-  background: var(--facility-tint);
-  color: var(--facility-color);
-  transform: translate(-50%, -50%);
-  box-shadow: 0 1px 4px rgb(35 59 80 / 25%);
-}
-
-.facility-overview__marker[aria-pressed='true'] {
-  z-index: 1;
-  outline: 2px solid var(--facility-color);
-  outline-offset: 2px;
-}
-
-.facility-overview__marker svg {
-  width: 17px;
-  height: 17px;
-  stroke-width: 2.8;
-}
-
-.facility-overview__zoom,
-.facility-overview__map-empty {
-  position: absolute;
-  z-index: 2;
-}
-
-.facility-overview__zoom {
-  inset-block-end: 9px;
-  inset-inline-start: 9px;
-  display: grid;
-  gap: 2px;
-}
-
-.facility-overview__map-empty {
-  inset-block-start: 7px;
-  inset-inline-start: 7px;
-  margin: 0;
-  padding: 4px 6px;
-  border-radius: 6px;
-  background: var(--vehicle-panel);
 }
 
 .facility-overview__legend {
@@ -148,7 +130,8 @@
   white-space: nowrap;
 }
 
-.facility-overview__legend i {
+/* 범례의 원과 시설 마커에 같은 운영 상태 색을 사용합니다. */
+.facility-overview__legend-dot {
   width: 12px;
   height: 12px;
   border: 3px solid var(--facility-color);
@@ -168,24 +151,14 @@
   margin-bottom: 10px;
 }
 
-/* 표를 스크롤해도 열 제목은 상단에 남겨 현재 값이 어떤 열인지 알 수 있게 합니다. */
+/* ElTable이 고정 헤더와 본문 스크롤을 자체 관리하도록 표 컨테이너 높이를 명시합니다. */
 .facility-overview__table {
-  max-height: 308px;
-  overflow: auto;
-}
-
-.facility-overview__table thead {
-  position: sticky;
-  z-index: 1;
-  top: 0;
+  height: 308px;
+  overflow: hidden;
 }
 
 .facility-overview__table :is(th, td) {
   padding-block: 9px;
-}
-
-.facility-overview__selected {
-  background: var(--vehicle-green-bg);
 }
 
 .facility-overview__badge {
@@ -222,9 +195,9 @@
 
   .facility-overview--fill .facility-overview__table {
     contain: size;
+    height: auto;
     min-height: 308px;
     max-height: none;
-    scrollbar-gutter: stable;
   }
 
   /* 두 목록의 열 너비와 행 높이를 통일하고, 검색 결과가 달라져도 같은 간격을 유지합니다. */
@@ -261,12 +234,6 @@
 
   .facility-overview__map-card {
     min-height: 340px;
-  }
-
-  .facility-overview__map-layer {
-    inset-inline-start: 50%;
-    width: min(100%, 430px);
-    transform: translateX(-50%);
   }
 }
 

@@ -1,94 +1,250 @@
-<!-- 거점소독시설관리자의 번호판 자동인식 화면 -->
+<!-- 거점소독시설관리자의 번호판 인식 화면 -->
 
 <script setup>
-import { computed, nextTick, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import {
-  ArrowLeft,
-  ArrowRight,
   Camera,
-  CircleCheck,
   ClipboardList,
-  List,
-  LoaderCircle,
   Maximize,
   Minimize,
   Printer,
   ScanLine,
-  TriangleAlert,
 } from 'lucide-vue-next'
 import cameraImage from '../assets/images/hub-camera-demo.png'
 import DisinfectionCertificate from '../components/DisinfectionCertificate.vue'
-import { demoCertificateExpiryDate } from '../api/hubCertificateIssueDemo.js'
-import { HUB_PLATE_EVENTS, PLATE_STATUS } from '../api/hubPlateDemo.js'
+import { HUB_PLATE_EVENTS } from '../api/hubPlateDemo.js'
+import { api, apiMessage, isDemoMode } from '../api/client.js'
+import { displayDateTime, getData, kstDateTime, postData, vehicleTypes } from '../api/operations.js'
+import { useApiQuery } from '../composables/useApiQuery.js'
+import ApiQueryStatus from '../components/ApiQueryStatus.vue'
+import HubCameraStream from '../components/HubCameraStream.vue'
+import { showConnectionWarning, showToast } from '../utils/feedback.js';
 
-const props = defineProps({ facility: { type: String, required: true } })
+const props = defineProps({ facility: { type: String, required: true }, facilityId: Number })
+const demoMode = isDemoMode()
 const REGION_OPTIONS = ['발생지', '위험지역', '관리지역', '기타']
-const statusIcons = { complete: CircleCheck, processing: LoaderCircle, error: TriangleAlert }
-const draft = reactive({ date: '2026-12-10', direction: '', status: '' })
-const filters = ref({ ...draft })
-const selectedId = ref(HUB_PLATE_EVENTS[0].id)
-// 수동 입력과 지역 선택은 인식 기록마다 따로 보관합니다.
-const inputsByEvent = reactive(Object.fromEntries(
-  HUB_PLATE_EVENTS.map(({ id }) => [id, { plate: '', regions: [], otherRegion: '' }]),
-))
+// 시연 모드에서는 대표 인식 건의 소독지역 선택 상태를 화면에 보관합니다.
+const demoInput = reactive({ plate: '', regions: [], otherRegion: '' })
 const enlarged = ref(false)
 const expandButton = ref(null)
 const cameraPhoto = ref(null)
 const cameraPlate = ref(null)
-const captureStatus = ref('')
+const writing = ref(false)
+const correctingPlate = ref(false)
+const plateDraft = ref('')
+const plateInput = ref(null)
+const edit = reactive({ plate: '', region: '', regions: [] })
+const confirmedRegistration = ref(null)
+const recognizing = ref(false)
+// 같은 수신 장애가 이어지는 동안 알림을 하나만 유지합니다.
+let eventWarning;
+// 화면 진입 시각 이후에 새로 인식된 실시간 이벤트만 받기 위해 초기 커서를 현재 시각으로 둡니다.
+let eventCursor = { since: new Date().toISOString() }
+let eventTimer
+let eventRequest
+const EVENT_POLL_MS = 5000
+const liveEvent = ref(null)
 
-// 입력 중인 검색 조건과 적용 조건을 분리합니다. 조회할 때만 최근 기록을 다시 거릅니다.
-const records = computed(() =>
-  HUB_PLATE_EVENTS.filter(
-    (item) =>
-      (!filters.value.date || item.date === filters.value.date) &&
-      (!filters.value.direction || item.direction === filters.value.direction) &&
-      (!filters.value.status || item.status === filters.value.status),
-  ),
-)
-const selected = computed(
-  () => records.value.find((item) => item.id === selectedId.value) ?? records.value[0],
-)
-const canPrint = computed(() => selected.value?.status === 'complete')
+// 버튼 응답과 외부 인식 이벤트의 응답 형식이 같아 결과 영역을 같은 방식으로 채웁니다.
+function showRecognition(result) {
+  const id = result.recognitionId ?? result.eventId
+  if (id === liveEvent.value?.id) return
+  const recognizedAt = kstDateTime(result.recognizedAt)
+  liveEvent.value = {
+    id,
+    plate: result.plateNumber ?? '',
+    kind: vehicleTypes[result.vehicleCategory] ?? result.vehicleCategory ?? '—',
+    date: recognizedAt.slice(0, 10),
+    time: recognizedAt.slice(11, 19),
+    receivedAt: Date.parse(result.recognizedAt),
+    registered: result.registered,
+    status: result.recognitionStatus === 'SUCCESS' ? 'processing' : 'error',
+  }
+}
 
-const certificateInput = computed(() => inputsByEvent[selected.value?.id])
+// 수신한 시각과 인식 ID를 기억해 화면을 연 뒤 새로 들어온 실시간 인식 이벤트만 반영합니다.
+async function pollPlateEvents() {
+  const request = new AbortController()
+  eventRequest = request
+  try {
+    const response = await getData('/hub/plate-events', { facilityId: props.facilityId, ...eventCursor }, request.signal)
+    if (request.signal.aborted) return
+    eventWarning?.close();
+    eventWarning = undefined;
+    if (response.nextCursor) eventCursor = response.nextCursor
+    const latest = response.events?.at(-1)
+    // 이전 이벤트가 늦게 도착해도 버튼으로 받은 최신 결과나 작성 중인 내용을 덮어쓰지 않습니다.
+    if (latest && !recognizing.value && !writing.value && !correctingPlate.value
+      && Date.parse(latest.recognizedAt) >= (liveEvent.value?.receivedAt ?? 0)) {
+      showRecognition(latest)
+    }
+  } catch (error) {
+    if (!request.signal.aborted && !eventWarning) {
+      eventWarning = showConnectionWarning('번호판 인식 알림', apiMessage(error,
+        '새 인식 기록을 받지 못했습니다. 자동으로 다시 연결합니다.'));
+    }
+  } finally {
+    if (!request.signal.aborted) eventTimer = setTimeout(pollPlateEvents, EVENT_POLL_MS)
+  }
+}
+
+onMounted(() => {
+  if (!demoMode) pollPlateEvents()
+})
+onUnmounted(() => {
+  clearTimeout(eventTimer)
+  eventRequest?.abort()
+  eventWarning?.close();
+})
+
+// API 모드에서는 과거 이력을 자동 표시하지 않고, 실시간으로 인식된 번호판이 있을 때만 결과를 채웁니다.
+const selected = computed(() => (demoMode ? HUB_PLATE_EVENTS[0] : liveEvent.value))
+const recognition = useApiQuery(() => !demoMode && selected.value?.id,
+  (id, signal) => getData('/hub/plate-recognitions/' + id, {}, signal))
+const certificate = useApiQuery(() => !demoMode && recognition.data.value?.certificateId,
+  (id, signal) => getData('/hub/disinfection-certificates/' + id, {}, signal))
+const canPrint = computed(() => demoMode ? selected.value?.status === 'complete' : Boolean(certificate.data.value))
+const canEdit = computed(() => !demoMode && !recognizing.value
+  && Boolean(recognition.data.value && !recognition.data.value.certificateId))
+const registered = computed(() => {
+  if (demoMode) return selected.value?.registered
+  if (confirmedRegistration.value?.plate === edit.plate.trim()) return confirmedRegistration.value.registered
+  return edit.plate.trim() === selected.value?.plate ? selected.value.registered : undefined
+})
+watch(() => selected.value?.id, () => {
+  edit.plate = selected.value?.plate ?? ''
+  edit.region = ''
+  edit.regions = []
+  confirmedRegistration.value = null
+  correctingPlate.value = false
+  plateDraft.value = ''
+})
+// 기타 지역 선택을 해제하면 함께 입력했던 지역명도 비워 불필요한 값이 저장되지 않게 합니다.
+watch(() => edit.regions.includes('기타'), (checked) => {
+  if (!checked) edit.region = ''
+})
+
 const plateNumber = computed(() => {
   const record = selected.value
   if (!record) return ''
-  return record.status === 'error' ? certificateInput.value.plate.trim() : record.plate
+  if (!demoMode) return confirmedRegistration.value?.serverPlate ?? (edit.plate.trim() || record.plate)
+  return demoInput.plate.trim() || (record.status === 'error' ? '' : record.plate)
 })
+const canCorrectPlate = computed(() => Boolean(selected.value && (demoMode || canEdit.value)))
+// 인식된 차량번호와 등록 상태가 모두 확인된 경우에만 구분·등록 배지를 표시하고, 데이터가 없으면 —로 표시합니다.
+const hasRecognitionMeta = computed(() => Boolean(selected.value && plateNumber.value && registered.value !== undefined))
 const regionText = computed(() =>
-  certificateInput.value?.regions
-    .map((region) => region === '기타' ? certificateInput.value.otherRegion.trim() : region)
+  demoInput.regions
+    .map((region) => region === '기타' ? demoInput.otherRegion.trim() : region)
     .filter(Boolean).join(', ') || '미선택',
 )
 const dateText = (record) => record.date.replaceAll('-', '.') + ' ' + record.time
 
-// 현재 선택된 인식 기록의 값을 공통 필증 표로 전달합니다.
+// 현재 선택된 인식 기록의 값을 공통 필증 표로 전달합니다. 데이터가 없는 항목은 공통 필증에서 —로 표시됩니다.
 const certificateDetails = computed(() => {
   const record = selected.value
-  if (!record) return null
+  if (!record) {
+    return {
+      facility: props.facility,
+      completion: '미완료',
+    }
+  }
+  if (!demoMode) {
+    const issued = certificate.data.value
+    const otherRegion = edit.regions.includes('기타') ? edit.region : ''
+    return {
+      plate: issued?.plateNumber ?? edit.plate, purpose: record.kind, facility: issued?.facilityName ?? props.facility,
+      name: issued?.maskedDriverName, phone: issued?.maskedDriverPhone,
+      route: [issued?.routeFrom, issued?.routeTo].filter(Boolean).join(' → '),
+      region: issued?.region ?? [edit.regions.join(', '), otherRegion].filter(Boolean).join(' · '),
+      date: issued?.disinfectedAt ? displayDateTime(issued.disinfectedAt) : '', treatment: issued?.disinfectionNote,
+      completion: issued ? '완료' : '미완료',
+    }
+  }
   const complete = record.status === 'complete'
-  const time = record.time.slice(0, 5)
-  const date = record.date.replaceAll('-', '.') + ' ' + time
-  const expiry = demoCertificateExpiryDate(record.date).replaceAll('-', '.') + ' ' + time
   return {
-    name: record.name || '확인 필요',
-    phone: record.phone || '확인 필요',
+    name: record.name || '',
+    phone: record.phone || '',
     plate: plateNumber.value,
     purpose: record.kind,
-    route: record.route || '확인 필요',
+    route: record.route || '',
     facility: props.facility,
-    treatment: complete ? '차량 내외부 분무소독, 차량운전자소독' : '확인 필요',
-    date: record.status === 'error' ? '인식 시각 미확인' : dateText(record),
+    treatment: complete ? '차량 내외부 분무소독, 차량운전자소독' : '',
+    date: record.status === 'error' ? '' : dateText(record),
     completion: complete ? '완료' : '미완료',
-    validity: record.certificate ? date + ' ~ ' + expiry + ' (7일)' : '발급 후 7일',
   }
 })
 
-function search() {
-  filters.value = { ...draft }
-  captureStatus.value = ''
+// 번호판 인식 결과 상단의 정정 버튼을 누르면 번호판 칸을 입력 상태로 전환합니다.
+async function startPlateCorrection() {
+  if (!canCorrectPlate.value || writing.value) return
+  plateDraft.value = plateNumber.value
+  correctingPlate.value = true
+  await nextTick()
+  plateInput.value?.focus()
+  plateInput.value?.select()
+}
+
+function cancelPlateCorrection() {
+  correctingPlate.value = false
+  plateDraft.value = ''
+}
+
+// 정정한 차량번호를 시연 상태 또는 서버 방문 초안에 반영합니다.
+async function applyPlateCorrection() {
+  const nextPlate = plateDraft.value.trim()
+  if (!nextPlate) {
+    showToast('정정할 차량번호를 입력해 주세요.', 'warning')
+    return
+  }
+  if (demoMode) {
+    demoInput.plate = nextPlate
+    correctingPlate.value = false
+    showToast('차량번호를 정정했습니다.')
+    return
+  }
+  const previousPlate = edit.plate
+  edit.plate = nextPlate
+  const saved = await saveVisit()
+  if (saved) {
+    correctingPlate.value = false
+  } else {
+    edit.plate = previousPlate
+  }
+}
+
+// 방문 초안이 있으면 번호를 정정하고, 처음 작성하는 인식 건은 방문에 연결합니다.
+async function saveVisit() {
+  const record = selected.value
+  const info = recognition.data.value
+  if (!record || !info || writing.value || canPrint.value) return false
+  const requested = edit.plate.trim()
+  if (!requested) {
+    showToast('먼저 차량 번호 정정에서 차량번호를 입력해 주세요.', 'warning')
+    return false
+  }
+  // 소독지역 구분과 기타 선택 시 입력한 지역명을 방문 초안에 함께 저장합니다.
+  const payload = {
+    plateNumber: requested,
+    disinfectionZoneType: edit.regions.join(', ') || undefined,
+    regionName: edit.regions.includes('기타') ? edit.region.trim() || undefined : undefined,
+  }
+  writing.value = true
+  try {
+    const response = info.hasVisitDraft
+      ? (await api.patch('/hub/visits/' + info.visitId, payload)).data
+      : await postData('/hub/visits', { ...payload, facilityId: props.facilityId, recognitionId: record.id })
+    confirmedRegistration.value = { plate: requested, serverPlate: response.plateNumber, registered: response.registered }
+    showToast(response.registered ? '방문 초안이 저장되었습니다. 등록 차량입니다.' :
+      '방문 초안이 저장되었습니다. 차량 등록 정보를 확인해 주세요.', response.registered ? 'success' : 'warning');
+    recognition.retry()
+    return true
+  } catch (error) {
+    showToast(apiMessage(error, '방문 초안을 저장하지 못했습니다. 차량번호와 소속 시설을 확인해 주세요.'), 'error');
+    return false
+  } finally {
+    writing.value = false
+  }
 }
 
 async function toggleEnlarged() {
@@ -103,285 +259,274 @@ function closeCamera(event) {
   toggleEnlarged()
 }
 
-// 캔버스에 미리보기와 선택 차량번호를 함께 그린 다음 PNG 파일로 저장합니다.
+// 미리보기와 번호판을 PNG로 합치고, 다운로드 요청 결과는 화면 상단에만 표시합니다.
 function captureImage() {
   const photo = cameraPhoto.value
-  if (!photo?.naturalWidth || !selected.value || !cameraPlate.value) return
+  if (!photo?.naturalWidth || !selected.value) {
+    showToast('시연 이미지를 아직 읽지 못했습니다. 잠시 후 다시 눌러 주세요.', 'warning');
+    return;
+  }
   const canvas = document.createElement('canvas')
   canvas.width = photo.naturalWidth
   canvas.height = photo.naturalHeight
   const context = canvas.getContext('2d')
-  if (!context) return
+  if (!context) {
+    showToast('시연 이미지를 저장하지 못했습니다. 다른 브라우저에서 다시 시도해 주세요.', 'error');
+    return;
+  }
   context.drawImage(photo, 0, 0)
   const size = Math.round(canvas.width * 0.055)
   context.font = `bold ${size}px sans-serif`
   context.textAlign = 'center'
   context.textBaseline = 'middle'
   const plate = plateNumber.value
-  const width = context.measureText(plate).width + size
   // 번호판 오버레이에서 현재 모드의 배경과 글자색을 읽어 PNG에도 적용합니다.
-  const plateStyle = getComputedStyle(cameraPlate.value)
-  context.fillStyle = plateStyle.backgroundColor
-  context.fillRect(canvas.width * 0.52 - width / 2, canvas.height * 0.695, width, size * 1.4)
-  context.fillStyle = plateStyle.color
-  context.fillText(plate, canvas.width * 0.52, canvas.height * 0.695 + size * 0.7)
+  if (cameraPlate.value) {
+    const width = context.measureText(plate).width + size;
+    const plateStyle = getComputedStyle(cameraPlate.value);
+    context.fillStyle = plateStyle.backgroundColor;
+    context.fillRect(canvas.width * 0.52 - width / 2, canvas.height * 0.695, width, size * 1.4);
+    context.fillStyle = plateStyle.color;
+    context.fillText(plate, canvas.width * 0.52, canvas.height * 0.695 + size * 0.7);
+  }
   const link = document.createElement('a')
   link.download = '번호판-시연-' + selected.value.id + '.png'
   link.href = canvas.toDataURL('image/png')
   link.click()
-  captureStatus.value = '시연 화면을 이미지로 저장했습니다.'
+  showToast('시연 화면 이미지를 내려받습니다.', 'info');
 }
 
 // 완료된 기록만 인쇄할 수 있습니다. 인쇄용 CSS는 소독필증 영역만 남깁니다.
-function printCertificate() {
-  if (canPrint.value) window.print()
+async function printCertificate() {
+  if (!canPrint.value || writing.value) return
+  if (!demoMode) {
+    writing.value = true
+    try {
+      await postData('/hub/disinfection-certificates/' + recognition.data.value.certificateId + '/reprint', {})
+    } catch (error) {
+      showToast(apiMessage(error, '필증 출력 이력을 기록하지 못했습니다. 다시 시도해 주세요.'), 'error');
+      return
+    } finally {
+      writing.value = false
+    }
+  }
+  window.print()
 }
 </script>
 
 <template>
   <div class="vehicle-register vehicle-register--fill-results hub-plate">
     <p class="overview-intro">
-      거점소독시설 진출입 차량의 번호판을 인식하고, 소독 이력 및 필증을 관리합니다.
+      실시간 현장 영상으로 차량 번호판을 인식하고, 번호 정정 및 소독필증을 작성합니다.
     </p>
-    <div class="hub-plate__top">
-      <!-- 카메라와 인식 결과를 왼쪽에 모으고, 오른쪽에는 필증 작성 영역을 배치합니다. -->
-      <div class="hub-plate__capture">
-        <!-- 실시간 장비에 연결하기 전에는 정지 이미지를 사용합니다. 번호판과 시각은 선택 기록을 따라 바뀝니다. -->
-        <section
-          class="vehicle-register__card hub-plate__camera"
-          :class="{ 'hub-plate__camera--expanded': enlarged }"
-          aria-label="번호판 인식 영상 미리보기"
-          @keydown.esc="closeCamera"
-        >
-          <!-- 이미지와 번호판을 같은 프레임에 놓아 크게 보기에서도 번호판이 올바른 위치에 남도록 합니다. -->
-          <div class="hub-plate__camera-frame">
-            <img ref="cameraPhoto" :src="cameraImage" alt="소독시설 통로에 진입하는 시연용 화물차" />
-            <div
-              v-if="plateNumber"
-              ref="cameraPlate"
-              class="hub-plate__camera-plate"
-              :class="{ 'hub-plate__camera-plate--error': !selected.registered }"
-            >
-              {{ plateNumber }}
-            </div>
-          </div>
-          <div class="hub-plate__camera-label">
-            <span aria-hidden="true"></span> 시연 영상 <b>|</b> Camera 01
-          </div>
-          <div class="hub-plate__camera-actions">
-            <button
-              ref="expandButton"
-              type="button"
-              :aria-label="enlarged ? '영상 크게 보기 닫기' : '영상 크게 보기'"
-              :aria-expanded="enlarged"
-              @click="toggleEnlarged"
-            >
-              <component :is="enlarged ? Minimize : Maximize" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              aria-label="시연 이미지 저장"
-              :disabled="!selected"
-              @click="captureImage"
-            >
-              <Camera aria-hidden="true" />
-            </button>
-          </div>
-          <time v-if="selected" class="hub-plate__camera-time"
-            >{{ selected.date }} {{ selected.time }}</time
-          >
-        </section>
 
+    <!-- 왼쪽 전체를 현장 영상 카메라에 배정하고, 오른쪽 상단에 번호판 인식 결과, 하단에 소독필증 작성을 배치합니다. -->
+    <div class="hub-plate__workspace">
+      <!-- 인식 이미지와 실시간 영상은 같은 카메라 프레임에서 확인합니다. -->
+      <section
+        class="vehicle-register__card hub-plate__camera"
+        :class="{ 'hub-plate__camera--expanded': enlarged }"
+        aria-label="번호판 인식 영상 미리보기"
+        @keydown.esc="closeCamera"
+      >
+        <!-- 이미지와 번호판을 같은 프레임에 놓아 크게 보기에서도 번호판이 올바른 위치에 남도록 합니다. -->
+        <div v-if="demoMode" class="hub-plate__camera-frame">
+          <img ref="cameraPhoto" :src="cameraImage" alt="소독시설 통로에 진입하는 시연용 화물차" />
+          <div
+            v-if="plateNumber"
+            ref="cameraPlate"
+            class="hub-plate__camera-plate"
+            :class="{ 'hub-plate__camera-plate--error': !selected.registered }"
+          >
+            {{ plateNumber }}
+          </div>
+        </div>
+        <HubCameraStream v-else v-model:recognizing="recognizing" class="hub-plate__camera-frame"
+          :facility-id="props.facilityId" :preview="recognition.data.value?.imageUrl"
+          :recognition-blocked="writing || correctingPlate" @recognized="showRecognition" />
+        <div class="hub-plate__camera-label">
+          <span aria-hidden="true"></span> {{ demoMode ? '시연 영상' : '현장 영상' }} <template v-if="demoMode"><b>|</b> Camera 01</template>
+        </div>
+        <div class="hub-plate__camera-actions">
+          <button
+            ref="expandButton"
+            type="button"
+            :aria-label="enlarged ? '영상 크게 보기 닫기' : '영상 크게 보기'"
+            :aria-expanded="enlarged"
+            @click="toggleEnlarged"
+          >
+            <component :is="enlarged ? Minimize : Maximize" aria-hidden="true" />
+          </button>
+          <button
+            v-if="demoMode"
+            type="button"
+            aria-label="시연 이미지 저장"
+            :disabled="!selected"
+            @click="captureImage"
+          >
+            <Camera aria-hidden="true" />
+          </button>
+          <a v-else-if="recognition.data.value?.imageUrl" :href="recognition.data.value.imageUrl"
+            target="_blank" rel="noopener noreferrer" aria-label="인식 이미지 열기"><Camera aria-hidden="true" /></a>
+        </div>
+        <time v-if="selected" class="hub-plate__camera-time"
+          >{{ selected.date }} {{ selected.time }}</time
+        >
+      </section>
+
+      <div class="hub-plate__panel">
         <section
           class="vehicle-register__card hub-plate__result"
           aria-labelledby="plate-result-title"
         >
           <header class="gps-panel__header">
             <h2 id="plate-result-title"><ScanLine aria-hidden="true" />번호판 인식 결과</h2>
+            <div class="hub-plate__result-actions">
+              <template v-if="correctingPlate">
+                <button
+                  type="submit"
+                  form="plate-correction-form"
+                  class="gps-panel__button"
+                  :disabled="writing"
+                >
+                  적용
+                </button>
+                <button
+                  type="button"
+                  class="gps-panel__button"
+                  :disabled="writing"
+                  @click="cancelPlateCorrection"
+                >
+                  취소
+                </button>
+              </template>
+              <button
+                v-else
+                type="button"
+                class="gps-panel__button"
+                :disabled="!canCorrectPlate || writing"
+                @click="startPlateCorrection"
+              >
+                차량 번호 정정
+              </button>
+            </div>
           </header>
-          <div v-if="selected" class="hub-plate__result-body">
-            <strong class="hub-plate__number">{{ plateNumber || '인식 실패' }}</strong>
+          <ApiQueryStatus :pending="recognition.pending.value" :error="recognition.error.value" @retry="recognition.retry" />
+          <div class="hub-plate__result-body">
+            <!-- 정정 버튼을 눌렀을 때만 번호판 영역에서 직접 차량번호를 수정할 수 있습니다. -->
+            <form
+              v-if="correctingPlate"
+              id="plate-correction-form"
+              class="hub-plate__correction"
+              @submit.prevent="applyPlateCorrection"
+            >
+              <input
+                ref="plateInput"
+                v-model.trim="plateDraft"
+                class="hub-plate__number hub-plate__number-input"
+                aria-label="차량번호 정정 입력"
+                placeholder="차량번호를 입력해 주세요."
+                maxlength="20"
+                required
+                :disabled="writing"
+                @keydown.esc.prevent="cancelPlateCorrection"
+              />
+            </form>
+            <strong v-else class="hub-plate__number">{{ plateNumber || '—' }}</strong>
             <dl class="hub-plate__result-meta">
               <div>
                 <dt>차량 구분</dt>
                 <dd>
-                  <span class="hub-plate__tag hub-plate__tag--blue">{{
-                    selected.registered ? '축산관계차량' : '확인 필요'
+                  <span v-if="hasRecognitionMeta" class="hub-plate__tag hub-plate__tag--blue">{{
+                    registered ? '축산관계차량' : '확인 필요'
                   }}</span>
+                  <template v-else>—</template>
                 </dd>
               </div>
               <div>
                 <dt>등록 여부</dt>
                 <dd>
                   <span
+                    v-if="hasRecognitionMeta"
                     class="vehicle-register__badge"
-                    :class="{ 'vehicle-register__badge--danger': !selected.registered }"
-                    >{{ selected.registered ? '등록됨' : '미확인' }}</span
+                    :class="{ 'vehicle-register__badge--danger': !registered }"
+                    >{{ registered ? '등록됨' : '미확인' }}</span
                   >
+                  <template v-else>—</template>
                 </dd>
               </div>
             </dl>
           </div>
-          <p v-else class="hub-plate__empty">선택할 수 있는 인식 결과가 없습니다.</p>
         </section>
 
-      </div>
-      <section
-        class="vehicle-register__card hub-plate__certificate"
-        aria-labelledby="plate-certificate-title"
-      >
-        <header class="gps-panel__header">
-          <h2 id="plate-certificate-title">
-            <ClipboardList aria-hidden="true" />소독필증 작성
-          </h2>
-          <button
-            class="gps-panel__button hub-plate__print"
-            type="button"
-            :disabled="!canPrint"
-            @click="printCertificate"
-          >
-            <Printer aria-hidden="true" />소독필증 출력
-          </button>
-        </header>
-        <DisinfectionCertificate
-          v-if="selected"
-          class="hub-plate__paper"
-          heading-tag="h3"
-          :serial="selected.certificate || '미발급'"
-          :details="certificateDetails"
-          :notice="canPrint ? undefined : '소독 완료 기록을 확인할 수 없습니다.'"
+        <section
+          class="vehicle-register__card hub-plate__certificate"
+          aria-labelledby="plate-certificate-title"
         >
-          <template #plate>
-            <input
-              v-if="selected.status === 'error'"
-              v-model="certificateInput.plate"
-              class="hub-plate__certificate-input"
-              aria-label="차량번호 수동 입력"
-              placeholder="차량번호를 입력해 주세요."
-            />
-            <template v-else>{{ plateNumber }}</template>
-          </template>
-          <template #region>
-            <span class="hub-plate__print-only">{{ regionText }}</span>
-            <!-- 선택한 소독지역은 현재 차량의 필증 표와 인쇄에 반영됩니다. -->
-            <div class="hub-plate__region-field">
-              <label v-for="region in REGION_OPTIONS" :key="region">
-                <input v-model="certificateInput.regions" type="checkbox" :value="region" />{{ region }}
-              </label>
-              <input
-                v-model="certificateInput.otherRegion"
-                class="hub-plate__certificate-input"
-                aria-label="기타 소독지역"
-                placeholder="기타 지역 입력"
-                :disabled="!certificateInput.regions.includes('기타')"
-              />
+          <form v-if="canEdit" id="plate-visit-draft" hidden @submit.prevent="saveVisit"></form>
+          <header class="gps-panel__header">
+            <h2 id="plate-certificate-title">
+              <ClipboardList aria-hidden="true" />소독필증 작성
+            </h2>
+            <!-- 저장과 출력 버튼을 오른쪽 그룹으로 묶어 제목과 시선 흐름을 분리합니다. -->
+            <div class="hub-plate__certificate-actions">
+              <ApiQueryStatus :pending="writing" label="소독필증 작업 처리 중" />
+              <button v-if="canEdit" type="submit" form="plate-visit-draft" class="gps-panel__button" :disabled="writing">
+                저장
+              </button>
+              <button
+                class="gps-panel__button hub-plate__print"
+                type="button"
+                :disabled="!canPrint || writing"
+                @click="printCertificate"
+              >
+                <Printer aria-hidden="true" />소독필증 출력
+              </button>
             </div>
-          </template>
-        </DisinfectionCertificate>
-        <p v-else class="hub-plate__empty">표시할 소독필증 정보가 없습니다.</p>
-      </section>
-    </div>
-
-    <p v-if="captureStatus" class="message" role="status">{{ captureStatus }}</p>
-    <section
-      class="vehicle-register__card vehicle-register__results hub-plate__history"
-      aria-labelledby="plate-history-title"
-    >
-      <header class="vehicle-register__results-header">
-        <h2 id="plate-history-title"><List aria-hidden="true" />최근 인식 기록</h2>
-        <form class="hub-plate__filters" @submit.prevent="search">
-          <label
-            >조회 기간<input v-model="draft.date" type="date" aria-label="인식 기록 조회 날짜"
-          /></label>
-          <select v-model="draft.direction" aria-label="출입 방향">
-            <option value="">전체 방향</option>
-            <option>입차</option>
-            <option>출차</option>
-          </select>
-          <select v-model="draft.status" aria-label="소독 진행 상태">
-            <option value="">전체 상태</option>
-            <option v-for="(value, key) in PLATE_STATUS" :key="key" :value="key">
-              {{ value.label }}
-            </option>
-          </select>
-          <button class="vehicle-register__submit hub-plate__search" type="submit">
-            조회
-          </button>
-        </form>
-      </header>
-      <!-- 전체 인식 건수를 기준으로 행 높이를 나눠 검색 결과가 적을 때도 행이 커지지 않게 합니다. -->
-      <div
-        class="vehicle-register__table"
-        :style="{ '--vehicle-result-rows': HUB_PLATE_EVENTS.length + 1 }"
-      >
-        <table aria-label="최근 번호판 인식 기록">
-          <thead>
-            <tr>
-              <th scope="col">번호</th>
-              <th scope="col">인식 시각</th>
-              <th scope="col">차량번호</th>
-              <th scope="col">차량 유형</th>
-              <th scope="col">출입 방향</th>
-              <th scope="col">소독 진행 상태</th>
-              <th scope="col">처리 결과</th>
-              <th scope="col">상세</th>
-            </tr>
-          </thead>
-          <tbody>
-            <!-- 상세 버튼은 같은 ID를 영상, 인식 결과, 필증에 전달합니다. -->
-            <tr
-              v-for="(item, index) in records"
-              :key="item.id"
-              :class="{ 'facility-overview__selected': selected?.id === item.id }"
-            >
-              <td>{{ index + 1 }}</td>
-              <td>{{ dateText(item) }}</td>
-              <th scope="row">{{ item.plate }}</th>
-              <td>{{ item.kind }}</td>
-              <td>
-                <span
-                  class="hub-plate__tag"
-                  :class="
-                    item.direction === '입차' ? 'hub-plate__tag--green' : 'hub-plate__tag--red'
-                  "
-                >
-                  <component
-                    :is="item.direction === '입차' ? ArrowRight : ArrowLeft"
-                    aria-hidden="true"
-                  />{{ item.direction }}
-                </span>
-              </td>
-              <td>
-                <span
-                  class="hub-plate__tag"
-                  :class="'hub-plate__status--' + PLATE_STATUS[item.status].tone"
-                >
-                  <component :is="statusIcons[item.status]" aria-hidden="true" />{{
-                    PLATE_STATUS[item.status].label
-                  }}
-                </span>
-              </td>
-              <td>{{ item.result }}</td>
-              <td>
-                <button
-                  class="hub-plate__detail-button"
-                  type="button"
-                  :aria-label="item.plate + ' 상세'"
-                  :aria-pressed="selected?.id === item.id"
-                  @click="selectedId = item.id"
-                >
-                  상세
-                </button>
-              </td>
-            </tr>
-            <tr v-if="!records.length">
-              <td colspan="8" class="vehicle-register__empty">
-                조회 조건에 맞는 인식 기록이 없습니다.
-              </td>
-            </tr>
-          </tbody>
-        </table>
+          </header>
+          <ApiQueryStatus :pending="certificate.pending.value" :error="certificate.error.value" @retry="certificate.retry" />
+          <DisinfectionCertificate
+            class="hub-plate__paper"
+            heading-tag="h3"
+            :serial="certificate.data.value?.certificateNo || selected?.certificate || '미발급'"
+            :details="certificateDetails"
+            :notice="canPrint ? undefined : '소독 완료 기록을 확인할 수 없습니다.'"
+          >
+            <template v-if="demoMode && selected" #region>
+              <span class="hub-plate__print-only">{{ regionText }}</span>
+              <!-- 기타 오른쪽 입력칸은 항상 표시하되 기타 체크박스를 선택했을 때만 입력할 수 있습니다. -->
+              <div class="hub-plate__region-field">
+                <label v-for="region in REGION_OPTIONS" :key="region">
+                  <input v-model="demoInput.regions" type="checkbox" :value="region" />{{ region }}
+                </label>
+                <input
+                  v-model="demoInput.otherRegion"
+                  class="hub-plate__certificate-input"
+                  aria-label="기타 소독지역"
+                  placeholder="소독지역명 입력"
+                  :disabled="!demoInput.regions.includes('기타')"
+                />
+              </div>
+            </template>
+            <template v-else-if="!canPrint" #region>
+              <div class="hub-plate__region-field">
+                <label v-for="region in REGION_OPTIONS" :key="region">
+                  <input v-model="edit.regions" type="checkbox" :value="region" :disabled="!canEdit || writing" />{{ region }}
+                </label>
+                <input
+                  v-model.trim="edit.region"
+                  form="plate-visit-draft"
+                  class="hub-plate__certificate-input"
+                  aria-label="소독지역명"
+                  placeholder="소독지역명 입력"
+                  maxlength="50"
+                  :disabled="!canEdit || writing || !edit.regions.includes('기타')"
+                />
+              </div>
+            </template>
+          </DisinfectionCertificate>
+        </section>
       </div>
-    </section>
+    </div>
   </div>
 </template>

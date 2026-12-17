@@ -27,8 +27,14 @@
 
 .biosecurity-stats__controls :is(button, select) {
   min-height: 35px;
-  padding-inline: 12px;
+  padding: 4px 12px;
+  border: 1px solid var(--overview-line);
+  border-radius: 7px;
+  background: var(--overview-panel);
+  color: inherit;
+  font: inherit;
   font-size: 14px;
+  font-weight: 650;
 }
 
 .biosecurity-stats__periods button {
@@ -64,6 +70,7 @@
 
 .biosecurity-stats__kpis .overview-kpi {
   min-height: 90px;
+  padding: 12px clamp(12px, 1.2vw, 18px);
 }
 
 .biosecurity-stats__row {
@@ -114,36 +121,47 @@
   background: var(--stats-certificates);
 }
 
-/* ECharts 도넛 위에 이행률을 겹쳐 배치합니다. */
+.biosecurity-stats__row--top > .overview-card {
+  display: flex;
+  flex-direction: column;
+}
+
+/* 도넛과 범례가 카드 정중앙에 균형 있게 배치되도록 폭과 간격을 맞춥니다. */
 .biosecurity-stats__compliance {
   display: grid;
-  min-height: 200px;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 7px;
+  flex: 1;
+  min-height: 210px;
+  grid-template-columns: minmax(140px, 184px) minmax(150px, 200px);
+  gap: clamp(20px, 2.8vw, 40px);
   align-items: center;
-  padding: 12px 9px;
+  justify-content: center;
+  padding: 16px 24px;
 }
 
 .biosecurity-stats__donut {
   position: relative;
   isolation: isolate;
   display: grid;
-  width: min(100%, 178px);
+  width: 100%;
+  max-width: 184px;
   aspect-ratio: 1;
   place-items: center;
   justify-self: center;
   border-radius: 50%;
 }
 
+/* ECharts SVG와 툴팁이 가운데 이행률 문구 위에 표시되도록 차트를 앞 층에 둡니다. */
 .biosecurity-stats__donut-chart {
   position: absolute;
-  z-index: -1;
+  z-index: 1;
   inset: 0;
   width: 100%;
   height: 100%;
 }
 
 .biosecurity-stats__donut-center {
+  position: relative;
+  z-index: 0;
   display: grid;
   width: 76%;
   aspect-ratio: 1;
@@ -165,7 +183,7 @@
 
 .biosecurity-stats__donut-legend {
   display: grid;
-  gap: 9px;
+  gap: 14px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -174,9 +192,13 @@
 .biosecurity-stats__donut-legend li {
   display: grid;
   grid-template-columns: 11px minmax(0, 1fr) auto;
-  gap: 4px;
+  gap: 8px;
   align-items: center;
-  font-size: clamp(11px, 1vw, 14px);
+  font-size: clamp(13px, 1vw, 15px);
+}
+
+.biosecurity-stats__donut-legend strong {
+  font-variant-numeric: tabular-nums;
 }
 
 .biosecurity-stats__donut-legend i {
@@ -266,11 +288,6 @@
   .biosecurity-stats__row {
     grid-template-columns: minmax(0, 1fr);
   }
-
-  .biosecurity-stats__compliance {
-    grid-template-columns: minmax(0, 200px) minmax(0, 190px);
-    justify-content: center;
-  }
 }
 
 @media (width <= 620px) {
@@ -280,5 +297,16 @@
 
   .biosecurity-stats__controls {
     justify-content: flex-start;
+  }
+}
+
+@media (width <= 480px) {
+  .biosecurity-stats__compliance {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+  }
+
+  .biosecurity-stats__donut-legend {
+    width: min(100%, 220px);
   }
 }

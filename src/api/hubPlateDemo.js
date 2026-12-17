@@ -1,11 +1,5 @@
 // API-07(GET /api/v1/hub/plate-events)은 담당 시설의 번호판 인식 기록에 해당합니다.
 // 아래 자료는 실시간 장비 연결 전 화면을 검증하기 위한 합성 차량 및 소독 기록입니다.
-export const PLATE_STATUS = {
-  complete: { label: '소독 완료', tone: 'normal' },
-  processing: { label: '소독 진행 중', tone: 'processing' },
-  error: { label: '인식 오류', tone: 'stopped' },
-}
-
 const rows = [
   [
     '14:30:18',

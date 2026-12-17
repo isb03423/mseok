@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue'
+import { timePart } from '../api/operations.js'
 
 const props = defineProps({ series: { type: Object, required: true }, icon: { type: Object, required: true } })
 
@@ -18,14 +19,23 @@ const axis = computed(() => Array.from({ length: props.series.divisions + 1 }, (
 ))
 const xAt = (index, count) => bounds.left + (bounds.right - bounds.left) * index / Math.max(1, count - 1)
 const yAt = (value) => bounds.bottom - (value - limits.value.min) / (limits.value.max - limits.value.min) * (bounds.bottom - bounds.top)
+// 서버 계측 간격이 비어 있을 수 있어, 실제 측정 시각이 있으면 시간 차이에 맞춰 점을 배치합니다.
+const timestamps = computed(() => props.series.timestamps?.map((value) => Date.parse(value)) ?? [])
+const timeX = (time) => bounds.left + (bounds.right - bounds.left) *
+  (time - timestamps.value[0]) / Math.max(1, timestamps.value.at(-1) - timestamps.value[0])
 const points = computed(() => props.series.values.map((value, index, values) => ({
-  x: xAt(index, values.length), y: yAt(value),
+  x: timestamps.value.length ? timeX(timestamps.value[index]) : xAt(index, values.length), y: yAt(value),
 })))
 const line = computed(() => points.value.map(({ x, y }) => x + ',' + y).join(' '))
 const lastPoint = computed(() => points.value.at(-1))
 const lastValue = computed(() => props.series.values.at(-1))
 const valueLabel = (value) => value.toFixed(props.series.decimals) + ' ' + props.series.unit
-const timeLabels = ['08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00']
+const timeLabels = computed(() => {
+  if (!timestamps.value.length) return ['08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00']
+    .map((label, index, values) => ({ label, x: xAt(index, values.length) }))
+  const indices = [...new Set([0, Math.floor((timestamps.value.length - 1) / 2), timestamps.value.length - 1])]
+  return indices.map((index) => ({ label: timePart(props.series.timestamps[index]), x: timeX(timestamps.value[index]) }))
+})
 </script>
 
 <template>
@@ -42,7 +52,7 @@ const timeLabels = ['08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00
       <polyline class="equipment-chart__line" :points="line" />
       <circle class="equipment-chart__point" :cx="lastPoint.x" :cy="lastPoint.y" r="4" />
       <text class="equipment-chart__value" :x="lastPoint.x - 8" :y="Math.max(12, lastPoint.y - 9)" text-anchor="end">{{ valueLabel(lastValue) }}</text>
-      <text v-for="(label, index) in timeLabels" :key="label" :x="xAt(index, timeLabels.length)" y="130" text-anchor="middle">{{ label }}</text>
+      <text v-for="({ label, x }, index) in timeLabels" :key="index" :x="x" y="130" text-anchor="middle">{{ label }}</text>
     </svg>
     <p v-else class="hub-plate__empty">측정된 센서값이 없습니다.</p>
   </section>

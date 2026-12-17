@@ -121,7 +121,23 @@
 }
 
 .vehicle-register__search-row {
-  grid-template-columns: minmax(0, 1fr) auto minmax(90px, 0.28fr);
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+}
+
+.vehicle-register__reset {
+  min-height: 38px;
+  padding: 6px 14px;
+  border: 1px solid var(--control-border, var(--auth-border));
+  border-radius: 7px;
+  background: var(--vehicle-panel);
+  color: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.vehicle-register__reset:hover {
+  background: var(--auth-hover);
 }
 
 .vehicle-register :is(input, select, button) {
@@ -133,7 +149,7 @@
   min-width: 0;
   min-height: 38px;
   padding: 5px 8px;
-  border: 1px solid var(--auth-border);
+  border: 1px solid var(--control-border, var(--auth-border));
   border-radius: 7px;
   background: var(--vehicle-panel);
   color: inherit;
@@ -157,6 +173,17 @@
 .vehicle-register__plate-search input {
   border: 0;
   background: transparent;
+}
+
+/* 돋보기 아이콘과 입력창을 감싼 검색 상자는 바깥 박스 전체에 포커스 테두리를 맞춥니다. */
+.vehicle-register__plate-search:has(input:focus-visible) {
+  border-color: var(--auth-focus);
+  outline: 2px solid var(--auth-focus);
+  outline-offset: -2px;
+}
+
+.vehicle-register__plate-search input:focus-visible {
+  outline: none;
 }
 
 .vehicle-register__dates {
@@ -248,8 +275,7 @@
   height: 21px;
 }
 
-.vehicle-register__results-header button,
-.vehicle-register__pagination button {
+.vehicle-register__results-header button {
   display: grid;
   min-width: 30px;
   min-height: 30px;
@@ -282,34 +308,6 @@
   background: var(--ops-header);
 }
 
-.vehicle-register__table :where(tbody) tr:has(.vehicle-register__row-button) {
-  cursor: pointer;
-}
-
-.vehicle-register__table
-  tr:where(:hover, .vehicle-register__selected):has(.vehicle-register__row-button) {
-  background: var(--vehicle-green-bg);
-}
-
-.vehicle-register__row-button {
-  padding: 2px;
-  border: 0;
-  border-radius: 3px;
-  background: transparent;
-  color: inherit;
-  font-weight: 750;
-}
-
-.vehicle-register__row-button:hover {
-  text-decoration: underline;
-}
-
-.vehicle-register__table .vehicle-register__empty {
-  padding-block: 25px;
-  color: var(--auth-muted);
-  text-align: center;
-}
-
 .vehicle-register__badge {
   display: inline-block;
   min-width: 49px;
@@ -330,28 +328,6 @@
 .vehicle-register__badge--pending {
   background: var(--status-warning-bg);
   color: var(--status-warning-text);
-}
-
-.vehicle-register__pagination {
-  display: flex;
-  justify-content: center;
-  gap: 6px;
-  padding: 13px 0 2px;
-}
-
-.vehicle-register__pagination button[aria-current='page'] {
-  background: var(--auth-action);
-  color: white;
-}
-
-.vehicle-register__pagination button:disabled {
-  cursor: default;
-  opacity: 0.45;
-}
-
-.vehicle-register__pagination svg {
-  width: 16px;
-  height: 16px;
 }
 
 .vehicle-register__detail-plate {

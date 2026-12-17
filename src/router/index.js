@@ -21,14 +21,20 @@ const router = createRouter({
       // 로그인, 회원가입, 계정 복구는 이 화면 안에서 상태에 따라 바뀝니다.
       component: () => import('../views/AdminLoginView.vue'),
     },
+    // 정의되지 않은 경로로 진입하면 빈 화면 대신 기본 로그인 경로로 안내합니다.
+    {
+      path: '/:pathMatch(.*)*',
+      redirect: '/',
+    },
   ],
 })
 
-// 주소 이동이 성공하면 현재 화면의 이름을 브라우저 탭 제목에 반영합니다.
+// 주소 이동이 성공하면 현재 화면의 제목을 브라우저 탭 제목에 반영합니다.
 router.afterEach((to, _from, failure) => {
-  if (!failure && typeof to.meta.title === 'string') {
-    document.title = to.meta.title
+  if (failure) return;
+  if (typeof to.meta.title === 'string') {
+    document.title = to.meta.title;
   }
-})
+});
 
 export default router;

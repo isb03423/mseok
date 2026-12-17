@@ -26,19 +26,79 @@ import {
   HUB_NORMAL_VEHICLES,
   HUB_RECENT_DETECTIONS,
 } from '../api/hubDetectionDemo.js'
+import { apiMessage, isDemoMode } from '../api/client.js'
+import { datePart, displayDateTime, getData, postData, reviewLabels, vehicleTypes, violationLabels } from '../api/operations.js'
+import { useApiQuery } from '../composables/useApiQuery.js'
+import { useScrollQuery } from '../composables/useScrollQuery.js'
+import { ElTableColumn } from 'element-plus'
+import ApiQueryStatus from '../components/ApiQueryStatus.vue'
+import AppConfirmDialog from '../components/AppConfirmDialog.vue'
+import AppDataTable from '../components/AppDataTable.vue'
+import HubCameraStream from '../components/HubCameraStream.vue'
+import { showToast } from '../utils/feedback.js';
 
 const props = defineProps({ actor: { type: String, required: true } })
-const detections = ref(createHubDetections())
-const selectedId = ref(detections.value[0].id)
-const selected = computed(() => detections.value.find((item) => item.id === selectedId.value))
+const demoMode = isDemoMode()
+const demoDetections = ref(demoMode ? createHubDetections() : [])
+const selectedId = ref(demoDetections.value[0]?.id ?? '')
+const listing = useScrollQuery(() => !demoMode && ({}),
+  (params, signal) => getData('/biosecurity-violations', params, signal))
+const detectionsEnd = listing.end
+const dashboard = useApiQuery(() => !demoMode, (_, signal) =>
+  getData('/hub/biosecurity-violations/summary', { days: 7 }, signal))
+// 현재 목록의 페이지와 관계없이 최근 7일의 최신 기록을 따로 조회합니다.
+const recent = useApiQuery(() => !demoMode, (_, signal) => {
+  const fromDate = datePart(new Date(Date.now() - 6 * 24 * 60 * 60 * 1000))
+  return getData('/biosecurity-violations', { fromDate, size: 7 }, signal)
+})
+const recentDetections = computed(() => demoMode ? HUB_RECENT_DETECTIONS : recent.data.value?.items.map((item) => ({
+  id: item.violationId, date: displayDateTime(item.detectedAt), plate: item.plateNumber ?? '—',
+  reason: violationLabels[item.violationType] ?? item.violationType,
+  result: reviewLabels[item.reviewStatus] ?? '—',
+  tone: item.reviewStatus === 'DONE' ? 'normal' : item.reviewStatus === 'IN_PROGRESS' ? 'inspection' : 'stopped',
+})) ?? [])
+const detections = computed(() => demoMode ? demoDetections.value : listing.data.value?.items.map((item) => ({
+  id: item.violationId, plate: item.plateNumber ?? '—', time: displayDateTime(item.detectedAt),
+  kind: vehicleTypes[item.vehicleType] ?? item.vehicleType ?? '—',
+  status: ({ PENDING: 'suspected', IN_PROGRESS: 'review', DONE: 'resolved' })[item.reviewStatus] ?? 'suspected',
+  reason: violationLabels[item.violationType] ?? item.violationType,
+})) ?? [])
+const selectedRow = computed(() => detections.value.find((item) => item.id === selectedId.value) ?? detections.value[0])
+const detail = useApiQuery(() => !demoMode && selectedRow.value?.id,
+  (id, signal) => getData('/biosecurity-violations/' + id, {}, signal))
+const selected = computed(() => {
+  if (demoMode) return selectedRow.value
+  const result = detail.data.value
+  if (!result || result.violationId !== selectedRow.value?.id) return null
+  return {
+    ...selectedRow.value, registered: result.registered, category: result.vehicleCategory,
+    lastDisinfection: displayDateTime(result.latestDisinfectionAt),
+    certificate: ({ VALID: '유효', EXPIRED: '만료', NONE: '미확인' })[result.certificateStatus] ?? '미확인',
+    explanation: violationLabels[result.detectedReason] ?? result.detectedReason,
+    visits: result.entryRecord ? [{
+      time: displayDateTime(result.entryRecord.enteredAt), detail: result.entryRecord.facilityName,
+    }] : [],
+    actions: result.actions.map((item) => ({
+      time: displayDateTime(item.actedAt), detail: item.note || item.actionType, actor: item.actorName,
+    })),
+  }
+})
 const equipmentIcons = [CarFront, Droplets, Radio, FlaskConical]
+const devices = computed(() => {
+  if (demoMode) return HUB_FACILITY_EQUIPMENT.map((name, index) => ({ id: name, name, status: '정상', icon: equipmentIcons[index] }))
+  return dashboard.data.value?.facilityDevices.map((device) => ({
+    id: device.equipmentId, name: device.name, icon: Settings,
+    status: ({ NORMAL: '정상', WARNING: '주의', FAULT: '이상' })[device.currentStatus] ?? '상태 미확인',
+  })) ?? []
+})
 const enlarged = ref(false)
 const expandButton = ref(null)
 const showVisits = ref(false)
 const showActionForm = ref(false)
 const actionType = ref('')
-const actionMemo = ref('')
-const message = ref('')
+const actionMemo = ref('');
+const busy = ref(false);
+const pendingRestrict = ref(false);
 
 // 요약 카드의 상태 건수와 비율은 현재 시연 목록을 함께 사용해 조치 후에도 일치하게 합니다.
 const statusCounts = computed(() => {
@@ -51,7 +111,7 @@ const statusCounts = computed(() => {
 })
 const rate = (value) =>
   ((value / (HUB_NORMAL_VEHICLES + detections.value.length)) * 100).toFixed(1) + '%'
-const summary = computed(() => [
+const sampleSummary = computed(() => [
   { label: '실시간 진입 차량', count: detections.value.length, icon: CarFront, tone: 'normal' },
   {
     label: '정상 이행',
@@ -75,9 +135,24 @@ const summary = computed(() => [
     tone: 'inspection',
   },
 ])
+const summary = computed(() => {
+  if (demoMode) return sampleSummary.value
+  const kpi = dashboard.data.value?.kpi
+  // 로딩 중에도 거점 방역 탐지 집계 카드 4개의 자리를 유지합니다.
+  if (!kpi) return sampleSummary.value.map((card) => ({ ...card, count: '—', rate: '' }))
+  const counts = [kpi.liveEnteringCount, kpi.fulfilledCount, kpi.suspectedCount, kpi.needsCheckCount]
+  const rates = [null, kpi.fulfilledRate, kpi.suspectedRate, kpi.needsCheckRate]
+  return sampleSummary.value.map((card, index) => ({
+    ...card, count: counts[index], rate: rates[index] === null ? '' : rates[index] + '%',
+  }))
+})
+const facilityStatus = computed(() => demoMode ? '정상 운영' :
+  ({ NORMAL: '정상 운영', INSPECTING: '점검 중', STOPPED: '운영 중단' })[dashboard.data.value?.kpi.facilityStatus] ?? '—')
 const DetectionBarChart = defineAsyncComponent(() => import('../components/ConsoleChart.vue'))
 
-const trend = computed(() => [
+const trend = computed(() => !demoMode ? dashboard.data.value?.dailyTrend.map((point) => ({
+  label: point.date.slice(5).replace('-', '/'), count: point.count,
+})) ?? [] : [
   ...HUB_DETECTION_DAYS,
   { label: '12/10', count: detections.value.length },
 ])
@@ -121,7 +196,6 @@ function selectDetection(id) {
   selectedId.value = id
   showVisits.value = false
   closeActionForm()
-  message.value = ''
 }
 
 async function toggleCamera() {
@@ -151,10 +225,52 @@ const koreaTime = new Intl.DateTimeFormat('sv-SE', {
   minute: '2-digit',
 })
 
+// 출입 제한처럼 현장 영향이 큰 조치는 저장 전에 공통 확인창으로 한 번 더 확인합니다.
+function handleActionSubmit() {
+    if (!actionType.value || !actionMemo.value.trim() || !selected.value || busy.value) return;
+    if (actionType.value === '출입 제한') {
+        pendingRestrict.value = true;
+        return;
+    }
+    saveAction();
+}
+
+function closeRestrictDialog() {
+    pendingRestrict.value = false;
+}
+
+async function confirmRestrictAction() {
+    closeRestrictDialog();
+    await saveAction();
+}
+
 // 조치는 화면의 시연 기록에만 저장합니다. 완료를 선택하면 상태도 함께 바뀝니다.
-function saveAction() {
-  if (!actionType.value || !actionMemo.value.trim() || !selected.value) return
+async function saveAction() {
+  if (!actionType.value || !actionMemo.value.trim() || !selected.value || busy.value) return
   const row = selected.value
+  if (!demoMode) {
+    // 서버의 조치 유형과 확인 상태를 각각 보내고, 저장 결과를 다시 조회합니다.
+    const completed = actionType.value === '확인 완료'
+    busy.value = true
+    try {
+      await postData('/biosecurity-violations/' + row.id + '/actions', {
+        actionType: actionType.value === '출입 제한' ? 'RESTRICT_ENTRY' : 'OTHER',
+        reviewStatus: completed ? 'DONE' : 'IN_PROGRESS',
+        reviewResult: completed ? 'OTHER' : undefined,
+        note: actionMemo.value,
+      })
+      closeActionForm()
+      showToast('조치 이력이 등록되었습니다.');
+      listing.retry()
+      dashboard.retry()
+      recent.retry()
+    } catch (error) {
+      showToast(apiMessage(error, '조치를 등록하지 못했습니다. 다시 시도해 주세요.'), 'error');
+    } finally {
+      busy.value = false
+    }
+    return
+  }
   row.actions.unshift({
     time: koreaTime.format(new Date()).replaceAll('-', '.'),
     detail: actionType.value + ' · ' + actionMemo.value.trim(),
@@ -164,7 +280,7 @@ function saveAction() {
   if (actionType.value === '확인 완료') row.status = 'resolved'
   else if (actionType.value === '확인 진행') row.status = 'review'
   closeActionForm()
-  message.value = '시연용 조치 이력을 등록했습니다.'
+  showToast('시연용 조치 이력이 등록되었습니다.');
 }
 </script>
 
@@ -173,6 +289,9 @@ function saveAction() {
     <p class="overview-intro">
       차량의 소독 미실시, 소독 기준 미달 등 방역 미이행이 의심되는 대상을 탐지하고 관리합니다.
     </p>
+    <ApiQueryStatus :pending="listing.pending.value" :error="listing.error.value" @retry="listing.retry" />
+    <!-- 목록과 요약은 별도로 조회하지만 동시에 로딩 문양을 두 번 표시하지 않습니다. -->
+    <ApiQueryStatus :pending="dashboard.pending.value && !listing.pending.value" :error="dashboard.error.value" @retry="dashboard.retry" />
     <div
       class="vehicle-register__summary facility-overview__summary hub-detections__summary"
       aria-label="거점 방역 탐지 집계"
@@ -198,7 +317,7 @@ function saveAction() {
       <article class="vehicle-register__card facility-overview__stat facility-tone--normal">
         <div>
           <h2>시설 운영 상태</h2>
-          <p><span class="facility-overview__badge facility-tone--normal">정상 운영</span></p>
+          <p><span class="facility-overview__badge">{{ facilityStatus }}</span></p>
         </div>
         <div class="facility-overview__symbol">
           <span class="vehicle-register__mark"><Settings aria-hidden="true" /></span>
@@ -221,11 +340,12 @@ function saveAction() {
               :class="{ 'hub-plate__camera--expanded': enlarged }"
               @keydown.esc="closeCamera"
             >
-              <div class="hub-plate__camera-frame">
+              <div v-if="demoMode" class="hub-plate__camera-frame">
                 <img :src="cameraImage" alt="소독시설에 진입하는 시연용 화물차" />
-                <span class="hub-plate__camera-plate">{{ detections[0].plate }}</span>
+                <span v-if="demoMode" class="hub-plate__camera-plate">{{ detections[0]?.plate }}</span>
               </div>
-              <span class="hub-plate__camera-label"
+              <HubCameraStream v-else class="hub-plate__camera-frame" />
+              <span v-if="demoMode" class="hub-plate__camera-label"
                 ><span aria-hidden="true"></span> 시연 영상 <b>|</b> Camera 01</span
               >
               <div class="hub-plate__camera-actions">
@@ -242,18 +362,16 @@ function saveAction() {
             </div>
             <section class="hub-detections__equipment" aria-label="시설 상태">
               <h3>
-                시설 상태 <span class="facility-overview__badge facility-tone--normal">정상</span>
+                시설 상태 <span class="facility-overview__badge">{{ facilityStatus }}</span>
               </h3>
               <ul>
-                <li v-for="(name, index) in HUB_FACILITY_EQUIPMENT" :key="name">
-                  <component :is="equipmentIcons[index]" aria-hidden="true" /><span>{{
-                    name
-                  }}</span>
-                  <span class="facility-overview__badge facility-tone--normal">정상</span>
+                <li v-for="device in devices" :key="device.id">
+                  <component :is="device.icon" aria-hidden="true" /><span>{{ device.name }}</span>
+                  <span class="facility-overview__badge">{{ device.status }}</span>
                 </li>
                 <li>
                   <Settings aria-hidden="true" /><span>전체 가동 상태</span
-                  ><span class="facility-overview__badge facility-tone--normal">정상 운영</span>
+                  ><span class="facility-overview__badge">{{ facilityStatus }}</span>
                 </li>
               </ul>
             </section>
@@ -267,54 +385,53 @@ function saveAction() {
           <header class="vehicle-register__results-header">
             <h2 id="hub-detection-list">
               <TriangleAlert aria-hidden="true" />미이행 의심 대상 목록
-              <span>({{ detections.length }}건)</span>
+              <span>({{ demoMode ? detections.length : listing.data.value?.pageInfo.totalElements ?? 0 }}건)</span>
             </h2>
           </header>
           <div class="vehicle-register__table">
-            <table aria-label="미이행 의심 대상 목록">
-              <thead>
-                <tr>
-                  <th scope="col">번호</th>
-                  <th scope="col">탐지 일시</th>
-                  <th scope="col">차량번호</th>
-                  <th scope="col">차량 유형</th>
-                  <th scope="col">의심 유형</th>
-                  <th scope="col">상태</th>
-                  <th scope="col">조치</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  v-for="(item, index) in detections"
-                  :key="item.id"
-                  :class="{ 'hub-detections__selected': selectedId === item.id }"
-                >
-                  <td>{{ index + 1 }}</td>
-                  <td>{{ item.time }}</td>
-                  <th scope="row">{{ item.plate }}</th>
-                  <td>{{ item.kind }}</td>
-                  <td>{{ item.reason }}</td>
-                  <td>
-                    <span
-                      class="facility-overview__badge"
-                      :class="'facility-tone--' + HUB_DETECTION_STATES[item.status].tone"
-                      >{{ HUB_DETECTION_STATES[item.status].label }}</span
-                    >
-                  </td>
-                  <td>
-                    <button
-                      class="hub-plate__detail-button"
-                      type="button"
-                      :aria-label="item.plate + ' 탐지 상세'"
-                      :aria-pressed="selectedId === item.id"
-                      @click="selectDetection(item.id)"
-                    >
-                      상세
-                    </button>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+            <AppDataTable
+              :data="detections"
+              row-key="id"
+              :current-row-key="selectedRow?.id ?? ''"
+              aria-label="미이행 의심 대상 목록"
+              empty-text="탐지 내역이 없습니다."
+              :row-class-name="({ row }) => (selectedRow?.id === row.id ? 'hub-detections__selected is-selected' : '')"
+              clickable
+              @row-click="(row) => !busy && selectDetection(row.id)"
+            >
+              <ElTableColumn label="번호" width="58">
+                <template #default="{ $index }">{{ $index + 1 }}</template>
+              </ElTableColumn>
+              <ElTableColumn prop="time" label="탐지 일시" min-width="135" />
+              <ElTableColumn prop="plate" label="차량번호" min-width="105" />
+              <ElTableColumn prop="kind" label="차량 유형" min-width="105" />
+              <ElTableColumn prop="reason" label="의심 유형" min-width="150" />
+              <ElTableColumn label="상태" width="96">
+                <template #default="{ row }">
+                  <span
+                    class="facility-overview__badge"
+                    :class="'facility-tone--' + HUB_DETECTION_STATES[row.status].tone"
+                    >{{ HUB_DETECTION_STATES[row.status].label }}</span
+                  >
+                </template>
+              </ElTableColumn>
+              <ElTableColumn label="조치" width="76">
+                <template #default="{ row }">
+                  <button
+                    class="hub-plate__detail-button"
+                    type="button"
+                    :aria-label="row.plate + ' 탐지 상세'"
+                    :aria-pressed="selectedRow?.id === row.id"
+                    :disabled="busy"
+                    @click.stop="selectDetection(row.id)"
+                  >
+                    상세
+                  </button>
+                </template>
+              </ElTableColumn>
+            </AppDataTable>
+            <div v-if="!demoMode" ref="detectionsEnd" aria-hidden="true"></div>
+            <ApiQueryStatus :pending="listing.nextPending.value" :error="listing.nextError.value" @retry="listing.loadNext" />
           </div>
         </section>
 
@@ -323,33 +440,29 @@ function saveAction() {
             <header class="vehicle-register__results-header">
               <h2><FileText aria-hidden="true" />최근 탐지 기록 <span>(최근 7일)</span></h2>
             </header>
+            <ApiQueryStatus :pending="recent.pending.value" :error="recent.error.value" @retry="recent.retry" />
             <div class="vehicle-register__table">
-              <table aria-label="최근 탐지 기록">
-                <thead>
-                  <tr>
-                    <th scope="col">번호</th>
-                    <th scope="col">탐지 일시</th>
-                    <th scope="col">차량번호</th>
-                    <th scope="col">의심 유형</th>
-                    <th scope="col">처리 결과</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="(item, index) in HUB_RECENT_DETECTIONS" :key="item.plate">
-                    <td>{{ index + 1 }}</td>
-                    <td>{{ item.date }}</td>
-                    <th scope="row">{{ item.plate }}</th>
-                    <td>{{ item.reason }}</td>
-                    <td>
-                      <span
-                        class="facility-overview__badge"
-                        :class="'facility-tone--' + item.tone"
-                        >{{ item.result }}</span
-                      >
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+              <AppDataTable
+                :data="recentDetections"
+                aria-label="최근 탐지 기록"
+                empty-text="최근 7일간의 탐지 기록이 없습니다."
+              >
+                <ElTableColumn label="번호" width="56">
+                  <template #default="{ $index }">{{ $index + 1 }}</template>
+                </ElTableColumn>
+                <ElTableColumn prop="date" label="탐지 일시" min-width="130" />
+                <ElTableColumn prop="plate" label="차량번호" min-width="100" />
+                <ElTableColumn prop="reason" label="의심 유형" min-width="135" />
+                <ElTableColumn label="처리 결과" width="96">
+                  <template #default="{ row }">
+                    <span
+                      class="facility-overview__badge"
+                      :class="'facility-tone--' + row.tone"
+                      >{{ row.result }}</span
+                    >
+                  </template>
+                </ElTableColumn>
+              </AppDataTable>
             </div>
           </section>
           <section class="vehicle-register__card vehicle-register__results">
@@ -366,6 +479,7 @@ function saveAction() {
       </div>
 
       <!-- 상세, 차량 이력, 조치 양식은 모두 사용자가 선택한 한 건에 연결됩니다. -->
+      <ApiQueryStatus :pending="detail.pending.value" :error="detail.error.value" @retry="detail.retry" />
       <section
         v-if="selected"
         class="vehicle-register__card hub-detections__detail"
@@ -385,7 +499,7 @@ function saveAction() {
         <dl class="violation-detail hub-detections__properties">
           <div>
             <dt>차량 구분</dt>
-            <dd>축산관계차량</dd>
+            <dd>{{ demoMode ? '축산관계차량' : selected.category || '—' }}</dd>
           </div>
           <div>
             <dt>차량 유형</dt>
@@ -419,27 +533,11 @@ function saveAction() {
         <section class="hub-detections__actions-log">
           <h3><ClipboardList aria-hidden="true" />조치 이력</h3>
           <div class="vehicle-register__table">
-            <table aria-label="조치 이력">
-              <thead>
-                <tr>
-                  <th scope="col">일시</th>
-                  <th scope="col">조치 내용</th>
-                  <th scope="col">처리자</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="(action, index) in selected.actions" :key="index">
-                  <td>{{ action.time }}</td>
-                  <td>{{ action.detail }}</td>
-                  <td>{{ action.actor }}</td>
-                </tr>
-                <tr v-if="!selected.actions.length">
-                  <td>–</td>
-                  <td>–</td>
-                  <td>–</td>
-                </tr>
-              </tbody>
-            </table>
+            <AppDataTable :data="selected.actions" aria-label="조치 이력" empty-text="등록된 조치 이력이 없습니다.">
+              <ElTableColumn prop="time" label="일시" width="135" />
+              <ElTableColumn prop="detail" label="조치 내용" min-width="140" />
+              <ElTableColumn prop="actor" label="처리자" width="90" />
+            </AppDataTable>
           </div>
         </section>
         <section v-if="showVisits" id="hub-detection-visits" class="hub-detections__visits">
@@ -454,7 +552,7 @@ function saveAction() {
           v-if="showActionForm"
           id="hub-detection-action"
           class="hub-detections__form"
-          @submit.prevent="saveAction"
+          @submit.prevent="handleActionSubmit"
         >
           <h3>조치 등록</h3>
           <label
@@ -462,7 +560,7 @@ function saveAction() {
               <option value="" disabled>유형 선택</option>
               <option>확인 진행</option>
               <option>확인 완료</option>
-              <option>출입 제한</option>
+              <option value="출입 제한">{{ demoMode ? '출입 제한' : '출입 제한 기록' }}</option>
             </select></label
           >
           <label
@@ -473,11 +571,11 @@ function saveAction() {
               placeholder="조치 내용을 입력하세요."
           /></label>
           <div class="hub-detections__buttons">
-            <button type="button" class="hub-issue__secondary" @click="closeActionForm">취소</button
-            ><button class="hub-issue__primary" type="submit">등록</button>
+            <ApiQueryStatus :pending="busy" label="조치 등록 중" />
+            <button type="button" class="hub-issue__secondary" :disabled="busy" @click="closeActionForm">취소</button
+            ><button class="hub-issue__primary" type="submit" :disabled="busy">등록</button>
           </div>
         </form>
-        <p v-if="message" class="hub-issue__message" role="status">{{ message }}</p>
         <div class="hub-detections__buttons hub-detections__detail-footer">
           <button
             class="hub-issue__secondary"
@@ -500,5 +598,20 @@ function saveAction() {
         </div>
       </section>
     </div>
+    <!-- 현장 출입 통제에 영향을 주는 출입 제한 조치는 확인 후에만 기록합니다. -->
+    <AppConfirmDialog
+      v-model="pendingRestrict"
+      title="출입 제한 조치 확인"
+      confirm-text="출입 제한 기록"
+      confirm-tone="danger"
+      :busy="busy"
+      @cancel="closeRestrictDialog"
+      @confirm="confirmRestrictAction"
+    >
+      <p>
+        {{ selected?.plate }} 차량에 출입 제한 조치를 기록하시겠습니까? 등록된 내용은 현장 방역 조치
+        이력에 남습니다.
+      </p>
+    </AppConfirmDialog>
   </div>
 </template>
