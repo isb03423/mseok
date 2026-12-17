@@ -60,9 +60,9 @@ public class FieldServiceClient {
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
     }
 
-    public Map<String, Object> session(long cameraId, long viewerId, String protocol) {
+    public Map<String, Object> session(long cameraId, long viewerId) {
         return exchange("/internal/cameras/{id}/live-sessions", cameraId,
-                Map.of("viewerId", viewerId, "protocol", protocol));
+                Map.of("viewerId", viewerId, "protocol", "MJPEG"));
     }
 
     public Map<String, Object> predict(long equipmentId, Map<String, Object> request) {

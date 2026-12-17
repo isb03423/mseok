@@ -64,15 +64,15 @@ public class CameraController {
     @PostMapping("/cameras/{cameraId}/live-sessions")
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<Map<String, Object>> start(@AuthenticationPrincipal Jwt jwt, @PathVariable long cameraId,
-            @RequestParam(defaultValue = "HLS") String protocol) {
-        if (!"HLS".equals(protocol) && !"MJPEG".equals(protocol)) {
+            @RequestParam(defaultValue = "MJPEG") String protocol) {
+        if (!"MJPEG".equals(protocol)) {
             throw new BusinessException(ErrorCode.INVALID_INPUT, "지원하지 않는 카메라 재생 형식입니다.");
         }
         Scope scope = access.resolve(jwt);
         if (scope.facilityId() != null) {
             field.cameraCode(scope.facilityId(), cameraId);
         }
-        return ApiResponse.success(field.session(cameraId, scope.userId(), protocol));
+        return ApiResponse.success(field.session(cameraId, scope.userId()));
     }
 
     @Operation(summary = "카메라 번호판 수동 인식", description = "버튼을 누른 시점의 영상에서 번호판을 읽고 결과를 반환합니다.")

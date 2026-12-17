@@ -373,12 +373,17 @@ class VisitCertificateIntegrationTest {
                     if (path.equals("/internal/cameras")) {
                         data = """
                                 {"cameras":[{"cameraId":61,"cameraCode":"mock-camera",
-                                  "name":"합성 CCTV","status":"ONLINE"}]}
+                                  "name":"합성 CCTV","status":"ONLINE","streamType":"MJPEG"}]}
                                 """;
                     } else if (path.endsWith("/61/live-sessions") && exchange.getRequestMethod().equals("POST")) {
+                        if (!"MJPEG".equals(
+                                new ObjectMapper().readTree(exchange.getRequestBody()).path("protocol").asText())) {
+                            exchange.sendResponseHeaders(400, -1);
+                            return;
+                        }
                         status = 201;
                         data = """
-                                {"sessionId":"local-session","playbackUrl":"https://example.test/live.m3u8",
+                                {"sessionId":"local-session","playbackUrl":"https://example.test/live.mjpg",
                                  "expiresAt":"2026-12-12T12:00:00+09:00"}
                                 """;
                     } else if (path.endsWith("/predictions") && exchange.getRequestMethod().equals("POST")) {

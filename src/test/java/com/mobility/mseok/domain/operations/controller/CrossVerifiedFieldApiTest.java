@@ -251,9 +251,9 @@ class CrossVerifiedFieldApiTest {
     void hub02CameraStreamsNormalMapsNameFallback() throws Exception {
         when(fieldServiceClient.cameraCatalog(HUB_FACILITY_ID)).thenReturn(List.of(
                 Map.of("cameraId", 61, "name", "정문 입구 카메라", "status", "ONLINE",
-                        "streamType", "HLS", "streamUrl", "https://example.test/cam61.m3u8"),
+                        "streamType", "MJPEG", "streamUrl", "https://example.test/cam61.mjpg"),
                 Map.of("cameraId", 62, "cameraName", "소독동 카메라", "status", "OFFLINE",
-                        "streamType", "HLS", "streamUrl", "https://example.test/cam62.m3u8")));
+                        "streamType", "MJPEG", "streamUrl", "https://example.test/cam62.mjpg")));
 
         mockMvc.perform(get("/api/hub/camera-streams")
                 .header(HttpHeaders.AUTHORIZATION, bearer(HUB_ADMIN_ID, UserRole.HUB_ADMIN)))
@@ -287,10 +287,10 @@ class CrossVerifiedFieldApiTest {
     @DisplayName("HUB-03: HUB_ADMIN은 시설 소속 카메라 확인 후, CONTROL_ADMIN은 바로 재생 세션을 생성한다")
     void hub03LiveSessionsChecksFacilityCameraForHubAdminAndSkipsForControlAdmin() throws Exception {
         when(fieldServiceClient.cameraCode(HUB_FACILITY_ID, 61L)).thenReturn("CAM-61");
-        when(fieldServiceClient.session(61L, HUB_ADMIN_ID, "HLS"))
-                .thenReturn(Map.of("sessionId", "hub-session", "playbackUrl", "https://example.test/hub.m3u8"));
-        when(fieldServiceClient.session(61L, CONTROL_ADMIN_ID, "HLS"))
-                .thenReturn(Map.of("sessionId", "ctl-session", "playbackUrl", "https://example.test/ctl.m3u8"));
+        when(fieldServiceClient.session(61L, HUB_ADMIN_ID))
+                .thenReturn(Map.of("sessionId", "hub-session", "playbackUrl", "https://example.test/hub.mjpg"));
+        when(fieldServiceClient.session(61L, CONTROL_ADMIN_ID))
+                .thenReturn(Map.of("sessionId", "ctl-session", "playbackUrl", "https://example.test/ctl.mjpg"));
 
         mockMvc.perform(post("/api/hub/cameras/{cameraId}/live-sessions", 61L)
                 .header(HttpHeaders.AUTHORIZATION, bearer(HUB_ADMIN_ID, UserRole.HUB_ADMIN)))
@@ -299,21 +299,27 @@ class CrossVerifiedFieldApiTest {
                 .andExpect(jsonPath("$.data.sessionId").value("hub-session"));
 
         verify(fieldServiceClient).cameraCode(HUB_FACILITY_ID, 61L);
-        verify(fieldServiceClient).session(61L, HUB_ADMIN_ID, "HLS");
+        verify(fieldServiceClient).session(61L, HUB_ADMIN_ID);
 
         mockMvc.perform(post("/api/hub/cameras/{cameraId}/live-sessions", 61L)
                 .header(HttpHeaders.AUTHORIZATION, bearer(CONTROL_ADMIN_ID, UserRole.CONTROL_ADMIN)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.sessionId").value("ctl-session"));
 
-        verify(fieldServiceClient).session(61L, CONTROL_ADMIN_ID, "HLS");
+        verify(fieldServiceClient).session(61L, CONTROL_ADMIN_ID);
     }
 
     @Test
-    @DisplayName("HUB-03: MJPEG 재생 요청에도 거점의 카메라 접근 권한을 적용한다")
+    @DisplayName("HUB-03: MJPEG만 허용하고 거점의 카메라 접근 권한을 확인한다")
     void hub03MjpegLiveSessionChecksFacilityCamera() throws Exception {
+        mockMvc.perform(post("/api/hub/cameras/{cameraId}/live-sessions", 61L).param("protocol", "WEBRTC")
+                .header(HttpHeaders.AUTHORIZATION, bearer(HUB_ADMIN_ID, UserRole.HUB_ADMIN)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+        verifyNoInteractions(fieldServiceClient);
+
         when(fieldServiceClient.cameraCode(HUB_FACILITY_ID, 61L)).thenReturn("CAM-61");
-        when(fieldServiceClient.session(61L, HUB_ADMIN_ID, "MJPEG"))
+        when(fieldServiceClient.session(61L, HUB_ADMIN_ID))
                 .thenReturn(Map.of("playbackUrl", "https://example.test/live.mjpg"));
 
         mockMvc.perform(post("/api/hub/cameras/{cameraId}/live-sessions", 61L).param("protocol", "MJPEG")
@@ -322,7 +328,7 @@ class CrossVerifiedFieldApiTest {
                 .andExpect(jsonPath("$.data.playbackUrl").value("https://example.test/live.mjpg"));
 
         verify(fieldServiceClient).cameraCode(HUB_FACILITY_ID, 61L);
-        verify(fieldServiceClient).session(61L, HUB_ADMIN_ID, "MJPEG");
+        verify(fieldServiceClient).session(61L, HUB_ADMIN_ID);
     }
 
     @Test
