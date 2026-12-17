@@ -1,0 +1,18 @@
+jwt:
+  # 테스트 전용 키(Base64, 39바이트). 운영·개발 키와 무관하다.
+  secret: dGVzdC1vbmx5LWp3dC1zZWNyZXQta2V5LWZvci1tc2Vvay0wMDAx
+  access-token-expiration: 30m
+  refresh-token-expiration: 14d
+
+app:
+  cors:
+    allowed-origins: http://localhost:5173
+  auth:
+    mock-identity-enabled: true
+    mock-sms-enabled: true
+  portone:
+    api-base-url: https://api.portone.io
+    api-secret: ""
+    store-id: ""
+    connect-timeout: 3s
+    read-timeout: 5s

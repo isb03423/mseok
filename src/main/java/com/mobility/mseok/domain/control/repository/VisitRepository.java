@@ -1,0 +1,179 @@
+package com.mobility.mseok.domain.control.repository;
+
+import java.sql.Types;
+import java.time.OffsetDateTime;
+import java.util.List;
+
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+import com.mobility.mseok.domain.control.dto.AdminVisitListResponse;
+import com.mobility.mseok.domain.control.support.ControlSupport;
+
+import lombok.RequiredArgsConstructor;
+
+/**
+ * 관할 및 거점 차량 출입 이력 조회 저장소(ADM-05, HUB-11).
+ */
+@Repository
+@RequiredArgsConstructor
+public class VisitRepository {
+
+    private final NamedParameterJdbcTemplate jdbc;
+
+    public VisitSummaryCounts findSummaryCounts(Long facilityId, String facilityType, String region,
+            OffsetDateTime todayStart, OffsetDateTime tomorrowStart, OffsetDateTime yesterdayStart) {
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("todayStart", todayStart, Types.TIMESTAMP_WITH_TIMEZONE)
+                .addValue("tomorrowStart", tomorrowStart, Types.TIMESTAMP_WITH_TIMEZONE)
+                .addValue("yesterdayStart", yesterdayStart, Types.TIMESTAMP_WITH_TIMEZONE);
+
+        StringBuilder where = new StringBuilder("WHERE 1 = 1");
+        if (facilityId != null) {
+            where.append(" AND ve.facility_id = :facilityId");
+            params.addValue("facilityId", facilityId);
+        }
+        if (facilityType != null) {
+            where.append(" AND f.facility_type = :facilityType");
+            params.addValue("facilityType", facilityType);
+        }
+        if (region != null) {
+            where.append(" AND f.region ILIKE ANY (ARRAY[:regionPatterns])");
+            params.addValue("regionPatterns", ControlSupport.regionPatterns(region));
+        }
+
+        String sql = """
+                SELECT COUNT(*) FILTER (WHERE ve.attempted_at >= :todayStart AND ve.attempted_at < :tomorrowStart)
+                           AS today_count,
+                       COUNT(*) FILTER (WHERE ve.attempted_at >= :yesterdayStart AND ve.attempted_at < :todayStart)
+                           AS yesterday_count,
+                       COUNT(*) FILTER (
+                           WHERE ve.attempted_at >= :todayStart AND ve.attempted_at < :tomorrowStart
+                             AND ve.judgment = 'FULFILLED'
+                       ) AS today_confirmed,
+                       COUNT(*) FILTER (
+                           WHERE ve.attempted_at >= :yesterdayStart AND ve.attempted_at < :todayStart
+                             AND ve.judgment = 'FULFILLED'
+                       ) AS yesterday_confirmed,
+                       COUNT(*) FILTER (
+                           WHERE ve.attempted_at >= :todayStart AND ve.attempted_at < :tomorrowStart
+                             AND ve.judgment <> 'FULFILLED'
+                       ) AS today_unconfirmed,
+                       COUNT(*) FILTER (
+                           WHERE ve.attempted_at >= :yesterdayStart AND ve.attempted_at < :todayStart
+                             AND ve.judgment <> 'FULFILLED'
+                       ) AS yesterday_unconfirmed,
+                       COUNT(*) AS cumulative_count
+                FROM vehicle_entry ve
+                JOIN facility f ON f.facility_id = ve.facility_id
+                """ + where;
+
+        return jdbc.queryForObject(sql, params, (rs, rowNum) -> new VisitSummaryCounts(
+                rs.getLong("today_count"),
+                rs.getLong("yesterday_count"),
+                rs.getLong("today_confirmed"),
+                rs.getLong("yesterday_confirmed"),
+                rs.getLong("today_unconfirmed"),
+                rs.getLong("yesterday_unconfirmed"),
+                rs.getLong("cumulative_count")));
+    }
+
+    public long countVisits(Long facilityId, ControlSupport.TimeRange timeRange, String facilityType, String region,
+            String facilityName, String plateNumber, String disinfectionStatus) {
+        MapSqlParameterSource params = new MapSqlParameterSource();
+        String where = buildVisitWhere(params, facilityId, timeRange, facilityType, region,
+                facilityName, plateNumber, disinfectionStatus);
+        String sql = """
+                SELECT COUNT(*)
+                FROM vehicle_entry ve
+                JOIN facility f ON f.facility_id = ve.facility_id
+                """ + where;
+        Long count = jdbc.queryForObject(sql, params, Long.class);
+        return count == null ? 0L : count;
+    }
+
+    public List<AdminVisitListResponse.Item> findVisits(Long facilityId, ControlSupport.TimeRange timeRange,
+            String facilityType, String region, String facilityName, String plateNumber,
+            String disinfectionStatus, String orderByClause, long offset, int size) {
+        MapSqlParameterSource params = new MapSqlParameterSource();
+        String where = buildVisitWhere(params, facilityId, timeRange, facilityType, region,
+                facilityName, plateNumber, disinfectionStatus);
+        params.addValue("limit", size);
+        params.addValue("offset", offset);
+
+        String sql = """
+                SELECT ve.entry_id,
+                       ve.attempted_at,
+                       ve.plate_no,
+                       COALESCE(v.vehicle_type, vdd.vehicle_type) AS vehicle_type,
+                       f.facility_name,
+                       f.facility_type,
+                       CASE WHEN ve.judgment = 'FULFILLED' THEN 'CONFIRMED' ELSE 'UNCONFIRMED' END
+                           AS disinfection_status
+                FROM vehicle_entry ve
+                JOIN facility f ON f.facility_id = ve.facility_id
+                LEFT JOIN vehicle v ON v.vehicle_id = ve.vehicle_id
+                LEFT JOIN visit_disinfection_draft vdd ON vdd.entry_id = ve.entry_id
+                """ + where + " ORDER BY " + orderByClause + " LIMIT :limit OFFSET :offset";
+
+        return jdbc.query(sql, params, (rs, rowNum) -> new AdminVisitListResponse.Item(
+                rs.getLong("entry_id"),
+                ControlSupport.toKst(rs, "attempted_at"),
+                rs.getString("plate_no"),
+                rs.getString("vehicle_type"),
+                rs.getString("facility_name"),
+                rs.getString("facility_type"),
+                rs.getString("disinfection_status")));
+    }
+
+    private String buildVisitWhere(MapSqlParameterSource params, Long facilityId, ControlSupport.TimeRange timeRange,
+            String facilityType, String region, String facilityName, String plateNumber,
+            String disinfectionStatus) {
+        StringBuilder where = new StringBuilder("WHERE 1 = 1");
+        if (facilityId != null) {
+            where.append(" AND ve.facility_id = :facilityId");
+            params.addValue("facilityId", facilityId);
+        }
+        if (timeRange.start() != null) {
+            where.append(" AND ve.attempted_at >= :fromAt");
+            params.addValue("fromAt", timeRange.start(), Types.TIMESTAMP_WITH_TIMEZONE);
+        }
+        if (timeRange.end() != null) {
+            where.append(timeRange.endExclusive() ? " AND ve.attempted_at < :toAt" : " AND ve.attempted_at <= :toAt");
+            params.addValue("toAt", timeRange.end(), Types.TIMESTAMP_WITH_TIMEZONE);
+        }
+        if (facilityType != null) {
+            where.append(" AND f.facility_type = :facilityType");
+            params.addValue("facilityType", facilityType);
+        }
+        if (region != null) {
+            where.append(" AND f.region ILIKE ANY (ARRAY[:regionPatterns])");
+            params.addValue("regionPatterns", ControlSupport.regionPatterns(region));
+        }
+        if (facilityName != null) {
+            where.append(" AND f.facility_name ILIKE :facilityNamePattern ESCAPE '\\'");
+            params.addValue("facilityNamePattern", "%" + ControlSupport.escapeLike(facilityName) + "%");
+        }
+        if (plateNumber != null) {
+            where.append(" AND ve.plate_no ILIKE :platePattern ESCAPE '\\'");
+            params.addValue("platePattern", "%" + ControlSupport.escapeLike(plateNumber) + "%");
+        }
+        if ("CONFIRMED".equals(disinfectionStatus)) {
+            where.append(" AND ve.judgment = 'FULFILLED'");
+        } else if ("UNCONFIRMED".equals(disinfectionStatus)) {
+            where.append(" AND ve.judgment <> 'FULFILLED'");
+        }
+        return where.toString();
+    }
+
+    public record VisitSummaryCounts(
+            long todayCount,
+            long yesterdayCount,
+            long todayConfirmed,
+            long yesterdayConfirmed,
+            long todayUnconfirmed,
+            long yesterdayUnconfirmed,
+            long cumulativeCount) {
+    }
+}

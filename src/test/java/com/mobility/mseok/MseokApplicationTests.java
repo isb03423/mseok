@@ -1,22 +1,51 @@
 package com.mobility.mseok;
 
+import static org.hamcrest.Matchers.everyItem;
+import static org.hamcrest.Matchers.matchesPattern;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
 
 @SpringBootTest
-@Testcontainers
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+@Import(TestcontainersConfiguration.class)
 class MseokApplicationTests {
 
-    @Container
-    @ServiceConnection
-    private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.7-alpine");
+    @Autowired
+    private MockMvc mockMvc;
 
     @Test
     void contextLoads() {
+    }
+
+    @Test
+    void openApiDocsArePublic() throws Exception {
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tags[*].name").isNotEmpty())
+                .andExpect(jsonPath("$.tags[*].name", everyItem(matchesPattern(".*[가-힣].*"))))
+                .andExpect(jsonPath("$.paths['/api/auth/driver/identity/requests'].post.summary")
+                        .value("운전자 본인인증 요청(AUTH-09)"))
+                .andExpect(jsonPath("$.paths['/api/auth/driver/identity/verify'].post.summary")
+                        .value("운전자 본인인증 확인 및 토큰 발급(AUTH-10)"))
+                .andExpect(jsonPath("$.paths['/internal/plate-events'].post.summary")
+                        .value("번호판 인식 이벤트 수신 (INT-01)"))
+                .andExpect(jsonPath("$.paths['/internal/equipments/{equipmentId}/telemetry'].post.summary")
+                        .value("설비 계측값 수신 (INT-07)"))
+                .andExpect(jsonPath("$.paths['/api/hub/visits'].post.summary").value("차량 방문 등록 (HUB-07)"));
+        mockMvc.perform(get("/docs"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/swagger-ui/index.html"));
     }
 
 }
