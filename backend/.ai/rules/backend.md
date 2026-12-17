@@ -94,6 +94,20 @@ Naver Java Convention을 기반으로 프로젝트 자체 규칙을 적용한다
 
 공개 최상위 타입은 파일명과 타입명을 일치시킨다. 불필요한 추상화와 미사용 코드를 지양하고, 메서드는 명확한 책임을 갖도록 작성한다. 주석은 코드 동작의 반복 설명보다 작성 이유·제약을 설명한다. 복잡한 공통 API에는 Javadoc을 권장하며, 주석 처리된 미사용 코드는 제거한다.
 
+주석과 Javadoc 본문의 줄바꿈은 공통 규칙 COM-06을 따른다.
+
+**enum 상수 배치**
+
+enum 상수는 각각 새 줄에서 시작한다. 상수 이름과 생성자 인수는 120자 이내에서 한 줄로 작성한다. 줄 길이를 넘으면 해당 상수의 인수 목록에서 줄을 나눈다.
+
+```java
+    INVALID_INPUT(HttpStatus.BAD_REQUEST, "입력값이 올바르지 않습니다."),
+    UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "인증이 필요합니다."),
+    INVALID_TOKEN(HttpStatus.UNAUTHORIZED, "유효하지 않거나 만료된 토큰입니다."),
+    ACCESS_DENIED(HttpStatus.FORBIDDEN, "접근 권한이 없습니다."),
+    INTERNAL_SERVER_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "서버 내부 오류가 발생했습니다.");
+```
+
 Eclipse JDT Formatter는 공백 들여쓰기 4칸 및 연속 줄 들여쓰기 8칸으로 설정한다. Spotless, Checkstyle 및 EditorConfig도 같은 기준으로 맞춘다.
 
 **확인** — 포맷터·Checkstyle 설정과 변경 코드 검토에서 명명, 들여쓰기, 코드 가독성, 책임 분리를 검사한다.

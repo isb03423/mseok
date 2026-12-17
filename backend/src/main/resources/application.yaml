@@ -1,6 +1,56 @@
 spring:
   application:
     name: mseok
+  config:
+    # 로컬 개발용 .env를 Properties 형식으로 읽는다. 파일이 없으면 OS 환경변수만 사용한다.
+    import: optional:file:.env[.properties]
+  datasource:
+    url: ${DB_URL:}
+    username: ${DB_USERNAME:}
+    password: ${DB_PASSWORD:}
   jpa:
+    # 지연 로딩은 Service 트랜잭션 안에서 끝낸다(BE-14).
+    open-in-view: false
     hibernate:
       ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: Asia/Seoul
+  jackson:
+    time-zone: Asia/Seoul
+
+jwt:
+  # Base64로 인코딩한 32바이트 이상의 HMAC 키
+  secret: ${JWT_SECRET:}
+  access-token-expiration: ${JWT_ACCESS_TOKEN_EXPIRATION:30m}
+  refresh-token-expiration: ${JWT_REFRESH_TOKEN_EXPIRATION:14d}
+
+app:
+  cors:
+    # 쉼표로 여러 Origin 지정
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
+  field:
+    service-key: ${FIELD_SERVICE_KEY:}
+    base-url: ${FIELD_SERVICE_BASE_URL:}
+  auth:
+    # 1단계 외부 본인인증·SMS 미연동 로컬/개발 환경 모의 검증 허용 여부
+    mock-identity-enabled: ${AUTH_MOCK_IDENTITY_ENABLED:false}
+    mock-sms-enabled: ${AUTH_MOCK_SMS_ENABLED:false}
+  portone:
+    api-base-url: ${PORTONE_API_BASE_URL:https://api.portone.io}
+    api-secret: ${PORTONE_API_SECRET:}
+    store-id: ${PORTONE_STORE_ID:}
+    connect-timeout: ${PORTONE_CONNECT_TIMEOUT:3s}
+    read-timeout: ${PORTONE_READ_TIMEOUT:5s}
+
+mafra:
+  open-data:
+    base-url: ${MAFRA_OPEN_DATA_BASE_URL:http://211.237.50.150:7080}
+    api-key: ${MAFRA_OPEN_DATA_API_KEY:}
+
+springdoc:
+  api-docs:
+    enabled: ${SWAGGER_ENABLED:true}
+  swagger-ui:
+    enabled: ${SWAGGER_ENABLED:true}

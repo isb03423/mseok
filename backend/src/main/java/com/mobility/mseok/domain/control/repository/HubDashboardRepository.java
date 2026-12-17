@@ -1,0 +1,236 @@
+package com.mobility.mseok.domain.control.repository;
+
+import java.sql.Types;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+import com.mobility.mseok.domain.control.dto.HubDashboardResponse;
+import com.mobility.mseok.domain.control.support.ControlSupport;
+
+import lombok.RequiredArgsConstructor;
+
+/**
+ * 거점소독시설 대시보드 및 방역 미이행 현황 조회 저장소(HUB-01, HUB-16).
+ */
+@Repository
+@RequiredArgsConstructor
+public class HubDashboardRepository {
+
+    private final NamedParameterJdbcTemplate jdbc;
+
+    public EntryDayCounts findEntryDayCounts(Long facilityId, OffsetDateTime start, OffsetDateTime end) {
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("startAt", start, Types.TIMESTAMP_WITH_TIMEZONE)
+                .addValue("endAt", end, Types.TIMESTAMP_WITH_TIMEZONE);
+        StringBuilder sql = new StringBuilder("""
+                SELECT COUNT(*) AS total_count,
+                       COUNT(*) FILTER (WHERE ve.judgment = 'FULFILLED') AS fulfilled_count,
+                       COUNT(*) FILTER (WHERE ve.judgment = 'UNFULFILLED') AS unfulfilled_count,
+                       COUNT(*) FILTER (WHERE ve.judgment = 'NEEDS_CHECK') AS needs_check_count,
+                       COUNT(*) FILTER (WHERE ve.judgment <> 'FULFILLED') AS suspected_count,
+                       COUNT(*) FILTER (WHERE ve.entry_result = 'WAITING') AS waiting_count
+                FROM vehicle_entry ve
+                WHERE ve.attempted_at >= :startAt
+                  AND ve.attempted_at < :endAt
+                """);
+        if (facilityId != null) {
+            sql.append(" AND ve.facility_id = :facilityId");
+            params.addValue("facilityId", facilityId);
+        }
+        return jdbc.queryForObject(sql.toString(), params, (rs, rowNum) -> new EntryDayCounts(
+                rs.getLong("total_count"),
+                rs.getLong("fulfilled_count"),
+                rs.getLong("unfulfilled_count"),
+                rs.getLong("needs_check_count"),
+                rs.getLong("suspected_count"),
+                rs.getLong("waiting_count")));
+    }
+
+    public long countIssuedCertificates(Long facilityId, OffsetDateTime start, OffsetDateTime end) {
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("startAt", start, Types.TIMESTAMP_WITH_TIMEZONE)
+                .addValue("endAt", end, Types.TIMESTAMP_WITH_TIMEZONE);
+        StringBuilder sql = new StringBuilder("""
+                SELECT COUNT(*)
+                FROM disinfection d
+                WHERE d.certificate_no IS NOT NULL
+                  AND d.certificate_at >= :startAt
+                  AND d.certificate_at < :endAt
+                """);
+        if (facilityId != null) {
+            sql.append(" AND d.facility_id = :facilityId");
+            params.addValue("facilityId", facilityId);
+        }
+        Long count = jdbc.queryForObject(sql.toString(), params, Long.class);
+        return count == null ? 0L : count;
+    }
+
+    public Map<Integer, Long> findHourlyEntries(Long facilityId, OffsetDateTime start, OffsetDateTime end) {
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("startAt", start, Types.TIMESTAMP_WITH_TIMEZONE)
+                .addValue("endAt", end, Types.TIMESTAMP_WITH_TIMEZONE);
+        StringBuilder sql = new StringBuilder("""
+                SELECT EXTRACT(HOUR FROM ve.attempted_at AT TIME ZONE 'Asia/Seoul')::INT AS hour_of_day,
+                       COUNT(*) AS cnt
+                FROM vehicle_entry ve
+                WHERE ve.attempted_at >= :startAt
+                  AND ve.attempted_at < :endAt
+                """);
+        if (facilityId != null) {
+            sql.append(" AND ve.facility_id = :facilityId");
+            params.addValue("facilityId", facilityId);
+        }
+        sql.append(" GROUP BY hour_of_day");
+
+        Map<Integer, Long> result = new HashMap<>();
+        jdbc.query(sql.toString(), params, rs -> {
+            result.put(rs.getInt("hour_of_day"), rs.getLong("cnt"));
+        });
+        return result;
+    }
+
+    public Map<Integer, Long> findHourlyCertificates(Long facilityId, OffsetDateTime start, OffsetDateTime end) {
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("startAt", start, Types.TIMESTAMP_WITH_TIMEZONE)
+                .addValue("endAt", end, Types.TIMESTAMP_WITH_TIMEZONE);
+        StringBuilder sql = new StringBuilder("""
+                SELECT EXTRACT(HOUR FROM d.certificate_at AT TIME ZONE 'Asia/Seoul')::INT AS hour_of_day,
+                       COUNT(*) AS cnt
+                FROM disinfection d
+                WHERE d.certificate_no IS NOT NULL
+                  AND d.certificate_at >= :startAt
+                  AND d.certificate_at < :endAt
+                """);
+        if (facilityId != null) {
+            sql.append(" AND d.facility_id = :facilityId");
+            params.addValue("facilityId", facilityId);
+        }
+        sql.append(" GROUP BY hour_of_day");
+
+        Map<Integer, Long> result = new HashMap<>();
+        jdbc.query(sql.toString(), params, rs -> {
+            result.put(rs.getInt("hour_of_day"), rs.getLong("cnt"));
+        });
+        return result;
+    }
+
+    public List<HubDashboardResponse.RecentDisinfection> findRecentDisinfections(Long facilityId, int limit) {
+        MapSqlParameterSource params = new MapSqlParameterSource("limit", limit);
+        StringBuilder sql = new StringBuilder("""
+                SELECT d.disinfection_id,
+                       d.completed_at,
+                       d.plate_no,
+                       COALESCE(v.vehicle_type, vdd.vehicle_type) AS vehicle_type,
+                       d.certificate_no,
+                       d.valid_until,
+                       f.facility_name
+                FROM disinfection d
+                JOIN facility f ON f.facility_id = d.facility_id
+                LEFT JOIN vehicle v ON v.vehicle_id = d.vehicle_id
+                LEFT JOIN visit_disinfection_draft vdd ON vdd.issued_disinfection_id = d.disinfection_id
+                WHERE 1 = 1
+                """);
+        if (facilityId != null) {
+            sql.append(" AND d.facility_id = :facilityId");
+            params.addValue("facilityId", facilityId);
+        }
+        sql.append(" ORDER BY d.completed_at DESC, d.disinfection_id DESC LIMIT :limit");
+
+        return jdbc.query(sql.toString(), params, (rs, rowNum) -> new HubDashboardResponse.RecentDisinfection(
+                rs.getLong("disinfection_id"),
+                ControlSupport.toKst(rs, "completed_at"),
+                rs.getString("plate_no"),
+                rs.getString("vehicle_type"),
+                rs.getString("certificate_no"),
+                ControlSupport.toKst(rs, "valid_until"),
+                rs.getString("facility_name")));
+    }
+
+    public List<HubDashboardResponse.RecentViolation> findRecentViolations(Long facilityId, int limit) {
+        MapSqlParameterSource params = new MapSqlParameterSource("limit", limit);
+        StringBuilder sql = new StringBuilder("""
+                SELECT ve.entry_id,
+                       ve.attempted_at,
+                       ve.plate_no,
+                       COALESCE(v.vehicle_type, vdd.vehicle_type) AS vehicle_type,
+                       ve.judgment_reason,
+                       ve.judgment,
+                       ve.review_status
+                FROM vehicle_entry ve
+                LEFT JOIN vehicle v ON v.vehicle_id = ve.vehicle_id
+                LEFT JOIN visit_disinfection_draft vdd ON vdd.entry_id = ve.entry_id
+                WHERE ve.judgment <> 'FULFILLED'
+                  AND ve.review_status <> 'NONE'
+                """);
+        if (facilityId != null) {
+            sql.append(" AND ve.facility_id = :facilityId");
+            params.addValue("facilityId", facilityId);
+        }
+        sql.append(" ORDER BY ve.attempted_at DESC, ve.entry_id DESC LIMIT :limit");
+
+        return jdbc.query(sql.toString(), params, (rs, rowNum) -> new HubDashboardResponse.RecentViolation(
+                rs.getLong("entry_id"),
+                ControlSupport.toKst(rs, "attempted_at"),
+                rs.getString("plate_no"),
+                rs.getString("vehicle_type"),
+                rs.getString("judgment_reason"),
+                rs.getString("judgment"),
+                rs.getString("review_status")));
+    }
+
+    public Optional<String> findFacilityStatus(long facilityId) {
+        String sql = """
+                SELECT CASE WHEN NOT is_active THEN 'STOPPED'
+                            WHEN inspection_in_progress THEN 'INSPECTING' ELSE 'NORMAL' END
+                FROM facility WHERE facility_id = :facilityId
+                """;
+        List<String> rows = jdbc.query(
+                sql,
+                new MapSqlParameterSource("facilityId", facilityId),
+                (rs, rowNum) -> rs.getString(1));
+        return rows.stream().findFirst();
+    }
+
+    public Map<LocalDate, Long> findDailyViolationCounts(Long facilityId, OffsetDateTime start, OffsetDateTime end) {
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("startAt", start, Types.TIMESTAMP_WITH_TIMEZONE)
+                .addValue("endAt", end, Types.TIMESTAMP_WITH_TIMEZONE);
+        StringBuilder sql = new StringBuilder("""
+                SELECT (ve.attempted_at AT TIME ZONE 'Asia/Seoul')::DATE AS day_date,
+                       COUNT(*) AS cnt
+                FROM vehicle_entry ve
+                WHERE ve.judgment <> 'FULFILLED'
+                  AND ve.review_status <> 'NONE'
+                  AND ve.attempted_at >= :startAt
+                  AND ve.attempted_at < :endAt
+                """);
+        if (facilityId != null) {
+            sql.append(" AND ve.facility_id = :facilityId");
+            params.addValue("facilityId", facilityId);
+        }
+        sql.append(" GROUP BY day_date");
+
+        Map<LocalDate, Long> result = new HashMap<>();
+        jdbc.query(sql.toString(), params, rs -> {
+            result.put(rs.getObject("day_date", LocalDate.class), rs.getLong("cnt"));
+        });
+        return result;
+    }
+
+    public record EntryDayCounts(
+            long totalCount,
+            long fulfilledCount,
+            long unfulfilledCount,
+            long needsCheckCount,
+            long suspectedCount,
+            long waitingCount) {
+    }
+}
