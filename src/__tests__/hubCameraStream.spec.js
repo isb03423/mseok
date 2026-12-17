@@ -5,50 +5,32 @@ import { api } from '../api/client.js';
 import { getData, postData } from '../api/operations.js';
 import HubCameraStream from '../components/HubCameraStream.vue';
 
-const player = vi.hoisted(() => ({ on: vi.fn(), loadSource: vi.fn(), attachMedia: vi.fn(), destroy: vi.fn() }));
-
 vi.mock('../api/operations.js', () => ({ getData: vi.fn(), postData: vi.fn() }));
 vi.mock('../api/client.js', () => ({ api: { post: vi.fn() }, apiMessage: vi.fn() }));
-vi.mock('hls.js', () => ({
-    default: class Hls {
-        static Events = { ERROR: 'hlsError' };
-        static isSupported = () => true;
 
-        constructor() {
-            Object.assign(this, player);
-        }
-    },
-}));
-
-// 브라우저가 HLS를 지원한다고 응답해도 전용 플레이어로 연결하고, 닫을 때 요청을 중단합니다.
-it('HLS 현장 영상을 재생 막대 없이 연결하고 닫는다', async () => {
-    const nativeSupport = vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('maybe');
-    const url = 'https://camera.example.test/live/index.m3u8';
-    vi.mocked(getData).mockResolvedValue({ cameras: [{ cameraId: 1, cameraName: '합성 테스트 카메라' }] });
+// 탐지 좌표가 없는 카메라도 영상 연결 버튼에서만 원본 영상을 받아 재생하고 닫을 수 있습니다.
+it('MJPEG 영상 연결을 요청하고 이미지 수신을 종료한다', async () => {
+    vi.mocked(postData).mockClear();
+    const url = 'https://camera.example.test/live.mjpg';
+    vi.mocked(getData).mockResolvedValue({ cameras: [{ cameraId: 1, cameraName: '합성 테스트 카메라', streamType: 'MJPEG' }] });
     vi.mocked(postData).mockResolvedValue({ playbackUrl: url });
     const screen = mount(HubCameraStream, { props: { facilityId: 1 } });
     try {
-        expect(player.loadSource).not.toHaveBeenCalled();
+        expect(postData).not.toHaveBeenCalled();
         await screen.get('button').trigger('click');
         await flushPromises();
         await screen.get('select').setValue('1');
         await screen.get('button').trigger('click');
         await flushPromises();
-        await vi.dynamicImportSettled();
-
-        const video = screen.get('video').element;
-        expect(video.autoplay).toBe(true);
-        expect(video.muted).toBe(true);
-        expect(video.controls).toBe(false);
-        expect(player.loadSource).toHaveBeenCalledWith(url);
-        expect(player.attachMedia).toHaveBeenCalledWith(video);
+        expect(postData).toHaveBeenCalledExactlyOnceWith('/hub/cameras/1/live-sessions?protocol=MJPEG');
+        const image = screen.get('img[alt="현장 실시간 영상"]');
+        expect(image.attributes('src')).toBe(url);
 
         await screen.findAll('button').find((button) => button.text() === '영상 닫기').trigger('click');
-        expect(screen.find('video').exists()).toBe(false);
-        expect(player.destroy).toHaveBeenCalledTimes(1);
+        expect(screen.find('img[alt="현장 실시간 영상"]').exists()).toBe(false);
+        expect(image.element.hasAttribute('src')).toBe(false);
     } finally {
         screen.unmount();
-        nativeSupport.mockRestore();
     }
 });
 
@@ -76,7 +58,6 @@ it('MJPEG 영상 위에 YOLO 좌표를 표시하고 버튼으로만 번호판을
 
         expect(postData).toHaveBeenLastCalledWith('/hub/cameras/1/live-sessions?protocol=MJPEG');
         expect(screen.get('img[alt="현장 실시간 영상"]').attributes('src')).toBe(url);
-        expect(screen.find('video').exists()).toBe(false);
         expect(screen.get('[data-plate-box]').element.style.left).toBe('25%');
         expect(screen.get('[data-plate-box]').element.style.width).toBe('25%');
         expect(api.post).not.toHaveBeenCalled();

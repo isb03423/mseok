@@ -25,11 +25,20 @@ See [Vite Configuration Reference](https://vite.dev/config/).
 npm install
 ```
 
-### Compile and Hot-Reload for Development
+### 프론트엔드 단독 개발 및 테스트 (Mock)
+
+백엔드, AI 백엔드, PostgreSQL을 실행하지 않고 프론트엔드에서 제공하는 시연 데이터로 개발합니다.
 
 ```sh
-npm run dev
+npm run dev:mock
 ```
+
+1. [관리자 로그인](http://localhost:5173/admin/login)에서 `테스트 계정 선택`을 펼치고 관리자 또는 거점소독시설 관리자 계정을 선택합니다.
+2. [운전자 서비스](http://localhost:5173/driver)에서는 테스트용 본인인증으로 차량 등록과 소독필증 조회를 진행합니다.
+3. 화면의 목록, 검색, 상세 조회, 소독필증 발급 및 차량번호 정정 등의 동작을 시연 데이터로 테스트할 수 있습니다.
+
+`dev:mock`은 `.env.mock`의 `VITE_API_MODE=demo`를 사용합니다. 지도 배경 및 마커를 브라우저에서 확인하려면 아래 카카오맵 JavaScript 키 설정이 필요합니다.
+자동 테스트는 지도 SDK까지 모의 처리하므로 별도의 서버나 API 키 없이 `npm run test:unit -- --run`으로 실행할 수 있습니다.
 
 ### 로컬에서 백엔드와 함께 실행
 
@@ -54,16 +63,13 @@ npm run dev
 
 휴대전화 브라우저로 직접 접속할 때는 기기에서 접근 가능한 HTTPS 주소를 사용합니다. 인증 후 같은 브라우저 탭의 접속 주소로 복귀합니다. [PortOne 본인인증 연동 안내](https://developers.portone.io/opi/ko/extra/identity-verification/readme-v2?v=v2)
 
-시연 화면은 `VITE_API_MODE=demo`로 실행합니다.
+#### 번호판 인식 화면에서 MJPEG 카메라 재생
 
-#### 번호판 인식 화면에서 합성 카메라 재생
-
-AI 백엔드에서 `CAMERA_RELAY_TEST_PATTERN=1`로 중계를 실행하고 `CAMERA_RELAY_PLAYBACK_BASE_URL`에는
+AI 백엔드에서 `CAMERA_RELAY_SOURCE_URL`에 Pi의 MJPEG 영상 주소를 지정해 중계를 실행하고 `CAMERA_RELAY_PLAYBACK_BASE_URL`에는
 `http://localhost:5173`처럼 브라우저에서 여는 프론트엔드 주소를 지정합니다. Spring의
 `FIELD_SERVICE_BASE_URL`과 프론트엔드의 `CAMERA_PLAYBACK_PROXY_TARGET`에는 AI 백엔드 주소를 지정합니다.
 카메라가 등록된 시설의 거점관리자로 `VITE_API_MODE=api` 화면에 로그인한 뒤 **번호판 인식**에서
-**카메라 조회 → 카메라 선택 → 영상 연결** 순서로 진행합니다. 영상은 연결되면 무음으로 재생됩니다.
-실제 Pi에서는 AI 백엔드에 `CAMERA_RELAY_PLAYBACK_PROTOCOL=MJPEG`를 설정하면 같은 재생 경로에서 원본 프레임을 볼 수 있습니다.
+**카메라 조회 → 카메라 선택 → 영상 연결** 순서로 진행합니다. 원본 프레임이 실시간으로 갱신되며 번호판 인식 요청도 같은 연결을 사용합니다.
 
 운영에서는 HTTPS와 동일 사이트 구성을 사용합니다. 같은 주소에서 제공하면 웹 서버가 `/api`를 백엔드로 전달합니다. 같은 사이트의 별도 출처에서 API를 제공하면 `VITE_API_BASE_URL`에 `/api`를 포함한 전체 주소를 지정하고, 백엔드 `CORS_ALLOWED_ORIGINS`에 프론트엔드의 정확한 출처를 등록합니다.
 

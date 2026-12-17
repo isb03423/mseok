@@ -198,10 +198,10 @@ describe('API 연동 화면의 기존 조작', () => {
         screen.unmount();
     });
 
-    // 실제 장비 없이도 연결 버튼의 실패가 영상 카드 본문에 남지 않는지 확인합니다.
+    // MJPEG 연결에 실패해도 실제 장비 없이 토스트 안내와 재연결 버튼을 확인합니다.
     it('영상 연결 실패는 토스트로 표시하고 같은 버튼으로 다시 요청할 수 있다', async () => {
         const toast = vi.spyOn(feedback, 'showToast').mockImplementation(() => {});
-        vi.spyOn(operations, 'getData').mockResolvedValue({ cameras: [{ cameraId: 7, cameraName: '합성 카메라' }] });
+        vi.spyOn(operations, 'getData').mockResolvedValue({ cameras: [{ cameraId: 7, cameraName: '합성 카메라', streamType: 'MJPEG' }] });
         const connect = vi.spyOn(operations, 'postData').mockRejectedValue(new Error());
         const screen = mount(HubCameraStream);
         await screen.get('button').trigger('click');
@@ -209,7 +209,7 @@ describe('API 연동 화면의 기존 조작', () => {
         await screen.get('select').setValue('7');
         await screen.get('button').trigger('click');
         await flushPromises();
-        expect(connect).toHaveBeenCalledWith('/hub/cameras/7/live-sessions');
+        expect(connect).toHaveBeenCalledWith('/hub/cameras/7/live-sessions?protocol=MJPEG');
         expect(toast).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('연결하지 못했습니다'), 'error');
         expect(screen.text()).not.toContain('연결하지 못했습니다');
         expect(screen.get('button').attributes()).not.toHaveProperty('disabled');

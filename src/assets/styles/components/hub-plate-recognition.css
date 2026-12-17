@@ -31,8 +31,7 @@
   width: 100%;
 }
 
-.hub-plate__camera-frame img,
-.hub-plate__camera-frame video {
+.hub-plate__camera-frame img {
   display: block;
   width: 100%;
   height: auto;

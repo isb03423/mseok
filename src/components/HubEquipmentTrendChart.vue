@@ -2,7 +2,11 @@
 import { computed } from 'vue'
 import { timePart } from '../api/operations.js'
 
-const props = defineProps({ series: { type: Object, required: true }, icon: { type: Object, required: true } })
+// 아이콘은 일반 컴포넌트 또는 Lucide의 함수형 컴포넌트로 전달됩니다.
+const props = defineProps({
+  series: { type: Object, required: true },
+  icon: { type: [Object, Function], required: true },
+})
 
 // 차트의 위아래 범위와 계측값을 SVG 좌표에 맞춰 변환합니다.
 // 측정값이 기본 범위를 벗어나면 축을 넓혀 실제 변화가 잘리지 않게 합니다.
