@@ -1,0 +1,1082 @@
+/* 화면의 상태와 그래프는 main.css에 정의한 공통 팔레트를 사용합니다. */
+
+/* 기존 라이트·다크 변수와 같은 색상 모드를 사용해 종합현황 카드와 차트 색을 함께 전환합니다. */
+.ops-main--overview {
+  padding-block: 10px 24px;
+}
+
+.ops-main--overview h1 {
+  font-size: clamp(27px, 2.5vw, 37px);
+  line-height: 1.2;
+}
+
+/* 두 데스크톱 종합현황에 같은 축척과 하단 여백을 적용합니다. */
+@media (width > 1250px) {
+  .ops-workspace:has(> .ops-main--overview),
+  .ops-main--overview,
+  .ops-main--overview > .hub-overview,
+  .admin-overview:not(.hub-overview, .biosecurity-stats):has(> .overview-bottom),
+  .admin-overview:not(.hub-overview, .biosecurity-stats) > .overview-bottom > .overview-card,
+  .admin-overview:not(.hub-overview, .biosecurity-stats) > .overview-bottom .overview-stats {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .ops-main--overview {
+    padding-block-end: 20px;
+  }
+
+  .ops-main--overview,
+  .ops-main--overview > .hub-overview,
+  .admin-overview:not(.hub-overview, .biosecurity-stats):has(> .overview-bottom),
+  .admin-overview:not(.hub-overview, .biosecurity-stats) > .overview-bottom,
+  .admin-overview:not(.hub-overview, .biosecurity-stats) > .overview-bottom :is(.overview-stats, .overview-bars, .overview-table) {
+    flex: 1;
+  }
+
+  .admin-overview:not(.hub-overview, .biosecurity-stats) > .overview-bottom .overview-bars {
+    flex-basis: auto;
+  }
+}
+
+.overview-intro {
+  margin: 4px 0 17px;
+  color: var(--auth-label);
+  font-size: clamp(14px, 1.25vw, 17px);
+  font-weight: 500;
+}
+
+.admin-overview {
+  display: grid;
+  gap: 10px;
+
+  --overview-panel: var(--auth-surface);
+  --overview-line: var(--auth-border);
+  --overview-green: var(--status-normal);
+  --overview-mint: var(--status-normal-bg);
+  --overview-red: var(--status-danger);
+  --overview-yellow: var(--status-warning);
+}
+
+/* minmax(0, 1fr)은 긴 카드 내용이 열을 밀어내지 않게 합니다. 좁은 화면에서는 아래에서 열 수를 줄입니다. */
+.overview-kpis,
+.overview-middle,
+.overview-bottom,
+.overview-facility-stack {
+  display: grid;
+  gap: 10px;
+}
+
+.overview-kpis {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.overview-middle {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 1fr);
+}
+
+.overview-bottom {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+}
+
+.overview-card {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--overview-line);
+  border-radius: 14px;
+  background: var(--overview-panel);
+  box-shadow: 0 2px 5px rgb(35 59 80 / 8%);
+}
+
+.overview-card h2 {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0;
+  font-size: clamp(15px, 1.35vw, 21px);
+  line-height: 1.25;
+}
+
+.overview-card :where(h2) svg {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  color: var(--auth-label);
+}
+
+/* KPI 카드는 내용 높이에 맞춰 상하 여백을 균등하게 두고 아이콘을 세로 중앙에 맞춥니다. */
+.overview-kpi {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  padding: 14px clamp(12px, 1.2vw, 18px);
+}
+
+.overview-kpi :where(h2) svg {
+  color: var(--overview-green);
+}
+
+.overview-kpi__number {
+  position: relative;
+  z-index: 1;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.overview-kpi__number strong {
+  font-size: clamp(23px, 2.35vw, 36px);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.overview-kpi__icon {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: clamp(10px, 1.1vw, 16px);
+  display: grid;
+  width: clamp(36px, 3.8vw, 54px);
+  aspect-ratio: 1;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--overview-mint);
+  color: var(--overview-green);
+  opacity: 0.8;
+  transform: translateY(-50%);
+}
+
+.overview-kpi__icon svg {
+  width: 55%;
+  height: auto;
+}
+
+.overview-kpi p {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  color: var(--overview-green);
+  font-size: clamp(11px, 0.98vw, 14px);
+  font-weight: 650;
+}
+
+.overview-kpi .overview-kpi__neutral {
+  color: inherit;
+}
+
+.overview-kpi--alert :is(h2 svg, p, strong, .overview-kpi__icon) {
+  color: var(--overview-red);
+}
+
+.overview-kpi--alert .overview-kpi__icon {
+  background: var(--status-danger-bg);
+}
+
+.overview-card__header {
+  display: flex;
+  min-height: 47px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 5px 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--overview-line);
+}
+
+/* 카드의 도구 버튼에만 공통 스타일을 적용해 지도 아이콘의 색상과 여백을 유지합니다. */
+.overview-card__header button,
+.overview-card__header select,
+.overview-stat-controls button {
+  padding: 4px 8px;
+  border: 1px solid var(--overview-line);
+  border-radius: 7px;
+  background: var(--overview-panel);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.overview-card__header button {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.overview-card__header :where(button) svg {
+  width: 14px;
+  height: 14px;
+}
+
+.overview-facility-stack > .overview-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.overview-facilities {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: minmax(100px, 128px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+  padding: 8px 14px;
+}
+
+/* conic-gradient의 각 구간으로 운영 상태 비율을 그리고, 가운데에 전체 개소를 표시합니다. */
+.overview-donut {
+  position: relative;
+  display: grid;
+  width: min(100%, 120px);
+  max-height: 100%;
+  aspect-ratio: 1;
+  place-items: center;
+  justify-self: center;
+  border-radius: 50%;
+  font-size: clamp(10px, 1vw, 14px);
+  text-align: center;
+}
+
+.overview-donut__chart,
+.overview-compliance__chart {
+  position: absolute;
+  inset: 0;
+}
+
+.overview-donut__center {
+  position: relative;
+  pointer-events: none;
+  display: grid;
+  width: 73%;
+  aspect-ratio: 1;
+  align-content: center;
+  border-radius: 50%;
+  background: var(--overview-panel);
+  line-height: 1.15;
+}
+
+.overview-donut br {
+  display: none;
+}
+
+.overview-donut strong {
+  font-size: clamp(20px, 2vw, 29px);
+}
+
+.overview-legend {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: clamp(11px, 0.85vw, 13px);
+  line-height: 1.2;
+}
+
+.overview-legend li {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr);
+  align-items: center;
+  gap: 1px 5px;
+}
+
+.overview-legend strong {
+  grid-column: 2;
+}
+
+.overview-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  background: var(--status-normal);
+}
+
+.overview-dot--yellow {
+  background: var(--overview-yellow);
+}
+
+.overview-dot--red {
+  background: var(--overview-red);
+}
+
+.overview-compliance {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px;
+}
+
+.overview-compliance__bar {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 2px 9px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--brand);
+  color: white;
+  font-size: clamp(10px, 1vw, 13px);
+  font-weight: 700;
+}
+
+.overview-compliance__chart {
+  z-index: -1;
+}
+
+.overview-split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0 0;
+}
+
+.overview-compliance .overview-split {
+  margin: 0;
+}
+
+.overview-split div + div {
+  padding-inline-start: 8px;
+  border-inline-start: 1px solid var(--overview-line);
+}
+
+.overview-split dt,
+.overview-map__count dt {
+  font-size: clamp(11px, 1.06vw, 14px);
+  font-weight: 650;
+}
+
+.overview-split dd,
+.overview-map__count dd {
+  margin: 0;
+  font-size: clamp(15px, 1.55vw, 23px);
+  font-weight: 800;
+}
+
+.overview-split small,
+.overview-map__count small {
+  font-size: 0.62em;
+  font-weight: 600;
+}
+
+/* 지도와 집계가 있는 본문을 카드 하단까지 늘리고 집계는 지도 옆 가운데에 둡니다. */
+.overview-map {
+  display: flex;
+  flex-direction: column;
+}
+
+.overview-map__body {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  padding: 7px 10px 10px;
+}
+
+.overview-map__drawing {
+  position: relative;
+  min-height: 260px;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 9px;
+}
+
+.overview-map__drawing > .kakao-map {
+  position: absolute;
+  inset: 0;
+}
+
+/* 거점과 초소의 범례는 지도 시설 아이콘과 같은 녹색을 사용합니다. */
+.overview-map__pin {
+  color: var(--kakao-pin-facility);
+}
+
+.overview-map__count {
+  display: grid;
+  align-self: center;
+  gap: 8px;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--overview-line);
+  border-radius: 10px;
+}
+
+.overview-map__count div + div {
+  padding-top: 8px;
+  border-top: 1px solid var(--overview-line);
+}
+
+.overview-map__count svg,
+.overview-gps__counts svg {
+  width: 14px;
+  height: 14px;
+  vertical-align: middle;
+}
+
+.overview-gps {
+  display: flex;
+  flex-direction: column;
+}
+
+.overview-gps__counts,
+.overview-gps__chart {
+  margin: 0;
+  padding: 8px 10px;
+}
+
+.overview-gps__chart {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+
+  /* 시간 라벨 아래 여백을 카드 안에 확보하고 그만큼 그래프 높이를 조정합니다. */
+  padding-block-end: 14px;
+  border-top: 1px solid var(--overview-line);
+}
+
+.overview-gps__chart h3 {
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+
+.overview-gps__trend {
+  width: 100%;
+  min-height: 160px;
+  flex: 1;
+}
+
+.overview-stats .overview-stats__chart {
+  display: block;
+  padding: 0;
+}
+
+.overview-stats {
+  padding: 8px 10px 14px;
+}
+
+.overview-stat-controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+
+.overview-stat-controls button[aria-pressed='true'] {
+  border-color: var(--auth-action);
+  background: var(--auth-action);
+  color: white;
+}
+
+/* 방역 통계 차트가 카드 내부에서 차지할 기본 높이와 여백을 정합니다. */
+.overview-bars {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  height: 165px;
+  gap: 6px;
+  padding-bottom: 20px;
+}
+
+.overview-table {
+  overflow-x: auto;
+  padding: 8px 10px 12px;
+}
+
+.overview-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: clamp(11px, 0.93vw, 14px);
+  white-space: nowrap;
+}
+
+.overview-table th,
+.overview-table td {
+  padding: 7px 5px;
+  border-bottom: 1px solid var(--overview-line);
+  text-align: start;
+}
+
+.overview-table th {
+  background: var(--ops-header);
+}
+
+/* 최근 이력은 5건만 표시하고, 좁은 카드에서는 긴 내용을 줄바꿈해 표 안에서 스크롤하지 않습니다. */
+.overview-bottom .overview-table {
+  overflow: visible;
+}
+
+.overview-bottom .overview-table table {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.overview-status {
+  padding: 2px 8px;
+  border-radius: 14px;
+  background: var(--overview-mint);
+  color: var(--overview-green);
+  font-weight: 750;
+}
+
+.overview-status--pending {
+  background: var(--status-warning-bg);
+  color: var(--status-warning);
+}
+
+/* 벨 옆 숫자와 헤더 드롭다운을 배치합니다. 작은 화면에서도 화면 너비를 넘지 않게 제한합니다. */
+.ops-header__bell {
+  position: relative;
+}
+
+.ops-header__badge {
+  position: absolute;
+  inset-block-start: -5px;
+  inset-inline-end: -6px;
+  display: grid;
+  min-width: 17px;
+  height: 17px;
+  place-items: center;
+  padding-inline: 4px;
+  border-radius: 20px;
+  background: var(--status-danger);
+  color: white;
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+/* 알림 목록이 길어지면 제목은 고정하고 목록 영역만 내부에서 스크롤되도록 높이를 제한합니다. */
+.ops-header__popover--alerts {
+  display: flex;
+  flex-direction: column;
+  width: min(380px, calc(100vw - 32px));
+  min-width: 0;
+  max-height: min(320px, calc(100svh - 80px));
+  overscroll-behavior: contain;
+}
+
+.ops-alerts {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 8px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  list-style: none;
+}
+
+.ops-alerts li {
+  border-top: 1px solid var(--auth-border);
+}
+
+.ops-alerts__item {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 9px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  text-align: start;
+  text-decoration: none;
+}
+
+.ops-alerts__item:hover {
+  background: var(--auth-hover);
+}
+
+.ops-alerts__text {
+  min-width: 0;
+}
+
+.ops-alerts time {
+  color: var(--auth-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ops-alerts__indicator {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--chart-4);
+}
+
+.ops-alerts__indicator--urgent {
+  background: var(--status-danger);
+}
+
+.ops-alerts__indicator--warning {
+  background: var(--status-warning);
+}
+
+/* 데스크톱에서 전국 종합현황의 카드 높이와 여백을 맞춥니다. */
+@media (width > 1250px) {
+  .ops-main--overview:has(> .admin-overview:not(.hub-overview, .biosecurity-stats)) {
+    padding: 9px clamp(12px, 1.2vw, 20px) 12px;
+  }
+
+  .ops-main--overview:has(> .admin-overview:not(.hub-overview, .biosecurity-stats)) > h1 {
+    font-size: clamp(27px, 2vw, 32px);
+  }
+
+  .ops-main--overview:has(> .admin-overview:not(.hub-overview, .biosecurity-stats)) > .overview-intro {
+    margin: 6px 0 16px;
+    font-size: 14px;
+  }
+
+  .admin-overview:not(.hub-overview, .biosecurity-stats) .overview-card h2 {
+    font-size: clamp(15px, 1.12vw, 18px);
+  }
+
+  .admin-overview:not(.hub-overview, .biosecurity-stats) .overview-card :where(h2) svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  .admin-overview:not(.hub-overview, .biosecurity-stats) .overview-kpi {
+    padding-block: 12px;
+  }
+
+  .admin-overview:not(.hub-overview, .biosecurity-stats) .overview-kpi__number {
+    font-size: 15px;
+  }
+
+  .admin-overview:not(.hub-overview, .biosecurity-stats) .overview-kpi__number strong {
+    font-size: clamp(24px, 2vw, 32px);
+  }
+
+  .admin-overview:not(.hub-overview, .biosecurity-stats) .overview-kpi__icon {
+    width: clamp(33px, 3.5vw, 52px);
+  }
+
+  .admin-overview:not(.hub-overview, .biosecurity-stats) .overview-kpi p {
+    font-size: 12px;
+  }
+
+  .admin-overview:not(.hub-overview, .biosecurity-stats) .overview-card__header {
+    min-height: 42px;
+    padding-block: 6px;
+  }
+
+  .overview-middle {
+    min-height: clamp(326px, 38svh, 358px);
+  }
+
+  .overview-facility-stack {
+    grid-template-rows: auto minmax(auto, 1fr);
+  }
+
+  .admin-overview:not(.hub-overview, .biosecurity-stats) > .overview-bottom {
+    min-height: clamp(252px, 30.8svh, 290px);
+    flex-basis: auto;
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .admin-overview:not(.hub-overview, .biosecurity-stats) > .overview-bottom :is(.overview-card, .overview-stats) {
+    min-height: 0;
+  }
+
+  .admin-overview:not(.hub-overview, .biosecurity-stats) > .overview-bottom .overview-table :is(th, td) {
+    padding-block: 8px;
+    font-size: 13px;
+  }
+
+  .overview-bottom .overview-table {
+    display: flex;
+  }
+
+  /* 화면이 높은 경우 본문 다섯 행에 여백을 더 주어 카드 하단을 채웁니다. */
+  .admin-overview:not(.hub-overview, .biosecurity-stats) > .overview-bottom .overview-table tbody td {
+    padding-block: clamp(8px, calc((100svh - 750px) / 24), 10px);
+  }
+}
+
+/* 낮은 데스크톱 화면에서는 카드의 여백과 차트 높이를 줄여 하단의 이력까지 한 화면에 배치합니다. */
+@media (width > 1100px) and (height < 900px) {
+  .ops-main--overview:has(> .admin-overview:not(.hub-overview, .biosecurity-stats)) {
+    padding-block: 7px 8px;
+  }
+
+  .ops-main--overview:has(> .admin-overview:not(.hub-overview, .biosecurity-stats)) > h1 {
+    font-size: 28px;
+  }
+
+  .ops-main--overview:has(> .admin-overview:not(.hub-overview, .biosecurity-stats)) > .overview-intro {
+    margin-block: 3px 10px;
+  }
+
+  .admin-overview:not(.hub-overview, .biosecurity-stats),
+  .overview-facility-stack {
+    gap: 8px;
+  }
+
+  .admin-overview:not(.hub-overview, .biosecurity-stats) .overview-card h2 {
+    font-size: clamp(14px, 1.12vw, 18px);
+  }
+
+  .admin-overview:not(.hub-overview, .biosecurity-stats) .overview-card :where(h2) svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .admin-overview:not(.hub-overview, .biosecurity-stats) .overview-kpi {
+    min-height: 0;
+    gap: 4px;
+    padding-block: 10px;
+  }
+
+  .admin-overview:not(.hub-overview, .biosecurity-stats) .overview-kpi__number {
+    font-size: 14px;
+  }
+
+  .admin-overview:not(.hub-overview, .biosecurity-stats) .overview-kpi__number strong {
+    font-size: clamp(22px, 1.9vw, 30px);
+  }
+
+  .admin-overview:not(.hub-overview, .biosecurity-stats) .overview-kpi__icon {
+    width: 42px;
+  }
+
+  .admin-overview:not(.hub-overview, .biosecurity-stats) .overview-card__header {
+    min-height: 36px;
+    padding-block: 4px;
+  }
+
+  .overview-facilities {
+    min-height: 0;
+    padding-block: 6px;
+  }
+
+  .overview-donut {
+    width: min(100%, 104px);
+  }
+
+  .overview-legend {
+    gap: 3px;
+    font-size: 11px;
+  }
+
+  .overview-compliance {
+    gap: 6px;
+    padding-block: 6px;
+  }
+
+  .overview-middle :is(.overview-split, .overview-map__count) dt {
+    font-size: 11px;
+  }
+
+  .overview-middle :is(.overview-split, .overview-map__count) dd {
+    font-size: 17px;
+  }
+
+  .overview-map__body {
+    padding-block: 5px 7px;
+  }
+
+  .overview-map__count {
+    gap: 4px;
+    padding: 6px;
+  }
+
+  .overview-map__count div + div {
+    padding-top: 4px;
+  }
+
+  .overview-map__drawing,
+  .overview-map__drawing > .kakao-map {
+    min-height: 0;
+  }
+
+  .overview-gps__counts {
+    padding-block: 5px;
+  }
+
+  .overview-gps__chart {
+    min-height: 0;
+    padding-block: 5px 8px;
+  }
+
+  .overview-gps__chart h3 {
+    font-size: 13px;
+  }
+
+  .overview-gps__trend {
+    height: 0;
+    min-height: 0;
+    flex: 1;
+  }
+
+  .overview-bottom .overview-stats {
+    padding-block: 6px 8px;
+  }
+
+  .overview-bottom .overview-stat-controls {
+    margin-bottom: 4px;
+  }
+
+  /* 차트가 카드의 남은 높이를 정확히 채워 노트북과 모니터 모두 스크롤 없이 맞춥니다. */
+  .admin-overview:not(.hub-overview, .biosecurity-stats) > .overview-bottom .overview-bars {
+    height: 0;
+    min-height: 0;
+    flex: 1;
+    padding-bottom: 0;
+  }
+
+  .overview-bottom .overview-table {
+    padding-block: 6px 8px;
+  }
+
+  .admin-overview:not(.hub-overview, .biosecurity-stats) > .overview-bottom .overview-table th,
+  .admin-overview:not(.hub-overview, .biosecurity-stats) > .overview-bottom .overview-table tbody td {
+    padding-block: 4px;
+    font-size: 12px;
+  }
+}
+
+/* 데스크톱과 노트북 모두 헤더·KPI를 제외한 높이를 중간 행과 하단 행에 균형 있게 배분해 스크롤 없이 표시합니다. */
+@media (width > 1100px) and (height >= 650px) {
+  .ops-workspace:has(> .ops-main--overview > .admin-overview:not(.hub-overview, .biosecurity-stats)) {
+    height: 100svh;
+    overflow: hidden;
+  }
+
+  .ops-workspace:has(> .ops-main--overview > .admin-overview:not(.hub-overview, .biosecurity-stats)),
+  .ops-main--overview:has(> .admin-overview:not(.hub-overview, .biosecurity-stats)),
+  .admin-overview:not(.hub-overview, .biosecurity-stats) > .overview-bottom > .overview-card,
+  .overview-bottom .overview-stats {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .ops-main--overview:has(> .admin-overview:not(.hub-overview, .biosecurity-stats)) {
+    padding-block: 8px 12px;
+  }
+
+  .ops-main--overview:has(> .admin-overview:not(.hub-overview, .biosecurity-stats)),
+  .ops-main--overview > .admin-overview:not(.hub-overview, .biosecurity-stats) {
+    min-height: 0;
+    flex: 1;
+  }
+
+  .ops-main--overview > .admin-overview:not(.hub-overview, .biosecurity-stats) {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1.2fr) minmax(0, 1fr);
+  }
+
+  .overview-facility-stack {
+    grid-template-rows: minmax(0, 1.45fr) minmax(0, 1fr);
+  }
+
+  .admin-overview:not(.hub-overview, .biosecurity-stats) :is(.overview-middle, .overview-middle > *, .overview-bottom, .overview-gps__chart) {
+    min-height: 0;
+  }
+
+  .overview-gps__trend,
+  .admin-overview:not(.hub-overview, .biosecurity-stats) > .overview-bottom .overview-bars {
+    height: 0;
+    min-height: 0;
+    flex: 1;
+    padding-bottom: 0;
+  }
+
+  .overview-bottom :is(.overview-stats, .overview-table) {
+    min-height: 0;
+    flex: 1;
+  }
+
+  .overview-bottom .overview-table {
+    display: flex;
+  }
+
+  .overview-bottom .overview-table table {
+    height: 100%;
+  }
+}
+
+/* 높이가 760px 미만인 노트북 화면에서도 제목과 표 다섯 행이 잘리지 않도록 여백을 조절합니다. */
+@media (width > 1100px) and (height < 760px) {
+  .ops-main--overview:has(> .admin-overview:not(.hub-overview, .biosecurity-stats)) > h1 {
+    font-size: 24px;
+  }
+
+  .ops-main--overview:has(> .admin-overview:not(.hub-overview, .biosecurity-stats)) > .overview-intro {
+    margin-block: 2px 6px;
+    font-size: 13px;
+  }
+
+  .admin-overview:not(.hub-overview, .biosecurity-stats) .overview-kpi {
+    gap: 2px;
+    padding-block: 7px;
+  }
+
+  .overview-donut {
+    width: min(100%, 88px);
+  }
+
+  .overview-facilities,
+  .overview-compliance {
+    padding-block: 4px;
+  }
+
+  .overview-compliance {
+    gap: 4px;
+  }
+}
+
+/* 브라우저 높이가 더 낮으면 세로 여백을 더 줄여 차트와 최근 다섯 행의 공간을 확보합니다. */
+@media (width > 1100px) and (height < 700px) {
+  .ops-main--overview:has(> .admin-overview:not(.hub-overview, .biosecurity-stats)) > h1 {
+    font-size: 22px;
+  }
+
+  .admin-overview:not(.hub-overview, .biosecurity-stats) .overview-kpi {
+    padding-block: 5px;
+  }
+
+  .admin-overview:not(.hub-overview, .biosecurity-stats) .overview-kpi p {
+    font-size: 11px;
+  }
+
+  .overview-donut {
+    width: min(100%, 74px);
+  }
+
+  /* 가장 낮은 화면에서는 상태 이름과 수치를 한 줄에 놓아 이행률 카드의 하단 공간을 확보합니다. */
+  .overview-legend li {
+    grid-template-columns: 10px minmax(0, 1fr) auto;
+  }
+
+  .overview-legend strong {
+    grid-column: auto;
+  }
+
+  .overview-compliance {
+    gap: 3px;
+    padding-block: 3px;
+  }
+
+  .overview-compliance .overview-split {
+    line-height: 1.16;
+  }
+
+  .admin-overview:not(.hub-overview, .biosecurity-stats) > .overview-bottom .overview-table th,
+  .admin-overview:not(.hub-overview, .biosecurity-stats) > .overview-bottom .overview-table tbody td {
+    padding-block: 2px;
+  }
+}
+
+/* 노트북 배율로 표가 좁아지면 시설명 열의 긴 한 줄만 줄입니다. */
+@media (1100px < width <= 1250px) and (650px <= height < 900px) {
+  .ops-main--overview > .admin-overview:not(.hub-overview, .biosecurity-stats) {
+    grid-template-rows: auto minmax(0, 1.13fr) minmax(0, 1fr);
+  }
+
+  .overview-gps__chart {
+    min-height: 0;
+  }
+
+  .overview-gps__trend {
+    height: 0;
+    flex: 1;
+  }
+
+  .overview-bottom .overview-table table {
+    table-layout: fixed;
+    white-space: nowrap;
+  }
+
+  .overview-bottom .overview-table th:first-child {
+    width: 26%;
+  }
+
+  .overview-bottom .overview-table th:nth-child(4) {
+    width: 28%;
+  }
+
+  .overview-bottom .overview-table td:nth-child(4) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .admin-overview:not(.hub-overview, .biosecurity-stats) > .overview-bottom .overview-table :is(th, tbody td) {
+    font-size: 11px;
+  }
+}
+
+@media (width <= 1360px) {
+  /* 중간 폭 데스크톱에서 5자리 숫자와 배경 원형 아이콘이 겹쳐 보이지 않도록 아이콘 비중을 낮춥니다. */
+  .overview-kpi__icon {
+    width: 34px;
+    opacity: 0.3;
+  }
+}
+
+@media (width <= 1100px), (width <= 1250px) and (height >= 900px), (width <= 1250px) and (height < 650px) {
+  .overview-middle {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .overview-gps {
+    grid-column: 1 / -1;
+  }
+
+  .overview-gps__chart svg {
+    max-height: 230px;
+  }
+}
+
+@media (width <= 1020px) {
+  .overview-kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .overview-bottom {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (width <= 670px) {
+  .overview-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .overview-middle {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .overview-kpi__icon {
+    opacity: 0.4;
+  }
+}
+
+/* 지도 폭을 먼저 확보해야 하는 휴대전화에서는 집계를 지도 아래에 나란히 표시합니다. */
+@media (width <= 430px) {
+  .overview-map__body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .overview-map__drawing {
+    min-height: 300px;
+  }
+
+  .overview-map__count {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .overview-map__count div + div {
+    padding: 0 0 0 6px;
+    border-block-start: 0;
+    border-inline-start: 1px solid var(--overview-line);
+  }
+}

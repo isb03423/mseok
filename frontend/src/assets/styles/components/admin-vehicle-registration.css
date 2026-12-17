@@ -1,0 +1,478 @@
+/* 화면의 상태와 그래프는 main.css에 정의한 공통 팔레트를 사용합니다. */
+
+/* 차량 조회 화면의 카드는 기존 테마 변수를 사용해 라이트와 다크 모드에 맞춥니다. */
+.ops-main--vehicles {
+  padding-block: 10px 24px;
+}
+
+.ops-main--vehicles h1 {
+  font-size: clamp(26px, 2.5vw, 36px);
+  line-height: 1.2;
+}
+
+.vehicle-register {
+  display: grid;
+  gap: 12px;
+
+  --vehicle-panel: var(--auth-surface);
+  --vehicle-border: var(--auth-border);
+  --vehicle-green-bg: var(--status-normal-bg);
+  --vehicle-green: var(--status-normal);
+  --vehicle-danger-bg: var(--status-danger-bg);
+  --vehicle-danger: var(--status-danger);
+  --vehicle-filter-weight: 650;
+}
+
+.vehicle-register > .overview-intro {
+  margin: 2px 0 3px;
+}
+
+.vehicle-register__card {
+  min-width: 0;
+  border: 1px solid var(--vehicle-border);
+  border-radius: 13px;
+  background: var(--vehicle-panel);
+  box-shadow: 0 2px 5px rgb(35 59 80 / 8%);
+}
+
+.vehicle-register__summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.vehicle-register__summary article {
+  display: flex;
+  min-height: 84px;
+  gap: 10px;
+  align-items: center;
+  padding: 12px;
+}
+
+.vehicle-register h2,
+.vehicle-register h3,
+.vehicle-register__summary p {
+  margin: 0;
+}
+
+.vehicle-register h2 {
+  font-size: clamp(15px, 1.3vw, 19px);
+}
+
+.vehicle-register__summary p {
+  font-weight: 700;
+}
+
+.vehicle-register__summary strong {
+  font-size: clamp(22px, 2.35vw, 35px);
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.vehicle-register__summary small {
+  white-space: nowrap;
+}
+
+.vehicle-register__mark {
+  display: grid;
+  width: clamp(36px, 4vw, 55px);
+  aspect-ratio: 1;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--vehicle-green-bg);
+  color: var(--vehicle-green);
+}
+
+.vehicle-register__mark svg {
+  width: 60%;
+  height: 60%;
+}
+
+.vehicle-register__summary--gps .vehicle-register__mark {
+  background: var(--ops-header);
+  color: var(--auth-muted);
+}
+
+.vehicle-register__summary--alert .vehicle-register__mark {
+  background: var(--vehicle-danger-bg);
+  color: var(--vehicle-danger);
+}
+
+.vehicle-register__summary--alert p {
+  color: var(--vehicle-danger);
+}
+
+.vehicle-register__filters {
+  display: grid;
+  gap: 10px;
+  padding: 13px;
+}
+
+.vehicle-register__filter-row,
+.vehicle-register__search-row {
+  display: grid;
+  gap: 8px;
+  align-items: center;
+}
+
+.vehicle-register__filter-row {
+  grid-template-columns: auto repeat(6, minmax(0, 1fr));
+}
+
+.vehicle-register__search-row {
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+}
+
+.vehicle-register__reset {
+  min-height: 38px;
+  padding: 6px 14px;
+  border: 1px solid var(--control-border, var(--auth-border));
+  border-radius: 7px;
+  background: var(--vehicle-panel);
+  color: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.vehicle-register__reset:hover {
+  background: var(--auth-hover);
+}
+
+.vehicle-register :is(input, select, button) {
+  font: inherit;
+}
+
+.vehicle-register :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 5px 8px;
+  border: 1px solid var(--control-border, var(--auth-border));
+  border-radius: 7px;
+  background: var(--vehicle-panel);
+  color: inherit;
+  font-size: 14px;
+}
+
+.vehicle-register__plate-search {
+  display: flex;
+  align-items: center;
+  padding-inline-start: 8px;
+  border: 1px solid var(--auth-border);
+  border-radius: 7px;
+}
+
+.vehicle-register__plate-search svg {
+  width: 19px;
+  flex: none;
+  color: var(--auth-muted);
+}
+
+.vehicle-register__plate-search input {
+  border: 0;
+  background: transparent;
+}
+
+/* 돋보기 아이콘과 입력창을 감싼 검색 상자는 바깥 박스 전체에 포커스 테두리를 맞춥니다. */
+.vehicle-register__plate-search:has(input:focus-visible) {
+  border-color: var(--auth-focus);
+  outline: 2px solid var(--auth-focus);
+  outline-offset: -2px;
+}
+
+.vehicle-register__plate-search input:focus-visible {
+  outline: none;
+}
+
+.vehicle-register__dates {
+  display: grid;
+  grid-template-columns: auto minmax(115px, 1fr) auto minmax(115px, 1fr);
+  gap: 6px;
+  align-items: center;
+  font-size: 14px;
+}
+
+/* 차량 등록 조회의 입력값과 등록일 레이블에 출입 이력 조회와 같은 글자 굵기를 사용합니다. */
+.vehicle-register__filters--registration :is(input, select, .vehicle-register__dates) {
+  font-weight: var(--vehicle-filter-weight);
+}
+
+.vehicle-register__submit {
+  min-height: 38px;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--auth-action);
+  color: white;
+  font-weight: 700;
+}
+
+.vehicle-register__notice {
+  margin: 0;
+  color: var(--vehicle-danger);
+  font-size: 14px;
+}
+
+/* 상세 열이 생기면 결과 목록이 왼쪽으로 줄어듭니다. 좁은 화면에서는 상세를 결과 목록 아래에 둡니다. */
+.vehicle-register__body {
+  display: grid;
+  gap: 10px;
+  align-items: start;
+}
+
+.vehicle-register__body--expanded {
+  grid-template-columns: minmax(0, 2fr) minmax(250px, 1fr);
+}
+
+.vehicle-register__results,
+.vehicle-register__detail {
+  padding: 10px 12px;
+}
+
+.vehicle-register__results-header {
+  display: flex;
+  min-height: 36px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+/* 제목 아이콘과 글자를 같은 줄의 가운데에 맞춥니다. */
+.vehicle-register__filter-title,
+.vehicle-register__results-header h2,
+.vehicle-register__results-header label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.vehicle-register__results-header h2 span {
+  font-size: 14px;
+  font-weight: 550;
+}
+
+.vehicle-register__results-header label {
+  font-size: 13px;
+}
+
+.vehicle-register__results-header select {
+  width: auto;
+  min-height: 32px;
+}
+
+.vehicle-register__filter-title svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.vehicle-register__results-header svg {
+  width: 21px;
+  height: 21px;
+}
+
+.vehicle-register__results-header button {
+  display: grid;
+  min-width: 30px;
+  min-height: 30px;
+  place-items: center;
+  padding: 3px 6px;
+  border: 1px solid var(--vehicle-border);
+  border-radius: 7px;
+  background: var(--vehicle-panel);
+  color: inherit;
+}
+
+.vehicle-register__table {
+  overflow-x: auto;
+}
+
+.vehicle-register__table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.vehicle-register__table :is(th, td) {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--vehicle-border);
+  text-align: start;
+}
+
+.vehicle-register__table thead {
+  background: var(--ops-header);
+}
+
+.vehicle-register__badge {
+  display: inline-block;
+  min-width: 49px;
+  padding: 2px 8px;
+  border-radius: 20px;
+  background: var(--vehicle-green-bg);
+  color: var(--vehicle-green);
+  font-weight: 700;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.vehicle-register__badge--danger {
+  background: var(--vehicle-danger-bg);
+  color: var(--vehicle-danger);
+}
+
+.vehicle-register__badge--pending {
+  background: var(--status-warning-bg);
+  color: var(--status-warning-text);
+}
+
+.vehicle-register__detail-plate {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--vehicle-border);
+  border-radius: 8px;
+}
+
+.vehicle-register__detail-plate strong {
+  display: block;
+  font-size: 24px;
+  line-height: 1.15;
+}
+
+.vehicle-register__detail-plate div > span,
+.vehicle-register__properties,
+.vehicle-register__history {
+  font-size: 14px;
+}
+
+.vehicle-register__properties {
+  margin: 6px 0 14px;
+}
+
+.vehicle-register__properties div {
+  display: grid;
+  grid-template-columns: minmax(84px, 0.85fr) minmax(0, 1.15fr);
+  gap: 6px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--vehicle-border);
+}
+
+.vehicle-register__properties dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.vehicle-register__history {
+  padding-top: 10px;
+  border-top: 1px solid var(--vehicle-border);
+}
+
+.vehicle-register__history h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 16px;
+}
+
+.vehicle-register__history svg {
+  width: 18px;
+}
+
+.vehicle-register__history ul {
+  margin: 5px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vehicle-register__history li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 8px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--vehicle-border);
+}
+
+.vehicle-register__history time {
+  margin-inline-start: auto;
+  color: var(--auth-muted);
+  white-space: nowrap;
+}
+
+/* 두 관리자 화면의 차량 등록 조회와 출입 이력 목록은 데스크톱 화면 하단까지 결과 카드를 늘립니다. */
+@media screen and (width > 1250px) {
+  .ops-workspace:has(> .ops-main > .vehicle-register--fill-results),
+  .ops-main:has(> .vehicle-register--fill-results),
+  .vehicle-register--fill-results,
+  .vehicle-register--fill-results .vehicle-register__results {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .ops-main:has(> .vehicle-register--fill-results),
+  .vehicle-register--fill-results,
+  .vehicle-register--fill-results .vehicle-register__body,
+  .vehicle-register--fill-results > .vehicle-register__results,
+  .vehicle-register--fill-results .vehicle-register__results > .vehicle-register__table {
+    flex: 1;
+  }
+
+  .ops-main:has(> .vehicle-register--fill-results) {
+    padding-block-end: 20px;
+  }
+
+  /* 상세정보를 열면 조회결과와 상세 카드의 하단을 같은 높이에 맞춥니다. */
+  .vehicle-register--fill-results :is(.vehicle-register__results, .vehicle-register__detail) {
+    align-self: stretch;
+  }
+
+  .vehicle-register--fill-results .vehicle-register__results > .vehicle-register__table {
+    container-type: size;
+    min-block-size: calc(37.5px * var(--vehicle-result-rows) + 1px);
+  }
+
+  .vehicle-register--fill-results .vehicle-register__results > .vehicle-register__table tr {
+    height: calc((100cqh - 1px) / var(--vehicle-result-rows));
+  }
+}
+
+/* 시·도와 시·군·구를 추가해 조건이 늘었으므로 중간 너비에서는 세 칸씩 줄을 나눕니다. */
+@media (width <= 1080px) {
+  .vehicle-register__filter-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .vehicle-register__filter-row h2 {
+    grid-column: 1 / -1;
+  }
+
+  .vehicle-register__summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .vehicle-register__body--expanded,
+  .vehicle-register__search-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (width <= 620px) {
+  .vehicle-register__filter-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .vehicle-register__dates {
+    grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+
+  .vehicle-register__summary article {
+    min-height: 74px;
+    padding: 7px;
+  }
+}

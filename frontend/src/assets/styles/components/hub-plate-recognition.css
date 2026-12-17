@@ -1,0 +1,430 @@
+/* 화면의 상태와 그래프는 main.css에 정의한 공통 팔레트를 사용합니다. */
+
+/* 왼쪽 전체를 현장 영상 카메라로 두고, 오른쪽에 번호판 인식 결과와 소독필증 작성을 세로로 배치합니다. */
+.hub-plate__workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  gap: 12px;
+  align-items: stretch;
+  min-height: 0;
+}
+
+.hub-plate__panel {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 10px;
+  min-height: 0;
+}
+
+.hub-plate__camera {
+  position: relative;
+  min-height: 360px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--brand);
+  color: white;
+}
+
+.hub-plate__camera-frame {
+  position: relative;
+  width: 100%;
+}
+
+.hub-plate__camera-frame img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* 밝거나 어두운 영상에서도 번호판 박스가 보이도록 실선과 어두운 외곽선을 함께 적용합니다. */
+.hub-plate__detection-box {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid #a3e635;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 80%);
+}
+
+/* 크게 보기에서는 기존 카드 자체를 뷰포트 위에 띄워 영상과 선택 번호판을 유지합니다. */
+.hub-plate__camera--expanded {
+  position: fixed;
+  z-index: 6;
+  inset: 12px;
+  min-height: 0;
+  box-shadow: 0 0 0 12px rgb(35 59 80 / 45%);
+}
+
+.hub-plate__camera--expanded .hub-plate__camera-frame {
+  width: min(100%, calc((100svh - 24px) * 1.5));
+}
+
+.hub-plate__camera-label,
+.hub-plate__camera-time,
+.hub-plate__camera-actions :is(button, a) {
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: rgb(20 28 38 / 81%);
+  color: white;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.hub-plate__camera-label {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+}
+
+.hub-plate__camera-label span {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-inline-end: 4px;
+  border-radius: 50%;
+  background: var(--status-normal);
+}
+
+.hub-plate__camera-label b {
+  padding-inline: 4px;
+  opacity: 0.7;
+}
+
+.hub-plate__camera-actions {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  gap: 4px;
+}
+
+.hub-plate__camera-actions :is(button, a) {
+  display: grid;
+  min-width: 32px;
+  min-height: 32px;
+  place-items: center;
+}
+
+.hub-plate__camera-actions svg {
+  width: 19px;
+  height: 19px;
+}
+
+.hub-plate__camera-actions button:disabled {
+  opacity: 0.65;
+}
+
+.hub-plate__camera-actions :is(button, a):focus-visible {
+  outline: 2px solid #a6c4d9;
+  outline-offset: -2px;
+}
+
+.hub-plate__camera-plate {
+  position: absolute;
+  top: 73%;
+  left: 52%;
+  padding: 2px 6px;
+  border: 3px solid var(--status-normal);
+  border-radius: 4px;
+  background: var(--status-warning);
+  color: var(--text-on-warning);
+  font-size: clamp(15px, 1.8vw, 25px);
+  font-weight: 850;
+  transform: translate(-50%, -50%);
+}
+
+.hub-plate__camera-plate--error {
+  border-color: var(--status-danger);
+}
+
+.hub-plate__camera-time {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+}
+
+.hub-plate__result-body {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  align-items: center;
+  padding: 8px 12px;
+}
+
+.hub-plate__number {
+  display: block;
+  padding: 4px 7px;
+  border: 4px double var(--auth-muted);
+  border-radius: 7px;
+  background: var(--auth-hover);
+  font-size: clamp(19px, 2.4vw, 34px);
+  font-weight: 850;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.hub-plate__correction {
+  min-width: 0;
+}
+
+/* 번호판 정정 입력칸은 기존 번호판 상자 모양을 유지해 레이아웃이 흔들리지 않게 합니다. */
+.hub-plate .hub-plate__number-input {
+  width: 100%;
+  min-height: 0;
+  padding: 4px 7px;
+  border: 4px double var(--brand);
+  border-radius: 7px;
+  background: var(--auth-surface);
+  color: inherit;
+  font-size: clamp(19px, 2.4vw, 34px);
+  font-weight: 850;
+  text-align: center;
+}
+
+.hub-plate__result-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-inline-start: auto;
+}
+
+.hub-plate__result-meta,
+.hub-plate__result-meta dd {
+  margin: 0;
+}
+
+.hub-plate__result-meta > div {
+  display: grid;
+  grid-template-columns: minmax(68px, auto) minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
+  border-bottom: 1px solid var(--vehicle-border);
+  font-size: 13px;
+}
+
+.hub-plate__result-meta dt {
+  color: var(--auth-label);
+  font-weight: 750;
+}
+
+.hub-plate__region-field {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.hub-plate__region-field label {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.hub-plate__region-field input[type='checkbox'] {
+  width: 15px;
+  min-height: 15px;
+  margin: 0;
+  accent-color: var(--vehicle-green);
+}
+
+/* 필증 표 안에서도 직접 입력할 수 있도록 테마 색과 작은 입력칸을 사용합니다.
+   공통 .vehicle-register input 규칙보다 높은 선택자로 크기와 여백을 맞춥니다. */
+.hub-plate .hub-plate__certificate-input {
+  width: min(100%, 220px);
+  min-height: 28px;
+  padding: 2px 8px;
+  border: 1px solid var(--vehicle-border);
+  border-radius: 5px;
+  background: var(--auth-surface);
+  color: inherit;
+  font: inherit;
+}
+
+/* 기타 체크 시 오른쪽에 바로 이어지도록 인라인 너비를 유지합니다. */
+.hub-plate__region-field .hub-plate__certificate-input {
+  flex: 1 1 110px;
+  width: min(100%, 160px);
+  min-height: 26px;
+}
+
+/* 기타 체크박스가 선택되기 전에는 비활성 상태로 표시해 입력 가능 여부를 구분합니다. */
+.hub-plate .hub-plate__certificate-input:disabled {
+  background: var(--ops-header);
+  color: var(--auth-muted);
+  opacity: 0.72;
+  cursor: not-allowed;
+}
+
+.hub-plate__print,
+.hub-plate__detail-button,
+.hub-plate__tag {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+.hub-plate__print {
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.hub-plate__detail-button {
+  padding: 4px 8px;
+  border: 1px solid var(--control-border, var(--auth-border));
+  border-radius: 6px;
+  background: var(--ops-header);
+  color: var(--auth-label);
+  font-weight: 650;
+}
+
+/* 어두운 카메라 배경 안에서는 밝은 버튼과 선택 상자로 글자 대비를 확보합니다. */
+.hub-plate__camera .hub-plate__detail-button,
+.hub-plate__camera select {
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--control-border, var(--auth-border));
+  border-radius: 7px;
+  background: var(--auth-surface);
+  color: var(--auth-label);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.hub-plate__camera .hub-plate__detail-button:enabled:hover {
+  background: var(--auth-hover);
+}
+
+.hub-plate__certificate-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-inline-start: auto;
+}
+
+.hub-plate__tag {
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.hub-plate__tag--blue {
+  background: var(--info-bg);
+  color: var(--info-text);
+}
+
+.hub-plate__tag svg,
+.hub-plate__detail-button svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* 화면과 인쇄가 모두 같은 필증 표를 사용합니다. */
+.hub-plate__certificate {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+}
+
+.hub-plate__paper {
+  margin: 8px;
+  overflow: auto;
+}
+
+.hub-plate__print-only {
+  display: none;
+}
+
+@media screen and (width > 1050px) {
+  /* 데스크톱에서는 카메라가 왼쪽 전체 높이를 차지하고, 오른쪽 소독필증 본문은 남는 높이에 맞춰 스크롤합니다. */
+  .hub-plate {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .hub-plate__workspace {
+    flex: 1 1 0;
+  }
+
+  .hub-plate__camera:not(.hub-plate__camera--expanded) {
+    height: 100%;
+    min-height: 0;
+  }
+
+  .hub-plate__paper {
+    padding: 12px 16px;
+  }
+
+  .hub-plate__paper > img {
+    width: min(36%, 100px);
+  }
+
+  .hub-plate__paper :is(th, td) {
+    padding-block: 5px;
+  }
+}
+
+@media (width <= 1050px) {
+  .hub-plate__workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (width <= 530px) {
+  .hub-plate__camera {
+    min-height: 240px;
+  }
+
+  .hub-plate__result-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 인쇄 시 헤더, 영상, 인식 결과를 제외하고 소독필증 카드만 페이지에 표시합니다. */
+@media print {
+  :where(body:has(.hub-plate__certificate))
+    :is(
+      .ops-sidebar,
+      .ops-header,
+      .ops-main > h1,
+      .hub-plate > .overview-intro,
+      .hub-plate__camera,
+      .hub-plate__result,
+      .hub-plate > [role='status']
+    ) {
+    display: none;
+  }
+
+  :where(body:has(.hub-plate__certificate)) :is(.ops-console, .hub-plate__workspace, .hub-plate__panel) {
+    display: block;
+    min-height: 0;
+    background: white;
+  }
+
+  .hub-plate__certificate {
+    border: 0;
+    background: white;
+    color: black;
+    box-shadow: none;
+  }
+
+  .hub-plate__paper {
+    background: white;
+  }
+
+  .hub-plate__certificate > .gps-panel__header,
+  .hub-plate__region-field {
+    display: none;
+  }
+
+  .hub-plate__print-only {
+    display: block;
+    font-weight: 700;
+  }
+}

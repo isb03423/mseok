@@ -1,0 +1,296 @@
+/* 차량번호와 경로 조건을 한곳에 두고 세부 조건을 펼쳐도 목록 카드 폭을 유지합니다. */
+.vehicle-tracks__criteria {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border-bottom: 1px solid var(--vehicle-border);
+}
+
+.vehicle-tracks__search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.vehicle-tracks__search .vehicle-register__plate-search:has(input:focus-visible),
+.vehicle-tracks__filter-button:focus-visible,
+.vehicle-tracks__filters :is(input, select):focus-visible {
+  outline: 2px solid var(--auth-focus);
+  outline-offset: -2px;
+}
+
+.vehicle-tracks .vehicle-tracks__filter-button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-inline: 8px;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.vehicle-tracks__filter-button svg {
+  width: 15px;
+  height: 15px;
+}
+
+.vehicle-tracks .vehicle-tracks__filter-button:where(:hover, [aria-expanded='true']) {
+  background: var(--auth-hover);
+}
+
+.vehicle-tracks__filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--vehicle-border);
+  border-radius: 8px;
+}
+
+.vehicle-tracks__filters label {
+  display: grid;
+  gap: 4px;
+  color: var(--auth-label);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.vehicle-tracks__filters label:has(input) {
+  grid-column: 1 / -1;
+}
+
+.vehicle-tracks__main {
+  display: grid;
+  grid-template-columns: minmax(0, 1.16fr) minmax(354px, 1.08fr) minmax(270px, 0.79fr);
+  grid-template-areas: 'map events catalog';
+  gap: 10px;
+}
+
+.vehicle-tracks__map-card,
+.vehicle-tracks__events,
+.vehicle-tracks__catalog {
+  display: flex;
+  flex-direction: column;
+}
+
+.vehicle-tracks__map-card {
+  grid-area: map;
+}
+
+.vehicle-tracks__events {
+  grid-area: events;
+}
+
+.vehicle-tracks__catalog {
+  grid-area: catalog;
+}
+
+/* 범례 위 지도가 작업 영역의 남는 높이를 채우도록 하고, 작은 화면에서도 지도 높이를 확보합니다. */
+.vehicle-tracks__map {
+  position: relative;
+  min-height: clamp(380px, 50vh, 540px);
+  flex: 1;
+  margin: 6px 6px 0;
+  overflow: hidden;
+  border-radius: 8px;
+}
+
+.vehicle-tracks__map > .kakao-map {
+  position: absolute;
+  inset: 0;
+}
+
+.vehicle-track-tone--start {
+  --track-tone: var(--status-normal);
+}
+
+.vehicle-track-tone--stop {
+  --track-tone: var(--chart-4);
+}
+
+.vehicle-track-tone--end {
+  --track-tone: var(--status-danger);
+}
+
+.vehicle-tracks__legend i {
+  width: 13px;
+  height: 13px;
+  border: 3px solid var(--track-tone);
+  border-radius: 50%;
+  background: var(--vehicle-panel);
+}
+
+.vehicle-tracks__legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px 14px;
+  padding: 7px 4px 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.vehicle-tracks__legend span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.vehicle-tracks__legend svg {
+  width: 17px;
+  height: 17px;
+  color: var(--track-tone);
+}
+
+.vehicle-tracks__legend .vehicle-tracks__legend-line {
+  width: 25px;
+  height: 4px;
+  border: 0;
+  border-radius: 3px;
+  background: var(--track-tone);
+}
+
+/* 카드 안의 검색창·안내 문구와 같은 좌우 여백(10px)을 두어 표가 카드 테두리에 붙지 않게 합니다. */
+.vehicle-tracks__table-area {
+  flex: 1 1 0;
+  min-height: 220px;
+  padding: 8px 10px 0;
+}
+
+.vehicle-tracks__table-area .app-data-table.el-table {
+  font-size: 13px;
+}
+
+.vehicle-tracks__table-area .app-data-table.el-table .cell {
+  padding-inline: 5px;
+}
+
+.vehicle-tracks__event-time {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.vehicle-tracks__catalog .vehicle-tracks__pagination {
+  margin-top: auto;
+  padding: 10px 4px;
+}
+
+.vehicle-tracks__sequence {
+  display: inline-flex;
+  min-width: 22px;
+  min-height: 22px;
+  justify-content: center;
+  align-items: center;
+  padding: 1px 5px;
+  border: 1px solid var(--track-tone);
+  border-radius: 20px;
+  color: var(--auth-label);
+  font-weight: 750;
+}
+
+.vehicle-tracks__sequence:where(.vehicle-track-tone--start, .vehicle-track-tone--end) {
+  background: var(--track-tone);
+  color: white;
+}
+
+.vehicle-tracks__notice {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: auto 8px 8px;
+  padding: 9px;
+  border-radius: 8px;
+  background: var(--vehicle-green-bg);
+  color: var(--vehicle-green);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+/* 이동 경로 화면의 확인 배지, 방패, 안내 문구는 테마의 주의색을 사용합니다. */
+.vehicle-tracks .vehicle-register__badge--pending,
+.vehicle-tracks .vehicle-tracks__mark--pending,
+.vehicle-tracks__notice--pending {
+  background: var(--status-warning-bg);
+  color: var(--status-warning);
+}
+
+.vehicle-tracks__notice svg {
+  width: 21px;
+  height: 21px;
+  flex: none;
+}
+
+.vehicle-tracks__empty {
+  margin: 0;
+  padding: 20px 12px;
+  color: var(--auth-muted);
+  text-align: center;
+}
+
+.vehicle-tracks__map-card .vehicle-tracks__empty {
+  display: grid;
+  min-height: 240px;
+  flex: 1;
+  align-content: center;
+  justify-items: center;
+  gap: 8px;
+}
+
+.vehicle-tracks__empty p {
+  margin: 0;
+}
+
+/* 등록 조회와 하단 여백을 맞추고, 남는 높이는 지도와 이벤트 목록이 있는 줄에 배분합니다. */
+@media (width > 1250px) {
+  .ops-workspace:has(> .ops-main > .vehicle-tracks),
+  .ops-main:has(> .vehicle-tracks),
+  .vehicle-register.vehicle-tracks {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .ops-main:has(> .vehicle-tracks),
+  .vehicle-register.vehicle-tracks,
+  .vehicle-tracks__main {
+    flex: 1;
+  }
+
+  .ops-main:has(> .vehicle-tracks) {
+    padding-block-end: 20px;
+  }
+
+  /* 데스크톱에서는 차량 목록·이벤트 카드가 지도 카드 높이를 넘지 않도록 고정해 검색 조건을 열어도 페이지 스크롤이 생기지 않게 합니다. */
+  .vehicle-tracks__catalog,
+  .vehicle-tracks__events {
+    height: 0;
+    min-height: 100%;
+  }
+
+  .vehicle-tracks__table-area {
+    min-height: 0;
+  }
+}
+
+/* 가로 공간이 줄면 지도와 차량 목록을 먼저 배치하고 이벤트 표에는 한 줄의 전체 폭을 줍니다. */
+@media (width < 1230px) {
+  .vehicle-tracks__main {
+    grid-template-columns: minmax(0, 1.35fr) minmax(270px, 1fr);
+    grid-template-areas: 'map catalog' 'events events';
+  }
+
+  .vehicle-tracks__notice {
+    margin-top: 8px;
+  }
+}
+
+/* 좁은 화면에서는 차량을 선택한 뒤 아래에서 지도와 이벤트를 읽을 수 있게 쌓습니다. */
+@media (width <= 960px) {
+  .vehicle-tracks__main {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'catalog' 'map' 'events';
+  }
+
+  .vehicle-tracks__map {
+    min-height: 340px;
+  }
+}

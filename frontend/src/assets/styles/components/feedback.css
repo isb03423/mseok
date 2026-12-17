@@ -1,0 +1,77 @@
+/* 입력 및 조회 오류와 알림에 공통 테마의 상태색을 사용합니다. */
+.inline-feedback {
+    color: var(--status-danger);
+    font-size: 0.875rem;
+}
+
+.inline-feedback__retry {
+    color: var(--auth-label);
+    text-decoration: underline;
+}
+
+/* 데이터 로딩 시 본문 레이아웃이 밀리지 않도록 화면 중앙 모달과 회색 배경으로 표시합니다. */
+.loading-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: grid;
+    place-items: center;
+    background: rgb(20 28 38 / 38%);
+    cursor: wait;
+}
+
+.loading-modal__box {
+    display: grid;
+    place-items: center;
+    padding: 20px;
+    border: 1px solid var(--auth-border);
+    border-radius: 12px;
+    background: var(--auth-surface);
+    box-shadow: 0 12px 32px rgb(20 28 38 / 18%);
+}
+
+.app-theme .el-message,
+.app-theme .el-notification {
+    max-inline-size: calc(100vw - 2rem);
+    overflow-wrap: anywhere;
+
+    --el-bg-color-overlay: var(--auth-surface);
+    --el-border-color-lighter: var(--auth-border);
+    --el-text-color-primary: var(--auth-label);
+    --el-text-color-regular: var(--auth-label);
+    --el-text-color-secondary: var(--auth-muted);
+    --el-text-color-placeholder: var(--auth-muted);
+    --el-color-success: var(--status-normal);
+    --el-color-success-light-8: var(--auth-border);
+    --el-color-success-light-9: var(--auth-surface);
+    --el-color-warning: var(--status-warning);
+    --el-color-warning-light-8: var(--auth-border);
+    --el-color-warning-light-9: var(--auth-surface);
+    --el-color-danger: var(--status-danger);
+    --el-color-danger-light-8: var(--auth-border);
+    --el-color-danger-light-9: var(--auth-surface);
+    --el-color-error: var(--status-danger);
+    --el-color-error-light-8: var(--auth-border);
+    --el-color-error-light-9: var(--auth-surface);
+    --el-color-info: var(--info-text);
+    --el-color-info-light-8: var(--auth-border);
+    --el-color-info-light-9: var(--auth-surface);
+}
+
+.app-theme .el-message__content {
+    color: var(--auth-label);
+}
+
+/* 인증·작업 안내는 인쇄하는 소독필증에 들어가지 않게 합니다. */
+@media print {
+    .app-theme :is(.el-message, .el-notification, .loading-icon, .loading-modal, .inline-feedback) {
+        display: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .app-theme .el-message,
+    .app-theme .el-notification {
+        transition: none;
+    }
+}

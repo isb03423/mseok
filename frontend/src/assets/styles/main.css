@@ -1,0 +1,1448 @@
+/* Pretendard를 불러옵니다. 브라우저는 화면에 필요한 글자 묶음만 내려받습니다. */
+@import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css');
+
+/* 공통 글꼴과 색상 변수입니다. 여러 화면에서 같은 색을 사용하도록 변수 이름으로 참조합니다. */
+:root,
+.app-theme {
+  font-family: 'Pretendard Variable', sans-serif;
+  color: #222b35;
+  line-height: 1.4;
+
+  --auth-background: #f5f6f8;
+  --auth-surface: #fff;
+  --auth-border: #dfe4e9;
+  --control-border: light-dark(#8995a3, #627488);
+  --auth-muted: #667481;
+  --auth-label: #465362;
+  --auth-action: #233b50;
+  --auth-action-hover: #34546d;
+  --auth-placeholder: var(--auth-muted);
+  --auth-error: var(--status-danger);
+  --auth-hover: #edf0f3;
+  --auth-focus: #426e8c;
+
+  /* 현재 모드에 맞춰 상태, 그래프, 비활성 버튼이 같은 팔레트를 사용합니다. */
+  --brand: #233b50;
+  --selected-menu: #34546d;
+  --text-disabled: light-dark(#8994a0, #6f7d8c);
+  --text-inverse: light-dark(#fff, #141c26);
+  --button-disabled: light-dark(#e1e5e9, #354353);
+  --button-disabled-text: var(--auth-muted);
+  --status-normal: light-dark(#2d6a52, #65b394);
+  --status-warning: light-dark(#c18b39, #e0b05c);
+  --status-danger: light-dark(#a63232, #e37878);
+  --status-unknown: #a0aab5;
+  --status-normal-bg: color-mix(in srgb, var(--status-normal) 16%, var(--auth-surface));
+  --status-warning-bg: color-mix(in srgb, var(--status-warning) 20%, var(--auth-surface));
+  --status-danger-bg: color-mix(in srgb, var(--status-danger) 16%, var(--auth-surface));
+  --status-unknown-bg: color-mix(in srgb, var(--status-unknown) 18%, var(--auth-surface));
+  --text-on-warning: light-dark(#222b35, var(--text-inverse));
+  --status-warning-text: light-dark(#82520e, var(--status-warning));
+  --chart-1: light-dark(#a6c4d9, #c1d9ea);
+  --chart-2: light-dark(#7fa7c2, #a6c4d9);
+  --chart-4: light-dark(#426e8c, #659bbc);
+  --chart-5: light-dark(#31536f, #4f82a5);
+  --chart-6: light-dark(#233b50, #426e8c);
+  --chart-purple: light-dark(#8c7b9e, #b3a0c8);
+  --chart-teal: light-dark(#398d91, #65b6ba);
+  --info-text: light-dark(var(--chart-5), var(--chart-2));
+  --info-bg: color-mix(in srgb, var(--chart-4) 16%, var(--auth-surface));
+  --scrollbar-thumb: #7b8896;
+  --scrollbar-track: transparent;
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23465362' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+
+/* color-scheme은 체크박스, 선택 상자 등 브라우저 기본 요소도 현재 테마에 맞춰 그리게 합니다. */
+.app-theme {
+  color-scheme: light;
+}
+
+/* App.vue가 data-theme을 변경하면 이 블록의 색상 변수가 라이트 모드 값을 덮어씁니다. */
+.app-theme[data-theme='dark'] {
+  color-scheme: dark;
+  color: #e8edf2;
+
+  --auth-background: #141c26;
+  --auth-surface: #1e2936;
+  --auth-border: #354353;
+  --auth-muted: #9caaba;
+  --auth-label: #c5d0db;
+  --auth-action: #34546d;
+  --auth-action-hover: #426e8c;
+  --auth-hover: #283747;
+  --auth-focus: #a6c4d9;
+  --scrollbar-thumb: #6f849a;
+  --scrollbar-track: transparent;
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23c5d0db' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+
+/* 전환 버튼의 위치는 로그인 카드의 오른쪽 위를 기준으로 잡습니다. */
+.app-theme__toggle {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 8px;
+  inset-inline-end: 12px;
+  min-height: 36px;
+  padding: 4px 12px;
+  border: 1px solid var(--control-border);
+  border-radius: 8px;
+  background: var(--auth-surface);
+  color: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.app-theme__toggle:hover {
+  background: var(--auth-hover);
+}
+
+/* 앱 전체 스크롤바를 얇고 테마에 맞는 색으로 통일해 기본 브라우저 스크롤바가 튀지 않게 합니다. */
+:where(.app-theme, .app-theme *) {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+/* 표준 scrollbar-color를 지원하지 않는 구형 WebKit 브라우저용 폴백입니다. */
+@supports not (scrollbar-color: auto) {
+  :where(.app-theme, .app-theme *)::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  :where(.app-theme, .app-theme *)::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background: var(--scrollbar-thumb);
+  }
+
+  :where(.app-theme, .app-theme *)::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+}
+
+/* box-sizing을 지정하면 요소의 지정 너비에 여백과 테두리가 포함되어 좁은 화면에서 계산이 쉬워집니다. */
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+/* 한국어 제목과 버튼 문구가 단어 중간에서 어색하게 끊기지 않도록 줄바꿈 기준을 맞춥니다. */
+:is(h1, h2, h3, button, .ops-header__profile, .overview-intro) {
+  word-break: keep-all;
+}
+
+/* 키보드로 탭을 이동할 때 포커스 테두리가 실제 박스 외곽과 모서리에 맞도록 표시합니다. */
+:focus-visible {
+  outline: 2px solid var(--auth-focus);
+  outline-offset: 0;
+}
+
+/* 테두리가 있는 버튼과 입력 컨트롤은 강조 테두리를 박스 안쪽 외곽에 맞춰 크기·배치를 유지합니다. */
+:where(button, input:not([type='checkbox'], [type='radio']), select, textarea):focus-visible {
+  outline: 2px solid var(--auth-focus);
+  outline-offset: -2px;
+}
+
+:where(input:not([type='checkbox'], [type='radio']), select, textarea):focus-visible {
+  border-color: var(--auth-focus);
+}
+
+/* 관리자와 운전자 화면에서 공유하는 페이지 배경과 중앙 정렬입니다. */
+.admin-auth {
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  padding: 32px 16px;
+  background: var(--auth-background);
+}
+
+/* 카드 위쪽에 모드 버튼 공간을 확보해 일반 데스크톱에서도 스크롤 없이 주요 버튼이 보이게 합니다. */
+.admin-auth__panel {
+  position: relative;
+  width: min(100%, 720px);
+  min-height: min(700px, calc(100svh - 64px));
+  padding: 44px var(--auth-panel-inset) 24px;
+  border: 1px solid var(--auth-border);
+  border-radius: 5px;
+  background: var(--auth-surface);
+
+  --auth-panel-inset: 59px;
+}
+
+/* 패널보다 살짝 작게 표시하고 폼보다 넓은 영역에서 로고를 가운데 정렬합니다. */
+.auth-brand {
+  display: block;
+  flex: none;
+  width: calc(90% + 1.8 * var(--auth-panel-inset));
+  height: auto;
+  margin: 0 0 16px;
+  margin-inline-start: calc(5% - 0.9 * var(--auth-panel-inset));
+}
+
+.admin-auth h1 {
+  margin: 0;
+  font-size: 40px;
+  line-height: 1.2;
+}
+
+.admin-auth h1:where(:focus) {
+  outline: none;
+}
+
+.admin-auth__subtitle {
+  margin: 8px 0 0;
+  color: var(--auth-muted);
+  font-size: 20px;
+  font-weight: 500;
+}
+
+/* 라벨과 입력란을 세로로 놓습니다. min-width: 0은 열이 좁아질 때 입력란이 넘치는 것을 줄입니다. */
+.admin-auth__field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--auth-label);
+  font-size: 18px;
+}
+
+.admin-auth__field input,
+.admin-auth__request {
+  width: 100%;
+  min-width: 0;
+  height: 60px;
+  padding: 0 21px;
+  border: 2px solid var(--control-border);
+  border-radius: 20px;
+  background: transparent;
+  color: inherit;
+  font-size: 20px;
+}
+
+.admin-auth__field input::placeholder {
+  color: var(--auth-placeholder);
+  opacity: 1;
+}
+
+/* 주요 작업 버튼입니다. 보조 버튼은 같은 크기를 사용하고 배경과 테두리만 바꿉니다. */
+.admin-auth__action {
+  width: 100%;
+  min-height: 60px;
+  padding: 10px;
+  border: 1px solid var(--auth-action);
+  border-radius: 5px;
+  background: var(--auth-action);
+  color: #fff;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.admin-auth__action--secondary {
+  border-color: var(--control-border);
+  background: transparent;
+  color: inherit;
+}
+
+.admin-auth__login {
+  margin-top: 34px;
+}
+
+.admin-auth__login .admin-auth__field + .admin-auth__field {
+  margin-top: 31px;
+}
+
+.admin-auth__choice {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--auth-muted);
+  font-size: 18px;
+}
+
+.admin-auth__choice input {
+  margin: 0;
+  accent-color: var(--auth-action);
+}
+
+.admin-auth__remember {
+  margin: 20px 0 19px;
+}
+
+/* 자격 증명이 틀린 경우에만 붙는 클래스입니다. 일반 입력 안내는 message 스타일을 사용합니다. */
+.admin-auth__error {
+  margin: 8px 0 0;
+  color: var(--auth-error);
+}
+
+.admin-auth__links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 17px;
+}
+
+.admin-auth__links button,
+.admin-auth__back {
+  padding: 2px 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--auth-muted);
+  font-weight: 700;
+}
+
+.admin-auth__links button {
+  font-size: 20px;
+}
+
+.admin-auth__note {
+  /* 계정 안내와 테스트 계정 메뉴가 PASS 카드와 같은 높이 안에 들어오도록 여백을 줄입니다. */
+  margin: 12px 0 0;
+  text-align: center;
+  color: var(--auth-muted);
+  font-size: 20px;
+}
+
+/* 회원가입과 계정 복구에 공통으로 쓰는 폼입니다. 입력 항목을 일정 간격으로 배치합니다. */
+.admin-auth__identity {
+  display: grid;
+  gap: 17px;
+  margin-top: 20px;
+}
+
+.admin-auth__identity fieldset {
+  margin: 0 0 8px;
+  padding: 0;
+  border: 0;
+}
+
+.admin-auth__identity legend {
+  margin-bottom: 4px;
+  padding: 0;
+  color: var(--auth-label);
+  font-weight: 700;
+}
+
+.admin-auth__identity fieldset .admin-auth__choice + .admin-auth__choice {
+  margin-top: 5px;
+}
+
+.admin-auth__name--with-id,
+.admin-auth__verification {
+  display: grid;
+  gap: 10px;
+}
+
+/* 아이디 안내 공간이 성명 칸을 늘리지 않도록 두 입력 항목을 위쪽에서 맞춥니다. */
+.admin-auth__name--with-id {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: start;
+}
+
+.admin-auth__verification {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+}
+
+.admin-auth__request {
+  padding: 0 11px;
+  color: var(--auth-muted);
+}
+
+/* 입력란만 너비를 줄여 좁은 카드에서도 중복확인 문구가 한 줄로 보이게 합니다. */
+.admin-auth__id-check {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+}
+
+.admin-auth__id-check .admin-auth__request {
+  white-space: nowrap;
+}
+
+.admin-auth__id-result {
+  /* 결과 한 줄의 높이를 미리 확보해 입력란 위치를 유지합니다. */
+  min-block-size: 1lh;
+  font-size: 14px;
+}
+
+/* 아이디 열이 좁을 때는 결과가 두 줄로 줄바꿈될 공간을 확보합니다. */
+@media (370px < width <= 480px) {
+  .admin-auth__id-result {
+    min-block-size: 2lh;
+  }
+}
+
+.admin-auth__identity .admin-auth__action {
+  margin-top: 7px;
+}
+
+.admin-auth__back {
+  display: block;
+  margin: 10px auto 0;
+}
+
+/* 아이디 찾기와 재설정 완료에 공유하는 확인 영역입니다. */
+.admin-auth__result {
+  margin-top: 61px;
+  text-align: center;
+  font-size: 18px;
+}
+
+.admin-auth__check {
+  display: grid;
+  place-items: center;
+  width: 67px;
+  height: 67px;
+  margin: auto;
+  border: 5px solid currentcolor;
+  border-radius: 50%;
+  color: var(--auth-label);
+  font-size: 48px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.admin-auth__result p {
+  margin: 13px 0 0;
+}
+
+.admin-auth__result .admin-auth__subtitle {
+  font-size: inherit;
+}
+
+.admin-auth__masked {
+  display: grid;
+  place-items: center;
+  min-height: 100px;
+  margin: 32px 0 0;
+  border-radius: 5px;
+  background: var(--auth-border);
+  font-size: 24px;
+  font-weight: 700;
+}
+
+.admin-auth__result-actions {
+  display: grid;
+  gap: 31px;
+  margin-top: 69px;
+}
+
+/* 앞 두 행은 비밀번호 입력란입니다. 남은 공간을 마지막 행이 채우고 버튼을 아래쪽에 둡니다. */
+.admin-auth__change {
+  display: grid;
+  grid-template-rows: auto auto 1fr;
+  gap: 28px;
+  min-height: 505px;
+  margin-top: 25px;
+}
+
+.admin-auth__change .admin-auth__action {
+  align-self: end;
+}
+
+.admin-auth__panel--changed .admin-auth__result {
+  margin-top: 119px;
+}
+
+.admin-auth__panel--changed .admin-auth__action {
+  margin-top: 184px;
+}
+
+.admin-auth__message {
+  margin: 12px 0 0;
+  color: var(--auth-muted);
+  text-align: center;
+}
+
+/* 보조 버튼은 본문 글자색을 쓰므로 커서를 올려도 밝기 차이가 유지되는 배경을 씁니다. */
+.admin-auth__action--secondary:enabled:hover,
+.admin-auth__request:hover {
+  background: var(--auth-hover);
+}
+
+.admin-auth__links button:where(:hover),
+.admin-auth__back:hover {
+  text-decoration: underline;
+}
+
+:where(.admin-auth__panel--changed) .admin-auth__result p {
+  margin-top: 36px;
+}
+
+/* 화면이 좁아지면 여백과 글자 크기를 줄이고 필요한 입력란을 다음 줄로 옮깁니다. */
+@media (width <= 680px) {
+  .admin-auth {
+    padding: 16px 12px;
+  }
+
+  .admin-auth__panel {
+    min-height: min(650px, calc(100svh - 32px));
+    padding-bottom: 28px;
+
+    --auth-panel-inset: 20px;
+  }
+
+  .admin-auth h1 {
+    font-size: 32px;
+  }
+
+  .admin-auth__subtitle,
+  .admin-auth__note,
+  .admin-auth__links button {
+    font-size: 17px;
+  }
+
+  .admin-auth__field,
+  .admin-auth__choice {
+    font-size: 16px;
+  }
+
+  .admin-auth__field input,
+  .admin-auth__request {
+    height: 52px;
+    padding: 0 12px;
+    border-radius: 15px;
+    font-size: 16px;
+  }
+
+  .admin-auth__action {
+    min-height: 52px;
+    font-size: 17px;
+  }
+
+  .admin-auth__note {
+    margin-top: 40px;
+  }
+
+  .admin-auth__verification {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .admin-auth__verification .admin-auth__field:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .admin-auth__change {
+    min-height: 0;
+  }
+
+  .admin-auth__panel--changed .admin-auth__result {
+    margin-top: 65px;
+  }
+
+  .admin-auth__panel--changed .admin-auth__action {
+    margin-top: 75px;
+  }
+
+  .admin-auth__result-actions {
+    gap: 16px;
+    margin-top: 40px;
+  }
+}
+
+/* 아주 좁은 화면에서는 나란히 놓인 입력란과 카드를 한 열로 바꿉니다. */
+@media (width <= 370px) {
+  .admin-auth__name--with-id {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 운전자 화면은 로그인 패널을 재사용하고, 내용을 위에서 아래로 쌓습니다. */
+.driver-panel {
+  display: flex;
+  flex-direction: column;
+
+  --driver-select-inset: 20px;
+}
+
+.driver-panel h2 {
+  font-size: 28px;
+  line-height: 1.25;
+}
+
+.driver-intro {
+  margin-top: 55px;
+  text-align: center;
+}
+
+.driver-intro h2 {
+  margin: 39px 0 0;
+}
+
+.driver-intro p,
+.driver-note {
+  color: var(--auth-muted);
+  font-size: 20px;
+  text-align: center;
+}
+
+.driver-intro p {
+  margin: 23px 0 0;
+}
+
+.driver-note {
+  margin: 9px 0 0;
+}
+
+.driver-shield,
+.driver-phone {
+  display: grid;
+  place-items: center;
+  margin-inline: auto;
+}
+
+/* light-dark()는 현재 color-scheme에 맞춰 아이콘 배경과 색을 선택합니다. */
+.driver-shield {
+  width: 141px;
+  height: 141px;
+  border-radius: 50%;
+  background: var(--status-normal-bg);
+  color: var(--status-normal);
+}
+
+.driver-phone {
+  position: relative;
+  width: 79px;
+  height: 129px;
+  border: 4px solid currentcolor;
+  border-radius: 21px;
+}
+
+/* ::after는 별도의 HTML 태그 없이 휴대전화 그림에 작은 홈 버튼을 추가합니다. */
+.driver-phone::after {
+  position: absolute;
+  bottom: 17px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: currentcolor;
+  content: '';
+}
+
+:where(.driver-panel--pass) .driver-intro p:where(:first-of-type) {
+  margin-top: 40px;
+}
+
+/* 첫 화면에는 버튼 아래 안내문이 있어 버튼 위 여백을 줄여 카드 높이를 맞춥니다. */
+.driver-intro__actions {
+  display: grid;
+  gap: 31px;
+  margin-top: 16px;
+}
+
+.driver-panel--pass .driver-intro__actions {
+  margin-top: 30px;
+}
+
+.driver-panel .admin-auth__back {
+  align-self: center;
+}
+
+.driver-panel select {
+  --select-inset: var(--driver-select-inset);
+
+  width: 100%;
+  min-width: 0;
+  height: 60px;
+  padding-inline: var(--driver-select-inset);
+  border: 3px solid var(--auth-border);
+  border-radius: 20px;
+  background: var(--auth-surface);
+  color: var(--auth-label);
+  font: inherit;
+  font-size: 20px;
+}
+
+.driver-registration {
+  gap: 11px;
+  margin-top: 17px;
+}
+
+/* 기본 선택 상자는 유지하고, 화살표 위치만 글자의 왼쪽 여백과 맞춥니다. */
+.driver-registration__type {
+  position: relative;
+  display: grid;
+}
+
+.driver-registration__type select {
+  appearance: none;
+  padding-inline-end: calc(var(--driver-select-inset) + 24px);
+}
+
+.driver-registration__type-arrow {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: calc(var(--driver-select-inset) + 3px);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.driver-registration fieldset {
+  margin-block: 4px 6px;
+}
+
+.driver-registration legend {
+  font-size: 18px;
+}
+
+.driver-registration .admin-auth__action {
+  margin-top: 15px;
+}
+
+.driver-complete .driver-note {
+  margin-top: 24px;
+  font-size: 18px;
+}
+
+.driver-plate {
+  align-content: center;
+  gap: 4px;
+  margin-block: 73px 69px;
+}
+
+.driver-plate span {
+  color: var(--auth-label);
+  font-size: 18px;
+  font-weight: 500;
+}
+
+.driver-vehicles__title {
+  margin: 34px 0 15px;
+}
+
+.driver-vehicles__list {
+  display: grid;
+  gap: 14px;
+}
+
+/* 위쪽 자동 여백이 남는 높이를 채워 차량 추가 버튼을 패널 하단 쪽으로 보냅니다. */
+.driver-vehicles__footer {
+  margin-top: auto;
+  padding-top: 32px;
+}
+
+/* 긴 차량 정보도 카드 안에서 줄바꿈되도록 테두리와 여백을 설정합니다. */
+.driver-vehicle {
+  padding: 16px clamp(12px, 5vw, 35px) 10px;
+  border: 1px solid var(--auth-border);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.driver-vehicle__heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.driver-vehicle h3 {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 600;
+}
+
+.driver-vehicle p {
+  margin: 3px 0 12px;
+  color: var(--auth-muted);
+  font-size: 20px;
+  font-weight: 500;
+}
+
+.driver-vehicle__actions,
+.driver-certificate__actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 13px;
+}
+
+.driver-vehicle__actions .admin-auth__action {
+  min-height: 38px;
+  padding: 4px;
+  color: var(--auth-muted);
+  font-size: clamp(14px, 4vw, 20px);
+}
+
+.driver-badge {
+  padding: 3px 12px;
+  border-radius: 12px;
+  background: var(--status-normal-bg);
+  color: var(--status-normal);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.driver-panel--certificate {
+  padding-bottom: 10px;
+}
+
+.driver-certificate__select {
+  margin: 7px 0;
+}
+
+/* 거점 미리보기의 로고, 방패, 상세 표를 운전자 조회에서도 같은 위치에 표시합니다. */
+.disinfection-certificate {
+  position: relative;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--status-normal);
+  border-radius: 9px;
+  background: var(--auth-surface);
+}
+
+.disinfection-certificate > img {
+  display: block;
+  width: min(36%, 133px);
+  height: auto;
+}
+
+.disinfection-certificate__shield {
+  position: absolute;
+  inset-block-start: 8px;
+  inset-inline-end: 13px;
+  width: 61px;
+  height: 61px;
+  color: color-mix(in srgb, var(--status-normal) 31%, transparent);
+  pointer-events: none;
+}
+
+.disinfection-certificate .disinfection-certificate__title {
+  margin: 1px 0 9px;
+  font-size: clamp(24px, 2.45vw, 34px);
+  font-weight: 850;
+  letter-spacing: 0.12em;
+  text-align: center;
+}
+
+.disinfection-certificate table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: start;
+  font-size: clamp(11px, 0.94vw, 14px);
+}
+
+.disinfection-certificate :is(th, td) {
+  padding: 5px 6px;
+  border-block-end: 1px solid var(--auth-border);
+  overflow-wrap: anywhere;
+}
+
+.disinfection-certificate th {
+  width: 34%;
+  background: var(--auth-hover);
+  font-weight: 750;
+}
+
+.disinfection-certificate__notice {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  margin: 9px 0 0;
+  padding: 7px;
+  border-radius: 7px;
+  background: var(--status-normal-bg);
+  color: var(--auth-label);
+  font-size: 13px;
+}
+
+.disinfection-certificate__notice svg {
+  flex: none;
+}
+
+.driver-certificate__actions {
+  grid-template-columns: auto minmax(0, 1fr);
+  margin-top: 10px;
+}
+
+.driver-history__select {
+  margin: 75px 0 15px;
+}
+
+/* 카드 전체를 버튼으로 사용해 날짜나 시설명 어디를 눌러도 상세가 열리게 합니다. */
+.driver-history__record {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 8px;
+  align-items: center;
+  min-height: 100px;
+  margin-bottom: 15px;
+  padding: 10px 22px;
+  border: 3px solid var(--auth-border);
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  font-size: 20px;
+}
+
+.driver-history__record:hover {
+  background: var(--auth-hover);
+}
+
+.driver-history__site {
+  color: var(--auth-muted);
+}
+
+.driver-history__record span:last-child {
+  justify-self: end;
+  color: var(--auth-muted);
+  font-size: 24px;
+}
+
+/* 화면이 좁아지면 여백과 글자 크기를 줄이고 필요한 입력란을 다음 줄로 옮깁니다. */
+@media (width <= 680px) {
+  .driver-intro,
+  .driver-history__select {
+    margin-top: 35px;
+  }
+
+  .driver-intro__actions,
+  .driver-panel--pass .driver-intro__actions {
+    gap: 14px;
+    margin-top: 35px;
+  }
+
+  .driver-panel select {
+    height: 52px;
+    border-radius: 15px;
+    font-size: 16px;
+  }
+
+  .driver-panel {
+    --driver-select-inset: 12px;
+  }
+
+  .driver-intro p,
+  .driver-note,
+  .driver-history__record {
+    font-size: 17px;
+  }
+
+  .driver-plate {
+    margin-block: 36px;
+  }
+
+  .driver-certificate__actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* 데스크톱 콘솔은 240px 사이드바와, 남은 너비를 채우는 작업 영역의 두 열로 구성합니다. */
+.ops-console {
+  display: grid;
+  min-height: 100svh;
+  grid-template-columns: 240px minmax(0, 1fr);
+  background: var(--auth-background);
+
+  --ops-sidebar: var(--brand);
+  --ops-sidebar-text: light-dark(#c5d0db, #aab9c8);
+  --ops-header: var(--auth-hover);
+}
+
+/* 화면이 스크롤되어도 메뉴는 위에 붙어 있고, 메뉴가 길어져도 하단 로그아웃 영역은 항상 보입니다. */
+.ops-sidebar {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100svh;
+  overflow: hidden;
+  background: var(--ops-sidebar);
+  color: var(--ops-sidebar-text);
+}
+
+.ops-sidebar button,
+.ops-header button {
+  display: flex;
+  align-items: center;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+}
+
+.ops-sidebar__brand {
+  width: 100%;
+  padding: 0;
+}
+
+/* 사이드바 메뉴 위치를 유지하면서 로고의 표시 크기만 10% 줄입니다. */
+.ops-sidebar__brand img {
+  display: block;
+  width: 90%;
+  height: auto;
+  margin-inline: auto;
+  scale: 0.9;
+}
+
+/* 어두운 네이비 사이드바에서도 3:1 이상 대비를 유지하는 슬레이트 톤 얇은 스크롤바를 사용합니다. */
+.ops-sidebar__nav {
+  --scrollbar-thumb: #7899b3;
+  --scrollbar-track: transparent;
+
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-top: 16px;
+}
+
+.ops-sidebar__group {
+  margin-top: 11px;
+}
+
+.ops-sidebar__row {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 48px;
+  gap: 10px;
+  padding: 8px 13px;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.ops-sidebar__nav > .ops-sidebar__row {
+  margin-bottom: 13px;
+}
+
+.ops-sidebar__row svg {
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
+  stroke-width: 1.65;
+}
+
+.ops-sidebar__subrow {
+  width: 100%;
+  min-height: 33px;
+  padding: 4px 13px 4px 49px;
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.ops-sidebar button:where(:hover),
+.ops-sidebar button[aria-current='page'] {
+  background: var(--selected-menu);
+  color: white;
+}
+
+/* 메뉴 목록이 길어도 화면모드 전환과 로그아웃 버튼은 사이드바 하단에 고정합니다. */
+.ops-sidebar__footer {
+  display: grid;
+  flex-shrink: 0;
+  gap: 4px;
+  padding-block: 12px 14px;
+  border-top: 1px solid rgb(255 255 255 / 12%);
+}
+
+.ops-sidebar-backdrop {
+  display: none;
+}
+
+.ops-placeholder {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  margin-top: 12px;
+  padding: 20px;
+}
+
+.ops-placeholder p {
+  margin: 0;
+  color: var(--auth-muted);
+}
+
+.ops-confirm-dialog {
+  width: min(420px, calc(100vw - 32px));
+  padding: 20px;
+  color: inherit;
+}
+
+.ops-confirm-dialog::backdrop {
+  background: rgb(20 28 38 / 48%);
+}
+
+.ops-confirm-dialog h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.ops-confirm-dialog p {
+  margin: 10px 0 16px;
+  color: var(--auth-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.ops-workspace {
+  min-width: 0;
+}
+
+/* 시계, 알림, 계정 버튼을 오른쪽에 모읍니다. 팝업 위치를 계산할 때 헤더를 기준으로 삼습니다. */
+.ops-header {
+  position: relative;
+  display: flex;
+  min-height: 50px;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 16px;
+  padding-inline: 16px;
+  background: var(--ops-header);
+  color: var(--auth-label);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.ops-header svg {
+  width: 23px;
+  height: 23px;
+}
+
+/* 숫자의 너비를 일정하게 두어 시각이 갱신될 때 글자 배열이 흔들리지 않도록 합니다. */
+.ops-header__clock {
+  min-width: 180px;
+  padding: 6px 12px;
+  border: 1px solid var(--auth-border);
+  border-radius: 5px;
+  background: var(--auth-surface);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.ops-header__profile {
+  gap: 8px;
+}
+
+.ops-header__profile .ops-header__chevron {
+  width: 17px;
+  height: 17px;
+}
+
+.ops-header .ops-header__mobile {
+  display: none;
+  margin-inline-end: auto;
+}
+
+.ops-header :is(.ops-header__mobile, .ops-header__bell, .ops-header__profile) {
+  border-radius: 6px;
+}
+
+/* 알림·계정 팝업은 작업 영역 위로 띄워 여닫을 때 본문 위치가 움직이지 않도록 합니다. */
+.ops-header__popover {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: calc(100% + 5px);
+  inset-inline-end: 16px;
+  min-width: 190px;
+  padding: 14px;
+  border: 1px solid var(--auth-border);
+  border-radius: 6px;
+  background: var(--auth-surface);
+}
+
+.ops-header__popover p {
+  margin-block: 5px;
+}
+
+.ops-header__popover button {
+  padding: 6px 0;
+  border-radius: 4px;
+  text-decoration: underline;
+}
+
+.ops-main {
+  /* 두 관리자 화면의 본문을 같은 좌우 여백에 맞추고, 좁은 화면에서는 여백을 줄입니다. */
+  padding-block: 22px;
+  padding-inline: clamp(12px, 1.8vw, 28px);
+}
+
+.ops-main h1 {
+  margin: 0;
+  font-size: 28px;
+}
+
+/* 메뉴 전환 시 접근성용 프로그램 포커스가 제목에 파란 테두리를 남기지 않게 합니다. */
+.ops-main > h1:where(:focus) {
+  outline: none;
+}
+
+/* 두 관리자 화면의 업무 표는 머리글과 본문을 가로·세로 가운데에 맞춥니다. */
+@media screen {
+  .ops-main table :is(th, td) {
+    text-align: center;
+    vertical-align: middle;
+  }
+
+  /* 필증은 항목명은 가운데에 두고 오른쪽 값 열만 왼쪽에서 읽도록 정렬합니다. */
+  .ops-main .disinfection-certificate td {
+    text-align: start;
+  }
+
+  /* 호버와 선택에 같은 배경색을 사용합니다. 고정 열도 행의 색을 물려받으며 로딩 모달 중에는 호버 잔상을 숨깁니다. */
+  :is(.vehicle-register__table, .overview-table)
+    tbody > tr:is(
+      .vehicle-register__selected,
+      .facility-overview__selected,
+      .violation-row--selected,
+      .hub-issue__selected,
+      .hub-detections__selected,
+      .hub-equipment__selected
+    ),
+  body:not(:has(.loading-modal))
+    :is(.vehicle-register__table, .overview-table)
+    tbody > tr:hover:not(:has(> td:only-child[colspan])) {
+    --ops-grid-row-bg: var(--auth-hover);
+
+    background-color: var(--ops-grid-row-bg);
+    transition: none;
+  }
+}
+
+/* 노트북처럼 세로가 낮은 데스크톱 화면에서도 사이드바 전체가 스크롤 없이 한눈에 들어오게 조정합니다. */
+@media (width > 720px) and (height < 900px) {
+  .ops-sidebar__nav {
+    padding-top: 8px;
+  }
+
+  .ops-sidebar__group {
+    margin-top: 6px;
+  }
+
+  .ops-sidebar__row {
+    min-height: 38px;
+    padding: 5px 13px;
+    font-size: 16px;
+  }
+
+  .ops-sidebar__nav > .ops-sidebar__row {
+    margin-bottom: 6px;
+  }
+
+  .ops-sidebar__row svg {
+    flex-basis: 21px;
+    width: 21px;
+    height: 21px;
+  }
+
+  .ops-sidebar__subrow {
+    min-height: 28px;
+    padding: 3px 13px 3px 44px;
+    font-size: 14px;
+  }
+
+  .ops-sidebar__footer {
+    gap: 2px;
+    padding-block: 8px 10px;
+  }
+}
+
+@media (width > 720px) and (height < 760px) {
+  .ops-sidebar__brand img {
+    width: 78%;
+  }
+
+  .ops-sidebar__group {
+    margin-top: 3px;
+  }
+
+  .ops-sidebar__row {
+    min-height: 33px;
+    padding: 4px 13px;
+    font-size: 15px;
+  }
+
+  .ops-sidebar__subrow {
+    min-height: 24px;
+    padding: 2px 13px 2px 42px;
+    font-size: 13px;
+  }
+}
+
+/* 모바일에서는 두 열을 한 열로 바꾸고, 사이드바를 메뉴 버튼으로 여는 방식으로 표시합니다. */
+@media (width <= 720px) {
+  .ops-console {
+    display: block;
+  }
+
+  .ops-sidebar {
+    position: fixed;
+    z-index: 3;
+    inset-block-start: 50px;
+    inset-inline-start: 0;
+    display: none;
+    width: min(240px, 90vw);
+    height: calc(100svh - 50px);
+  }
+
+  .ops-sidebar--open {
+    display: flex;
+  }
+
+  .ops-sidebar-backdrop {
+    position: fixed;
+    z-index: 2;
+    inset: 50px 0 0;
+    display: block;
+    background: rgb(20 28 38 / 45%);
+  }
+
+  .ops-header {
+    position: sticky;
+    z-index: 4;
+    top: 0;
+    gap: 4px;
+    padding-inline: 6px;
+  }
+
+  .ops-header .ops-header__mobile {
+    display: flex;
+  }
+
+  /* 모바일 상단 조작 버튼과 보조 액션이 44px 이상 터치 영역을 확보하도록 맞춥니다. */
+  .ops-header :is(.ops-header__mobile, .ops-header__bell, .ops-header__profile),
+  .app-theme__toggle,
+  .admin-auth__links button,
+  .hub-plate__detail-button,
+  .gps-panel__button,
+  .overview-card__header button {
+    min-height: 44px;
+  }
+
+  .ops-header :is(.ops-header__mobile, .ops-header__bell) {
+    min-width: 44px;
+    justify-content: center;
+  }
+
+  /* 44px 터치 영역을 유지하면서 375px 화면에서도 시계와 알림 아이콘이 맞닿지 않게 여백을 조절합니다. */
+  .ops-header__badge {
+    inset-block-start: 4px;
+    inset-inline-end: 2px;
+  }
+
+  .ops-header__clock {
+    min-width: 0;
+    padding: 4px 8px;
+    font-size: 10.5px;
+    white-space: nowrap;
+  }
+
+  .ops-header__profile {
+    gap: 3px;
+    font-size: 12px;
+  }
+
+  .ops-header__profile svg {
+    width: 16px;
+  }
+}
+
+/* 테스트 계정 선택 영역은 안내 문구 아래에 두고 공통 보조 글자색을 사용합니다. */
+.admin-auth__demo {
+  margin-top: 12px;
+  text-align: center;
+  color: var(--auth-muted);
+}
+
+.admin-auth__demo summary {
+  cursor: pointer;
+}
+
+/* 입력란 오른쪽에 보기 버튼을 놓고 버튼과 비밀번호 글자가 겹치지 않게 여백을 확보합니다. */
+.admin-auth__password {
+  position: relative;
+}
+
+.admin-auth__password input {
+  padding-inline-end: 55px;
+}
+
+.admin-auth__password-toggle {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: 7px;
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--auth-muted);
+  transform: translateY(-50%);
+}
+
+.admin-auth__password-toggle:hover {
+  background: var(--auth-hover);
+}
+
+/* 기본 버튼은 마우스를 올리면 현재 모드의 호버 색으로 표시합니다. */
+.admin-auth__action:not(:where(.admin-auth__action--secondary)):enabled:hover,
+.vehicle-register__submit:enabled:hover,
+.hub-issue .hub-issue__primary:enabled:hover,
+.hub-detections__buttons .hub-issue__primary:enabled:hover {
+  border-color: var(--auth-action-hover);
+  background: var(--auth-action-hover);
+}
+
+/* 비활성 버튼은 배경과 글자색을 함께 바꿔 일반 버튼과 구분합니다. */
+.app-theme button:disabled {
+  border-color: var(--button-disabled);
+  background: var(--button-disabled);
+  color: var(--button-disabled-text);
+  cursor: default;
+  opacity: 1;
+}
+
+/* 어두운 사이드바 위에서는 밝은 포커스 테두리를 안쪽에 그려 배경과 구분하고 잘림을 막습니다. */
+.ops-sidebar button:enabled:focus-visible {
+  outline: 2px solid #a6c4d9;
+  outline-offset: -2px;
+}
+
+/* 여백이 좁은 텍스트·아이콘 버튼은 글자나 아이콘을 가리지 않고 외곽 바로 바깥에 포커스를 맞춥니다. */
+.admin-auth__links button:enabled:focus-visible,
+.admin-auth__back:enabled:focus-visible,
+.ops-header :is(.ops-header__mobile, .ops-header__bell, .ops-header__profile):enabled:focus-visible,
+.ops-header__popover button:not(.ops-alerts__item):enabled:focus-visible {
+  outline-offset: 1px;
+}
+
+/* 진한 배경의 주요·활성 버튼은 박스 안쪽에 대비 링을 함께 그려 키보드 포커스가 배경에 묻히지 않게 합니다. */
+.admin-auth__action:not(:where(.admin-auth__action--secondary)):enabled:focus-visible,
+.vehicle-register__submit:enabled:focus-visible,
+.hub-issue .hub-issue__primary:enabled:focus-visible,
+.hub-detections__buttons .hub-issue__primary:enabled:focus-visible,
+.biosecurity-stats__periods button[aria-pressed='true']:enabled:focus-visible,
+.overview-stat-controls button[aria-pressed='true']:enabled:focus-visible {
+  outline: 2px solid var(--auth-focus);
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 4px var(--auth-surface);
+}
+
+/* 선택 상자 오른쪽 화살표에도 왼쪽 글자 여백과 같은 간격을 맞춥니다. */
+.app-theme select:not(.driver-registration__type select) {
+  appearance: none;
+  padding-inline: var(--select-inset, 12px) calc(var(--select-inset, 12px) + 22px);
+  background-image: var(--select-chevron);
+  background-position: right var(--select-inset, 12px) center;
+  background-repeat: no-repeat;
+  background-size: 16px 16px;
+}
+
+.app-theme :is(input, select, textarea):disabled {
+  color: var(--text-disabled);
+}

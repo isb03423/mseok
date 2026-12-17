@@ -1,0 +1,49 @@
+<script setup>
+import { CircleCheck, ShieldCheck } from 'lucide-vue-next'
+import logo from '../assets/images/bionex-logo.png'
+
+// 거점 미리보기 양식에 화면별 필증 정보를 채웁니다.
+defineProps({
+  serial: { type: String, required: true },
+  details: { type: Object, required: true },
+  headingTag: { type: String, default: 'h2' },
+  notice: { type: String, default: '위 차량의 소독 완료 기록을 확인했습니다.' },
+})
+
+// 필증을 표시하는 모든 화면에서 항목 순서를 공통으로 관리합니다.
+const fields = [
+  ['성명', 'name'],
+  ['연락처', 'phone'],
+  ['차량번호', 'plate'],
+  ['차량용도', 'purpose'],
+  ['차량이동경로', 'route'],
+  ['소독지역', 'region'],
+  ['소독시설', 'facility'],
+  ['소독내용', 'treatment'],
+  ['소독일시', 'date'],
+  ['소독완료여부', 'completion'],
+]
+</script>
+
+<template>
+  <article class="disinfection-certificate">
+    <img :src="logo" alt="BIONEX" width="2170" height="725" />
+    <ShieldCheck class="disinfection-certificate__shield" aria-hidden="true" />
+    <component :is="headingTag" class="disinfection-certificate__title">소독필증</component>
+    <table aria-label="소독필증 상세">
+      <tbody>
+        <tr>
+          <th scope="row">필증번호</th>
+          <td>{{ serial }}</td>
+        </tr>
+        <tr v-for="[label, key] in fields" :key="key">
+          <th scope="row">{{ label }}</th>
+          <td><slot :name="key">{{ details[key] || '—' }}</slot></td>
+        </tr>
+      </tbody>
+    </table>
+    <p class="disinfection-certificate__notice">
+      <CircleCheck :size="18" aria-hidden="true" />{{ notice }}
+    </p>
+  </article>
+</template>
