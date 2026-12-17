@@ -1,9 +1,18 @@
 /* 화면의 상태와 그래프는 main.css에 정의한 공통 팔레트를 사용합니다. */
 
-/* 아이콘 너비 15px과 글자 간격 4px을 양쪽 여백에 나눠 기존 버튼 크기를 유지합니다. */
+/* 의심 대상의 상세 버튼은 둥근 중립 배경을 사용하고 테두리는 표시하지 않습니다. */
 .hub-detections .hub-plate__detail-button {
   min-block-size: 21px;
   padding-inline: 15.5px;
+}
+
+.hub-detections .hub-plate__detail-button:enabled {
+  border-color: transparent;
+  background: var(--auth-hover);
+}
+
+.hub-detections .hub-plate__detail-button:enabled:hover {
+  background: color-mix(in srgb, var(--auth-label) 8%, var(--auth-hover));
 }
 
 /* 상단에는 다섯 개 집계, 중간에는 시설 모니터링과 차량 상세를 시안처럼 좌우로 배치합니다. */
@@ -235,6 +244,7 @@
   justify-content: center;
   align-items: center;
   gap: 4px;
+  white-space: nowrap;
   padding: 4px;
   border: 1px solid var(--auth-border);
   border-radius: 6px;
@@ -244,7 +254,7 @@
   font-weight: 700;
 }
 
-.hub-detections__buttons .hub-issue__primary {
+.hub-detections__buttons .hub-detections__primary {
   border-color: var(--auth-action);
   background: var(--auth-action);
   color: white;

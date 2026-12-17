@@ -137,9 +137,10 @@ const details = useApiQuery(
     return { vehicle, history: history.items }
   },
 )
+// 결과 표와 상세정보에 표시할 항목만 변환합니다. 차종과 지역은 조회 조건에서 사용합니다.
 const mapVehicle = (item) => ({
-  id: item.vehicleId, plate: item.plateNumber, type: vehicleClassLabel(item.vehicleClass),
-  purpose: vehicleTypes[item.vehicleType] ?? item.vehicleType ?? '—', region: item.region ?? '—',
+  id: item.vehicleId, plate: item.plateNumber,
+  purpose: vehicleTypes[item.vehicleType] ?? item.vehicleType ?? '—',
   gps: item.gpsEquipped, status: vehicleStatusLabels[item.status] ?? '—', date: datePart(item.registeredAt),
   owner: item.ownerName ?? '—', phone: item.maskedOwnerPhone ?? '—',
   lastGps: item.gpsLastReceivedAt ? displayDateTime(item.gpsLastReceivedAt) : '',
@@ -338,7 +339,8 @@ async function closeDetail() {
             clickable
             @row-click="(row) => toggleDetail(row.id)"
           >
-            <ElTableColumn label="번호" width="64">
+            <!-- 각 열에 최소 너비를 두어 표가 넓어질 때 여유 공간을 모든 열에 배분합니다. -->
+            <ElTableColumn label="번호" min-width="64">
               <template #default="{ $index }">{{ (page - 1) * PAGE_SIZE + $index + 1 }}</template>
             </ElTableColumn>
             <ElTableColumn label="차량번호" min-width="115">
@@ -346,10 +348,8 @@ async function closeDetail() {
                 <span class="app-data-table__primary">{{ row.plate }}</span>
               </template>
             </ElTableColumn>
-            <ElTableColumn prop="type" label="차종" min-width="100" />
-            <ElTableColumn prop="purpose" label="차량 용도" min-width="120" />
-            <ElTableColumn prop="region" label="등록 지역" min-width="120" />
-            <ElTableColumn label="GPS 장착" width="96">
+            <ElTableColumn prop="purpose" label="차량 유형" min-width="120" />
+            <ElTableColumn label="GPS 장착" min-width="96">
               <template #default="{ row }">
                 <span
                   class="vehicle-register__badge"
@@ -358,7 +358,7 @@ async function closeDetail() {
                 >
               </template>
             </ElTableColumn>
-            <ElTableColumn label="등록 상태" width="96">
+            <ElTableColumn label="등록 상태" min-width="96">
               <template #default="{ row }">
                 <span
                   class="vehicle-register__badge"
@@ -367,7 +367,7 @@ async function closeDetail() {
                 >
               </template>
             </ElTableColumn>
-            <ElTableColumn label="등록일" width="110">
+            <ElTableColumn label="등록일" min-width="110">
               <template #default="{ row }">{{ formatDate(row.date) }}</template>
             </ElTableColumn>
           </AppDataTable>
@@ -408,16 +408,8 @@ async function closeDetail() {
         </div>
         <dl class="vehicle-register__properties">
           <div>
-            <dt>차종</dt>
-            <dd>{{ selected.type }}</dd>
-          </div>
-          <div>
             <dt>차량 용도</dt>
             <dd>{{ selected.purpose }}</dd>
-          </div>
-          <div>
-            <dt>등록 지역</dt>
-            <dd>{{ selected.region }}</dd>
           </div>
           <div>
             <dt>등록일</dt>

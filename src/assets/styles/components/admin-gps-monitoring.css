@@ -191,6 +191,16 @@
   --gps-text: var(--info-text);
 }
 
+/* 지도 필터 점과 차량 목록의 정차 상태에는 공통 경고 팔레트를 사용합니다. */
+.gps-map__filters .gps-state--parked {
+  --gps-mark: var(--status-warning);
+}
+
+.gps-list__table .gps-state--parked {
+  --gps-pill: var(--status-warning-bg);
+  --gps-text: var(--status-warning);
+}
+
 .gps-state--alert {
   --gps-mark: var(--status-danger);
   --gps-pill: var(--status-danger-bg);

@@ -1197,7 +1197,6 @@ button {
       .vehicle-register__selected,
       .facility-overview__selected,
       .violation-row--selected,
-      .hub-issue__selected,
       .hub-detections__selected,
       .hub-equipment__selected
     ),
@@ -1392,8 +1391,7 @@ button {
 /* 기본 버튼은 마우스를 올리면 현재 모드의 호버 색으로 표시합니다. */
 .admin-auth__action:not(:where(.admin-auth__action--secondary)):enabled:hover,
 .vehicle-register__submit:enabled:hover,
-.hub-issue .hub-issue__primary:enabled:hover,
-.hub-detections__buttons .hub-issue__primary:enabled:hover {
+.hub-detections__buttons .hub-detections__primary:enabled:hover {
   border-color: var(--auth-action-hover);
   background: var(--auth-action-hover);
 }
@@ -1424,8 +1422,7 @@ button {
 /* 진한 배경의 주요·활성 버튼은 박스 안쪽에 대비 링을 함께 그려 키보드 포커스가 배경에 묻히지 않게 합니다. */
 .admin-auth__action:not(:where(.admin-auth__action--secondary)):enabled:focus-visible,
 .vehicle-register__submit:enabled:focus-visible,
-.hub-issue .hub-issue__primary:enabled:focus-visible,
-.hub-detections__buttons .hub-issue__primary:enabled:focus-visible,
+.hub-detections__buttons .hub-detections__primary:enabled:focus-visible,
 .biosecurity-stats__periods button[aria-pressed='true']:enabled:focus-visible,
 .overview-stat-controls button[aria-pressed='true']:enabled:focus-visible {
   outline: 2px solid var(--auth-focus);

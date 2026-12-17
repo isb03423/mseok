@@ -22,6 +22,9 @@ export const loadFacilities = (params, signal) => getData('/admin/facilities', p
 export const syncFacilities = (facilityType) =>
     postData('/admin/facilities/sync?' + new URLSearchParams({ facilityType }));
 export const loadCertificates = (params, signal) => getData('/admin/disinfection-certificates', params, signal);
+// 출입 이력에 연결된 필증을 로그인 역할에 맞는 기존 상세 API로 조회합니다.
+export const loadVisitCertificate = (hub, id, signal) =>
+    getData(`/${hub ? 'hub' : 'admin'}/disinfection-certificates/${id}`, {}, signal);
 export const loadNotifications = (params, signal) => getData('/notifications', params, signal);
 
 // 기존 스크롤 표와 선택 상자는 페이지 조작 없이 전체 서버 결과를 사용합니다.

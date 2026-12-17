@@ -3,7 +3,6 @@ import { inject } from 'vue'
 import {
   Building2,
   ChartNoAxesColumn,
-  FileText,
   LayoutGrid,
   LogOut,
   MapPin,
@@ -34,7 +33,6 @@ const icons = {
   shield: ShieldCheck,
   chart: ChartNoAxesColumn,
   scan: ScanLine,
-  document: FileText,
 }
 </script>
 

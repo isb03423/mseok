@@ -29,14 +29,7 @@ export const ADMIN_MENUS = [
       { label: '통제초소 현황', api: 'GET /api/admin/facilities' },
     ],
   },
-  {
-    label: '방역 이력 관리',
-    icon: 'shield',
-    children: [
-      { label: '소독필증 조회', api: 'GET /api/admin/disinfection-certificates' },
-      { label: '방역 미이행 탐지', api: 'GET /api/biosecurity-violations' },
-    ],
-  },
+  { label: '방역 미이행 탐지', icon: 'shield', api: 'GET /api/biosecurity-violations' },
   { label: '방역통계', icon: 'chart', api: 'GET /api/admin/biosecurity-statistics' },
 ]
 
@@ -44,11 +37,6 @@ export const ADMIN_MENUS = [
 export const HUB_MENUS = [
   { label: '차량 출입 이력 조회', icon: 'truck', api: 'GET /api/hub/visits' },
   { label: '번호판 인식·필증 작성', icon: 'scan', api: 'GET /api/hub/plate-recognitions' },
-  {
-    label: '소독필증 발급·조회',
-    icon: 'document',
-    api: 'POST /api/hub/visits/{visitId}/disinfection-completion',
-  },
   { label: '방역 미이행 탐지', icon: 'shield', api: 'GET /api/biosecurity-violations' },
   {
     label: '소독설비 관리',

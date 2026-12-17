@@ -43,7 +43,6 @@ import './assets/styles/components/admin-biosecurity-stats.css'
 // 번호판 인식 화면은 공통 조회 스타일 뒤에 카메라 배치와 인쇄 전용 규칙을 불러옵니다.
 import './assets/styles/components/hub-plate-recognition.css'
 // 소독필증 발급 목록과 미리보기, 인쇄 전용 배치를 불러옵니다.
-import './assets/styles/components/hub-certificate-issue.css'
 // 거점 탐지는 기존 카메라·조회 카드 스타일 위에 모니터링과 조치 배치를 적용합니다.
 import './assets/styles/components/hub-detections.css';
 // 소독설비 모니터링의 상단 3열 카드, 2×2 센서 격자, 알림 목록과 추이 차트 배치를 불러옵니다.

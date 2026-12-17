@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import App from '../App.vue'
+import AdminConsoleHeader from '../components/AdminConsoleHeader.vue'
 import * as adminSession from '../api/auth.js'
 import * as browserSession from '../api/client.js'
 import * as driverApi from '../api/driver.js'
@@ -448,6 +449,11 @@ describe('관리자 차량 등록 정보 조회', () => {
     // 행을 누르면 해당 차량 상세를 열고, 다른 행을 누르면 그 차량으로 상세를 바꿉니다.
     await tableRow(wrapper, '83다 9012').trigger('click')
     expect(wrapper.get('#vehicle-register-detail').text()).toContain('홍성 거점소독시설')
+    // 상세에 남는 차량 용도와 달리 차종·등록 지역은 상세 항목에서 제외합니다.
+    const detailLabels = wrapper.get('#vehicle-register-detail').findAll('dt').map((label) => label.text())
+    expect(detailLabels).toContain('차량 용도')
+    expect(detailLabels).not.toContain('차종')
+    expect(detailLabels).not.toContain('등록 지역')
     await tableRow(wrapper, '85버 7789').trigger('click')
     expect(wrapper.get('#vehicle-register-detail').text()).toContain('미장착')
     await wrapper.get('[aria-label="차량 상세 닫기"]').trigger('click')
@@ -485,6 +491,39 @@ describe('관리자 차량 등록 정보 조회', () => {
 })
 
 describe('관리자 차량 출입 이력 조회', () => {
+  // 두 역할 모두 차량 유형이 표시되는 목록에서 선택한 출입 건의 필증을 열 수 있습니다.
+  it.each([
+    ['admin001', 'Admin123!'],
+    ['hub001', 'Hub123!'],
+  ])('%s 계정이 출입 건의 소독필증 미리보기를 연다', async (username, password) => {
+    const wrapper = await mountLogin()
+    await wrapper.get('[autocomplete="username"]').setValue(username)
+    await wrapper.get('[autocomplete="current-password"]').setValue(password)
+    await wrapper.get('form').trigger('submit')
+    await button(wrapper, '차량 출입 이력 조회').trigger('click')
+    const visitsTable = wrapper.get('.vehicle-visits__table')
+    expect(visitsTable.get('thead').text()).toContain('차량 유형')
+    const rows = visitsTable.findAll('tbody tr')
+    // 목록의 첫 출입 건을 키보드로 선택하면 같은 발급 번호가 표시됩니다.
+    await rows[0].trigger('keydown', { key: 'Enter' })
+    expect(wrapper.get('.vehicle-register__body--expanded > .vehicle-register__detail').text())
+      .toContain('소독필증 미리보기')
+    expect(wrapper.get('[aria-label="소독필증 상세"]').text()).toContain('HSD-20261210-0284')
+    // 유효한 건에서 만료된 건으로 바꾸면 필증번호와 배지 색상이 함께 바뀝니다.
+    const previewBadge = () => wrapper.get('.vehicle-visits__preview-heading .vehicle-register__badge')
+    expect(previewBadge().text()).toBe('유효')
+    expect(rows[0].get('.vehicle-visits__status').text()).toBe('확인')
+    expect(previewBadge().classes()).not.toContain('vehicle-register__badge--danger')
+    await rows[1].get('td').trigger('click')
+    expect(wrapper.get('[aria-label="소독필증 상세"]').text()).toContain('HSD-20261210-0283')
+    expect(previewBadge().text()).toBe('만료')
+    expect(rows[1].get('.vehicle-visits__status').text()).toBe('미확인')
+    expect(previewBadge().classes()).toContain('vehicle-register__badge--danger')
+    await wrapper.get('[aria-label="소독필증 미리보기 닫기"]').trigger('click')
+    expect(wrapper.find('.vehicle-register__body--expanded').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('시설·소독 조건을 적용하고 초기화, 정렬, 페이지 이동을 처리한다', async () => {
     const wrapper = await mountLogin()
     await wrapper.get('[autocomplete="username"]').setValue('admin001')
@@ -699,7 +738,10 @@ describe('관리자 소독필증 조회', () => {
     await wrapper.get('[autocomplete="username"]').setValue('admin001')
     await wrapper.get('[autocomplete="current-password"]').setValue('Admin123!')
     await wrapper.get('form').trigger('submit')
-    await button(wrapper, '소독필증 조회').trigger('click')
+    // 사이드바에서 빠진 소독필증 조회는 관리자 필증 알림에서 열 수 있습니다.
+    expect(wrapper.get('aside').text()).not.toContain('소독필증 조회')
+    wrapper.getComponent(AdminConsoleHeader).vm.$emit('select-alert', { text: '소독필증 만료 예정' })
+    await flushPromises()
     expect(wrapper.get('h1').text()).toBe('소독필증 조회')
     const view = wrapper.get('.admin-certificates')
     expect(view.get('#admin-certificates-title').text()).toContain('전체 12건')
@@ -728,7 +770,11 @@ describe('관리자 방역 미이행 탐지', () => {
     await wrapper.get('[autocomplete="username"]').setValue('admin001')
     await wrapper.get('[autocomplete="current-password"]').setValue('Admin123!')
     await wrapper.get('form').trigger('submit')
-    await button(wrapper, '방역 미이행 탐지').trigger('click')
+    // 중간 그룹 없이 사이드바의 단독 버튼에서 탐지 화면을 엽니다.
+    expect(wrapper.get('aside').text()).not.toContain('방역 이력 관리')
+    const detectionsMenu = button(wrapper.get('aside'), '방역 미이행 탐지')
+    expect(detectionsMenu.classes()).toContain('ops-sidebar__row')
+    await detectionsMenu.trigger('click')
     expect(wrapper.get('h1').text()).toBe('방역 미이행 탐지')
     const view = wrapper.get('.admin-violations')
     const detail = () => view.get('.violation-detail')
@@ -797,7 +843,7 @@ describe('관리자 방역통계', () => {
 })
 
 describe('거점소독시설 관리자 메뉴 구성', () => {
-  it('차량 등록 정보 조회 메뉴를 표시하지 않는다', async () => {
+  it('차량 등록 정보 조회와 소독필증 발급·조회 메뉴를 표시하지 않는다', async () => {
     const wrapper = await mountLogin()
     await wrapper.get('[autocomplete="username"]').setValue('hub001')
     await wrapper.get('[autocomplete="current-password"]').setValue('Hub123!')
@@ -807,11 +853,12 @@ describe('거점소독시설 관리자 메뉴 구성', () => {
     expect(sidebarText).not.toContain('차량 등록 정보 확인')
     expect(sidebarText).not.toContain('차량 관리')
     expect(sidebarText).not.toContain('소독필증 관리')
+    // 거점의 독립 발급 조회 메뉴는 제거하고 번호판 인식·필증 작성은 제공합니다.
+    expect(sidebarText).not.toContain('소독필증 발급·조회')
     expect(sidebarText).not.toContain('방역 이력 관리')
     for (const label of [
       '차량 출입 이력 조회',
       '번호판 인식·필증 작성',
-      '소독필증 발급·조회',
       '방역 미이행 탐지',
     ]) {
       expect(button(wrapper, label).classes()).toContain('ops-sidebar__row')
@@ -852,12 +899,15 @@ describe('거점 번호판 인식·필증 작성', () => {
     await button(wrapper, '번호판 인식·필증 작성').trigger('click')
     const view = wrapper.get('.hub-plate')
     expect(wrapper.get('h1').text()).toBe('번호판 인식·필증 작성')
-    expect(view.find('.hub-plate__history').exists()).toBe(false)
     expect(view.get('.hub-plate__number').text()).toBe('83다 9012')
     // 공통 필증 항목에는 유효기간이 없고 차량번호 칸은 직접 수정하지 못합니다.
     const certificate = view.get('.hub-plate__paper')
     expect(certificate.findAll('th').map((cell) => cell.text())).toEqual(certificateLabels)
-    expect(certificate.text()).toContain('LPR-20261210-0001')
+    expect(certificate.text()).toContain('소독완료여부진행중')
+    // 작성 카드 상단의 발급 상태도 같은 발급 결과에 맞춰 바뀝니다.
+    const status = view.get('.hub-plate__certificate-actions [role="status"]')
+    expect(status.text()).toBe('미발급')
+    expect(status.classes()).toContain('hub-plate__badge--danger')
     expect(certificate.text()).toContain('테스트 거점소독시설')
     expect(certificate.find('input[aria-label="차량번호 수동 입력"]').exists()).toBe(false)
 
@@ -878,65 +928,17 @@ describe('거점 번호판 인식·필증 작성', () => {
     await view.get('#plate-correction-form').trigger('submit')
     expect(view.get('.hub-plate__number').text()).toBe('00가 0000')
     expect(certificate.text()).toContain('00가 0000')
+    // 발급한 뒤에만 작성본과 이력에 번호가 표시되고 출력 버튼이 활성화됩니다.
+    await button(view.get('.hub-plate__certificate'), '발급').trigger('click')
+    expect(certificate.text()).toContain('소독완료여부완료')
+    expect(status.text()).toBe('유효')
+    expect(certificate.text()).toContain('LPR-20261210-0001')
     expect(view.get('.hub-plate__print').attributes()).not.toHaveProperty('disabled')
 
     await view.get('[aria-label="영상 크게 보기"]').trigger('click')
     expect(view.get('.hub-plate__camera').classes()).toContain('hub-plate__camera--expanded')
     await view.get('[aria-label="영상 크게 보기 닫기"]').trigger('click')
     expect(view.get('.hub-plate__camera').classes()).not.toContain('hub-plate__camera--expanded')
-    wrapper.unmount()
-  })
-})
-
-describe('거점 관리자 소독필증 발급·조회', () => {
-  it('선택한 방문을 미리 보고 완료된 기록만 중복 없이 발급한다', async () => {
-    const wrapper = await mountLogin()
-    await wrapper.get('[autocomplete="username"]').setValue('hub001')
-    await wrapper.get('[autocomplete="current-password"]').setValue('Hub123!')
-    await wrapper.get('form').trigger('submit')
-    await button(wrapper, '소독필증 발급·조회').trigger('click')
-    expect(wrapper.get('h1').text()).toBe('소독필증 발급·조회')
-    // 시설명은 상단 헤더에서 빼고 필증 본문에서 확인합니다.
-    expect(wrapper.get('.ops-header').text()).not.toContain('홍성 거점소독시설')
-    const view = wrapper.get('.hub-issue')
-    const paper = () => view.get('.hub-issue__paper')
-    expect(paper().text()).toContain('HSD-20261210-0284')
-    // 공통 필증 표에는 선택한 방문의 운전자, 경로, 소독지역을 표시합니다.
-    expect(paper().classes()).toContain('disinfection-certificate')
-    expect(paper().findAll('th').map((cell) => cell.text())).toEqual(certificateLabels)
-    const details = paper().get('table[aria-label="소독필증 상세"]').text()
-    expect(details).toContain('성명김시운')
-    expect(details).toContain('연락처010-0000-0000')
-    expect(details).toContain('차량이동경로예산군 → 홍성군')
-    expect(details).toContain('소독지역홍성군')
-    expect(details).toContain('소독시설홍성 거점소독시설')
-
-    // 차량번호 버튼이 아닌 일반 셀을 눌러도 미리보기가 바뀌고 다운로드 체크는 유지됩니다.
-    const secondRow = view.get('.hub-issue__list').findAll('tbody tr')[1]
-    await secondRow.get('td').trigger('click')
-    expect(paper().text()).toContain('HSD-20261210-0283')
-    expect(secondRow.classes()).toContain('hub-issue__selected')
-    expect(secondRow.get('input[type="checkbox"]').element.checked).toBe(false)
-
-    // 미완료 방문은 발급이 막히고, 완료된 미발급 방문은 한 번만 새 번호를 받습니다.
-    await button(view, '2').trigger('click')
-    expect(view.get('[aria-label="48나 7162 발급"]').attributes()).toHaveProperty('disabled')
-    await view.get('[aria-label="62나 1184 발급"]').trigger('click')
-    expect(paper().text()).toContain('HSD-20261210-0274')
-    // 발급 여부는 목록에 반영되고 단순 결과 안내는 화면 바깥의 토스트에 표시됩니다.
-    expect([...document.querySelectorAll('.el-message--success')].some((toast) =>
-      toast.textContent.includes('발급했습니다'))).toBe(true);
-    expect(view.get('[aria-label="62나 1184 재출력"]').attributes()).not.toHaveProperty('disabled')
-    await view.get('[aria-label="62나 1184 발급"]').trigger('click')
-    expect([...document.querySelectorAll('.el-message--info')].some((toast) =>
-      toast.textContent.includes('이미 발급된'))).toBe(true);
-    expect(view.get('[aria-label="거점 소독필증 발급 집계"]').text()).toContain('285')
-
-    // 조회 버튼은 조건을 반영하고 결과의 첫 페이지와 미리보기를 보여 줍니다.
-    await view.get('input[type="search"]').setValue('83다9012')
-    await view.get('form').trigger('submit')
-    expect(view.get('.hub-issue__list').findAll('tbody tr')).toHaveLength(1)
-    expect(paper().text()).toContain('83다 9012')
     wrapper.unmount()
   })
 })

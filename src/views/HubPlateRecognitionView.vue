@@ -7,7 +7,6 @@ import {
   ClipboardList,
   Maximize,
   Minimize,
-  Printer,
   ScanLine,
 } from 'lucide-vue-next'
 import cameraImage from '../assets/images/hub-camera-demo.png'
@@ -18,6 +17,7 @@ import { displayDateTime, getData, kstDateTime, postData, vehicleTypes } from '.
 import { useApiQuery } from '../composables/useApiQuery.js'
 import ApiQueryStatus from '../components/ApiQueryStatus.vue'
 import HubCameraStream from '../components/HubCameraStream.vue'
+import HubCertificateIssueDialog from '../components/HubCertificateIssueDialog.vue'
 import { showConnectionWarning, showToast } from '../utils/feedback.js';
 
 const props = defineProps({ facility: { type: String, required: true }, facilityId: Number })
@@ -30,6 +30,9 @@ const expandButton = ref(null)
 const cameraPhoto = ref(null)
 const cameraPlate = ref(null)
 const writing = ref(false)
+const issueDialog = ref(null)
+const issuedNow = ref(null)
+const issueBusy = computed(() => Boolean(issueDialog.value?.active))
 const correctingPlate = ref(false)
 const plateDraft = ref('')
 const plateInput = ref(null)
@@ -74,7 +77,7 @@ async function pollPlateEvents() {
     if (response.nextCursor) eventCursor = response.nextCursor
     const latest = response.events?.at(-1)
     // 이전 이벤트가 늦게 도착해도 버튼으로 받은 최신 결과나 작성 중인 내용을 덮어쓰지 않습니다.
-    if (latest && !recognizing.value && !writing.value && !correctingPlate.value
+    if (latest && !recognizing.value && !writing.value && !correctingPlate.value && !issueBusy.value
       && Date.parse(latest.recognizedAt) >= (liveEvent.value?.receivedAt ?? 0)) {
       showRecognition(latest)
     }
@@ -101,17 +104,28 @@ onUnmounted(() => {
 const selected = computed(() => (demoMode ? HUB_PLATE_EVENTS[0] : liveEvent.value))
 const recognition = useApiQuery(() => !demoMode && selected.value?.id,
   (id, signal) => getData('/hub/plate-recognitions/' + id, {}, signal))
-const certificate = useApiQuery(() => !demoMode && recognition.data.value?.certificateId,
+const certificateId = computed(() => issuedNow.value?.certificateId ?? recognition.data.value?.certificateId)
+const serial = computed(() => issuedNow.value?.certificateNo ?? certificate.data.value?.certificateNo ?? '미발급')
+const certificate = useApiQuery(() => !demoMode && certificateId.value,
   (id, signal) => getData('/hub/disinfection-certificates/' + id, {}, signal))
-const canPrint = computed(() => demoMode ? selected.value?.status === 'complete' : Boolean(certificate.data.value))
+const completed = computed(() => Boolean(issuedNow.value || certificateId.value))
+// 발급 직후에는 성공 응답을 반영하고, 기존 필증의 만료 여부는 상세 조회 응답을 따릅니다.
+const certificateStatus = computed(() => {
+  if (!completed.value) return '미발급'
+  return certificate.data.value?.status === 'EXPIRED' ? '만료' : '유효'
+})
+const canPrint = computed(() => demoMode ? completed.value : Boolean(certificate.data.value))
 const canEdit = computed(() => !demoMode && !recognizing.value
-  && Boolean(recognition.data.value && !recognition.data.value.certificateId))
+  && Boolean(recognition.data.value && !completed.value))
+const canIssue = computed(() => Boolean(plateNumber.value && !completed.value && !correctingPlate.value
+  && !writing.value && !issueBusy.value && (demoMode || canEdit.value)))
 const registered = computed(() => {
   if (demoMode) return selected.value?.registered
   if (confirmedRegistration.value?.plate === edit.plate.trim()) return confirmedRegistration.value.registered
   return edit.plate.trim() === selected.value?.plate ? selected.value.registered : undefined
 })
 watch(() => selected.value?.id, () => {
+  issuedNow.value = null
   edit.plate = selected.value?.plate ?? ''
   edit.region = ''
   edit.regions = []
@@ -130,7 +144,7 @@ const plateNumber = computed(() => {
   if (!demoMode) return confirmedRegistration.value?.serverPlate ?? (edit.plate.trim() || record.plate)
   return demoInput.plate.trim() || (record.status === 'error' ? '' : record.plate)
 })
-const canCorrectPlate = computed(() => Boolean(selected.value && (demoMode || canEdit.value)))
+const canCorrectPlate = computed(() => Boolean(selected.value && (demoMode ? !completed.value : canEdit.value)))
 // 인식된 차량번호와 등록 상태가 모두 확인된 경우에만 구분·등록 배지를 표시하고, 데이터가 없으면 —로 표시합니다.
 const hasRecognitionMeta = computed(() => Boolean(selected.value && plateNumber.value && registered.value !== undefined))
 const regionText = computed(() =>
@@ -146,7 +160,7 @@ const certificateDetails = computed(() => {
   if (!record) {
     return {
       facility: props.facility,
-      completion: '미완료',
+      completion: '진행중',
     }
   }
   if (!demoMode) {
@@ -157,11 +171,11 @@ const certificateDetails = computed(() => {
       name: issued?.maskedDriverName, phone: issued?.maskedDriverPhone,
       route: [issued?.routeFrom, issued?.routeTo].filter(Boolean).join(' → '),
       region: issued?.region ?? [edit.regions.join(', '), otherRegion].filter(Boolean).join(' · '),
-      date: issued?.disinfectedAt ? displayDateTime(issued.disinfectedAt) : '', treatment: issued?.disinfectionNote,
-      completion: issued ? '완료' : '미완료',
+      date: displayDateTime(issued?.disinfectedAt ?? issuedNow.value?.completedAt), treatment: issued?.disinfectionNote,
+      completion: completed.value ? '완료' : '진행중',
     }
   }
-  const complete = record.status === 'complete'
+  const complete = completed.value
   return {
     name: record.name || '',
     phone: record.phone || '',
@@ -169,9 +183,10 @@ const certificateDetails = computed(() => {
     purpose: record.kind,
     route: record.route || '',
     facility: props.facility,
+    region: complete ? regionText.value : '',
     treatment: complete ? '차량 내외부 분무소독, 차량운전자소독' : '',
-    date: record.status === 'error' ? '' : dateText(record),
-    completion: complete ? '완료' : '미완료',
+    date: complete ? dateText(record) : '',
+    completion: complete ? '완료' : '진행중',
   }
 })
 
@@ -213,27 +228,35 @@ async function applyPlateCorrection() {
   }
 }
 
+// 저장과 발급 모두 현재 편집값을 같은 방문 초안에 반영합니다.
+function persistVisit(record, info, payload) {
+  if (info.hasVisitDraft) {
+    return api.patch('/hub/visits/' + info.visitId, payload).then((response) => response.data)
+  }
+  return postData('/hub/visits', { ...payload, facilityId: props.facilityId, recognitionId: record.id })
+}
+
+function visitPayload(plate) {
+  return {
+    plateNumber: plate,
+    disinfectionZoneType: edit.regions.join(', ') || undefined,
+    regionName: edit.regions.includes('기타') ? edit.region.trim() || undefined : undefined,
+  }
+}
+
 // 방문 초안이 있으면 번호를 정정하고, 처음 작성하는 인식 건은 방문에 연결합니다.
 async function saveVisit() {
   const record = selected.value
   const info = recognition.data.value
-  if (!record || !info || writing.value || canPrint.value) return false
+  if (!record || !info || writing.value || issueBusy.value || completed.value) return false
   const requested = edit.plate.trim()
   if (!requested) {
     showToast('먼저 차량 번호 정정에서 차량번호를 입력해 주세요.', 'warning')
     return false
   }
-  // 소독지역 구분과 기타 선택 시 입력한 지역명을 방문 초안에 함께 저장합니다.
-  const payload = {
-    plateNumber: requested,
-    disinfectionZoneType: edit.regions.join(', ') || undefined,
-    regionName: edit.regions.includes('기타') ? edit.region.trim() || undefined : undefined,
-  }
   writing.value = true
   try {
-    const response = info.hasVisitDraft
-      ? (await api.patch('/hub/visits/' + info.visitId, payload)).data
-      : await postData('/hub/visits', { ...payload, facilityId: props.facilityId, recognitionId: record.id })
+    const response = await persistVisit(record, info, visitPayload(requested))
     confirmedRegistration.value = { plate: requested, serverPlate: response.plateNumber, registered: response.registered }
     showToast(response.registered ? '방문 초안이 저장되었습니다. 등록 차량입니다.' :
       '방문 초안이 저장되었습니다. 차량 등록 정보를 확인해 주세요.', response.registered ? 'success' : 'warning');
@@ -245,6 +268,40 @@ async function saveVisit() {
   } finally {
     writing.value = false
   }
+}
+
+// 확인 후 초안을 저장하고, 실제 발급 성공 응답을 받았을 때만 작성 상태를 완료로 바꿉니다.
+function issueCurrentCertificate() {
+  if (!canIssue.value) return
+  const record = selected.value
+  const plate = plateNumber.value
+  if (demoMode) {
+    issuedNow.value = { certificateNo: record.certificate }
+    showToast('시연용 소독필증을 발급했습니다.')
+    return
+  }
+  const info = recognition.data.value
+  const payload = visitPayload(plate)
+  issueDialog.value?.open({
+    plate,
+    async prepare() {
+      const latest = recognition.data.value ?? info
+      try {
+        const response = await persistVisit(record, latest, payload)
+        const id = response.visitId ?? latest.visitId
+        if (id == null) throw new Error('Missing visit ID')
+        return id
+      } finally {
+        // 응답이 끊겼어도 재조회하면 서버에 저장된 초안을 찾아 이어서 발급할 수 있습니다.
+        recognition.retry()
+      }
+    },
+  })
+}
+
+// 확인창에서 현재 작성 건의 발급을 마친 뒤 필증번호와 완료 상태를 채웁니다.
+function applyIssuedCertificate(result) {
+  issuedNow.value = result
 }
 
 async function toggleEnlarged() {
@@ -302,7 +359,7 @@ async function printCertificate() {
   if (!demoMode) {
     writing.value = true
     try {
-      await postData('/hub/disinfection-certificates/' + recognition.data.value.certificateId + '/reprint', {})
+      await postData('/hub/disinfection-certificates/' + certificateId.value + '/reprint', {})
     } catch (error) {
       showToast(apiMessage(error, '필증 출력 이력을 기록하지 못했습니다. 다시 시도해 주세요.'), 'error');
       return
@@ -343,7 +400,7 @@ async function printCertificate() {
         </div>
         <HubCameraStream v-else v-model:recognizing="recognizing" class="hub-plate__camera-frame"
           :facility-id="props.facilityId" :preview="recognition.data.value?.imageUrl"
-          :recognition-blocked="writing || correctingPlate" @recognized="showRecognition" />
+          :recognition-blocked="writing || correctingPlate || issueBusy" @recognized="showRecognition" />
         <div class="hub-plate__camera-label">
           <span aria-hidden="true"></span> {{ demoMode ? '시연 영상' : '현장 영상' }} <template v-if="demoMode"><b>|</b> Camera 01</template>
         </div>
@@ -404,7 +461,7 @@ async function printCertificate() {
                 v-else
                 type="button"
                 class="gps-panel__button"
-                :disabled="!canCorrectPlate || writing"
+                :disabled="!canCorrectPlate || writing || issueBusy"
                 @click="startPlateCorrection"
               >
                 차량 번호 정정
@@ -471,16 +528,29 @@ async function printCertificate() {
             <!-- 저장과 출력 버튼을 오른쪽 그룹으로 묶어 제목과 시선 흐름을 분리합니다. -->
             <div class="hub-plate__certificate-actions">
               <ApiQueryStatus :pending="writing" label="소독필증 작업 처리 중" />
-              <button v-if="canEdit" type="submit" form="plate-visit-draft" class="gps-panel__button" :disabled="writing">
+              <span
+                class="vehicle-register__badge"
+                :class="{ 'hub-plate__badge--danger': certificateStatus !== '유효' }"
+                role="status"
+              >{{ certificateStatus }}</span>
+              <button v-if="canEdit" type="submit" form="plate-visit-draft" class="gps-panel__button" :disabled="writing || issueBusy">
                 저장
+              </button>
+              <button
+                class="gps-panel__button hub-plate__issue"
+                type="button"
+                :disabled="!canIssue"
+                @click="issueCurrentCertificate"
+              >
+                발급
               </button>
               <button
                 class="gps-panel__button hub-plate__print"
                 type="button"
-                :disabled="!canPrint || writing"
+                :disabled="!canPrint || writing || issueBusy"
                 @click="printCertificate"
               >
-                <Printer aria-hidden="true" />소독필증 출력
+                출력
               </button>
             </div>
           </header>
@@ -488,11 +558,21 @@ async function printCertificate() {
           <DisinfectionCertificate
             class="hub-plate__paper"
             heading-tag="h3"
-            :serial="certificate.data.value?.certificateNo || selected?.certificate || '미발급'"
+            :serial="serial"
             :details="certificateDetails"
-            :notice="canPrint ? undefined : '소독 완료 기록을 확인할 수 없습니다.'"
+            :notice="completed ? undefined : '소독 완료 기록을 확인할 수 없습니다.'"
           >
-            <template v-if="demoMode && selected" #region>
+            <template #completion>
+              <!-- 발급이 성공할 때까지 작성 중인 소독 기록은 진행중으로 표시합니다. -->
+              <span
+                class="vehicle-register__badge"
+                :class="{ 'hub-plate__completion--pending': !completed }"
+                role="status"
+              >
+                {{ certificateDetails.completion }}
+              </span>
+            </template>
+            <template v-if="demoMode && selected && !completed" #region>
               <span class="hub-plate__print-only">{{ regionText }}</span>
               <!-- 기타 오른쪽 입력칸은 항상 표시하되 기타 체크박스를 선택했을 때만 입력할 수 있습니다. -->
               <div class="hub-plate__region-field">
@@ -511,7 +591,7 @@ async function printCertificate() {
             <template v-else-if="!canPrint" #region>
               <div class="hub-plate__region-field">
                 <label v-for="region in REGION_OPTIONS" :key="region">
-                  <input v-model="edit.regions" type="checkbox" :value="region" :disabled="!canEdit || writing" />{{ region }}
+                  <input v-model="edit.regions" type="checkbox" :value="region" :disabled="!canEdit || writing || issueBusy" />{{ region }}
                 </label>
                 <input
                   v-model.trim="edit.region"
@@ -520,7 +600,7 @@ async function printCertificate() {
                   aria-label="소독지역명"
                   placeholder="소독지역명 입력"
                   maxlength="50"
-                  :disabled="!canEdit || writing || !edit.regions.includes('기타')"
+                  :disabled="!canEdit || writing || issueBusy || !edit.regions.includes('기타')"
                 />
               </div>
             </template>
@@ -528,5 +608,6 @@ async function printCertificate() {
         </section>
       </div>
     </div>
+    <HubCertificateIssueDialog v-if="!demoMode" ref="issueDialog" @issued="applyIssuedCertificate" />
   </div>
 </template>

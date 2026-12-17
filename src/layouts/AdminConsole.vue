@@ -23,7 +23,6 @@ import AdminCheckpointsView from '../views/AdminCheckpointsView.vue'
 import AdminCertificatesView from '../views/AdminCertificatesView.vue'
 import AdminViolationsView from '../views/AdminViolationsView.vue'
 import HubPlateRecognitionView from '../views/HubPlateRecognitionView.vue'
-import HubCertificateIssueView from '../views/HubCertificateIssueView.vue'
 import HubDetectionsView from '../views/HubDetectionsView.vue'
 
 // 비동기 화면을 불러오는 동안에도 조회 화면과 같은 중앙 로딩 모달을 표시합니다.
@@ -46,6 +45,8 @@ const roleLabel = computed(() => (isHub.value ? '거점소독시설 관리자' :
 
 // shallowRef는 선택한 메뉴 객체를 그대로 보관합니다. 사이드바는 같은 객체인지 비교해 선택 표시를 합니다.
 const overview = { label: '종합현황' }
+// 관리자 필증 알림에서 열 수 있도록 사이드바와 별도로 화면을 등록합니다.
+const adminCertificatePage = { label: '소독필증 조회', api: 'GET /api/admin/disinfection-certificates' }
 const selected = shallowRef(overview)
 const heading = ref(null)
 // 로그인한 역할에 따라 같은 종합현황 메뉴에서 서로 다른 본문을 표시합니다.
@@ -148,7 +149,7 @@ const showCheckpoints = computed(() => !isHub.value && selected.value.label === 
 
 // 통합 관리자의 조회 메뉴를 거점의 발급·조회 메뉴와 구분합니다.
 const showAdminCertificates = computed(
-  () => !isHub.value && selected.value.label === '소독필증 조회',
+  () => !isHub.value && selected.value === adminCertificatePage,
 )
 
 // 방역 미이행 API 경로는 거점 메뉴와 공유합니다. 이번 시안은 통합 관리자 계정에만 적용합니다.
@@ -164,11 +165,6 @@ const showBiosecurityStats = computed(
 // 번호판 인식은 담당 시설의 인식 기록을 보는 거점 관리자 업무 화면입니다.
 const showHubPlateRecognition = computed(
   () => isHub.value && selected.value.api === 'GET /api/hub/plate-recognitions',
-)
-
-// 거점 전용 발급·조회 메뉴에만 미리보기와 발급 작업을 연결합니다.
-const showHubCertificateIssue = computed(
-  () => isHub.value && selected.value.label === '소독필증 발급·조회',
 )
 
 // 같은 방역 미이행 조회 경로라도 거점 계정에는 시설 관제와 조치 화면을 보여 줍니다.
@@ -217,6 +213,7 @@ const pageTitle = computed(() =>
 
 function findMenuByLabel(label) {
     if (!label || label === overview.label) return overview;
+    if (!isHub.value && label === adminCertificatePage.label) return adminCertificatePage;
     return groups.value.flatMap((group) => group.children ?? [group]).find((item) => item.label === label);
 }
 
@@ -281,7 +278,8 @@ function openAlertTarget(alert) {
         label = isHub.value ? '소독설비 모니터링' : '거점 소독시설 현황';
     } else if (/초소|통신|GPS/i.test(text)) label = isHub.value ? overview.label : '통제초소 현황';
     else if (/거점|소독시설/.test(text)) label = isHub.value ? overview.label : '거점 소독시설 현황';
-    else if (/필증/.test(text)) label = isHub.value ? '소독필증 발급·조회' : '소독필증 조회';
+    // 필증 관련 알림은 각 역할에서 필증을 확인하거나 작성하는 화면으로 엽니다.
+    else if (/필증/.test(text)) label = isHub.value ? '번호판 인식·필증 작성' : '소독필증 조회';
     openOverviewSection(label);
 }
 
@@ -345,7 +343,6 @@ function togglePopover(name) {
             showAdminViolations ||
             showBiosecurityStats ||
             showHubPlateRecognition ||
-            showHubCertificateIssue ||
             showHubDetections,
         }"
       >
@@ -394,7 +391,6 @@ function togglePopover(name) {
           :facility="account.organization || ''"
           :facility-id="account.facilityId"
         />
-        <HubCertificateIssueView v-else-if="showHubCertificateIssue" />
         <HubDetectionsView v-else-if="showHubDetections" :actor="account.name" />
         <HubEquipmentMonitoringView v-else-if="showEquipment" />
         <section v-else-if="selected !== overview" class="vehicle-register__card ops-placeholder">
