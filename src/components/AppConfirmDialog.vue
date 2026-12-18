@@ -10,21 +10,22 @@ const props = defineProps({
     confirmText: { type: String, default: '확인' },
     confirmTone: { type: String, default: 'primary' },
     busy: { type: Boolean, default: false },
+    dismissible: { type: Boolean, default: true },
     busyLabel: { type: String, default: '' },
     error: { type: String, default: '' },
 });
 
 const emit = defineEmits(['update:modelValue', 'confirm', 'cancel']);
 
-// 요청이 처리 중인 동안에는 ESC나 바깥 클릭으로 창이 닫히지 않게 막습니다.
+// 필수 입력 모달이나 요청 처리 중에는 ESC와 바깥 클릭으로 창을 닫지 못하게 합니다.
 function handleOpenChange(open) {
-    if (!open && props.busy) return;
+    if (!open && (props.busy || !props.dismissible)) return;
     emit('update:modelValue', open);
     if (!open) emit('cancel');
 }
 
 function close() {
-    if (props.busy) return;
+    if (props.busy || !props.dismissible) return;
     emit('update:modelValue', false);
     emit('cancel');
 }
@@ -36,16 +37,16 @@ function close() {
         :title="title"
         class="app-confirm-dialog ops-confirm-dialog"
         align-center
-        :close-on-click-modal="!busy"
-        :close-on-press-escape="!busy"
-        :show-close="!busy"
+        :close-on-click-modal="!busy && dismissible"
+        :close-on-press-escape="!busy && dismissible"
+        :show-close="!busy && dismissible"
         @update:model-value="handleOpenChange"
     >
         <slot />
         <InlineFeedback :message="error" />
         <ApiQueryStatus v-if="busyLabel" :pending="busy" :label="busyLabel" />
         <template #footer>
-            <button type="button" class="app-confirm-dialog__button" :disabled="busy" @click="close">
+            <button v-if="dismissible" type="button" class="app-confirm-dialog__button" :disabled="busy" @click="close">
                 취소
             </button>
             <button

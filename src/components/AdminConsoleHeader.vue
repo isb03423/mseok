@@ -21,6 +21,7 @@ const emit = defineEmits([
   'toggle-popover',
   'close-popover',
   'logout',
+  'open-my-page',
   'retry-alerts',
   'select-alert',
   'read-all-alerts',
@@ -217,7 +218,11 @@ onUnmounted(() => window.clearInterval(clockTimer))
     >
       <strong>{{ roleLabel }}</strong>
       <p>{{ account.organization }}</p>
-      <button type="button" @click="emit('logout')">로그아웃</button>
+      <!-- 계정 메뉴의 두 작업을 같은 줄에 놓고 마이페이지 이동은 부모에게 전달합니다. -->
+      <div class="flex items-center justify-between gap-4">
+        <button type="button" @click="emit('logout')">로그아웃</button>
+        <button type="button" @click="emit('open-my-page')">마이페이지</button>
+      </div>
     </div>
   </header>
 </template>

@@ -4,6 +4,7 @@
 import { ChevronDown } from 'lucide-vue-next'
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import AuthBrand from '../components/AuthBrand.vue'
+import PassIdentityPanel from '../components/PassIdentityPanel.vue'
 import DisinfectionCertificate from '../components/DisinfectionCertificate.vue'
 import { createDriverDemoApi } from '../api/driverDemoApi.js'
 import DriverVehicleCard from '../components/DriverVehicleCard.vue'
@@ -386,10 +387,10 @@ async function registerVehicle() {
       <AuthBrand />
       <h1 id="driver-heading" ref="heading" tabindex="-1">{{ TITLES[screen] }}</h1>
 
-      <!-- 서비스 선택과 PASS 모의 인증 화면은 공통 배치를 사용합니다. -->
-      <template v-if="screen === 'home' || screen === 'pass'">
+      <!-- 서비스 선택 후 본인인증은 관리자와 같은 공통 화면을 사용합니다. -->
+      <template v-if="screen === 'home'">
         <div class="driver-intro">
-          <span v-if="screen === 'home'" class="driver-shield" aria-hidden="true">
+          <span class="driver-shield" aria-hidden="true">
             <svg
               viewBox="0 0 48 48"
               width="48"
@@ -404,42 +405,32 @@ async function registerVehicle() {
               <path d="m17 25 5 5 8-11" />
             </svg>
           </span>
-          <span v-else class="driver-phone" aria-hidden="true"></span>
-          <h2>{{ screen === 'home' ? '운전자 서비스' : '본인인증' }}</h2>
-          <p v-if="screen === 'home'">이용하실 서비스를 선택해주세요</p>
-          <template v-else>
-            <p>{{ demoMode || useMockIdentity ? '테스트용 본인인증을 진행합니다.' : '휴대폰 본인인증을 진행해 주세요.' }}</p>
-          </template>
+          <h2>운전자 서비스</h2>
+          <p>이용하실 서비스를 선택해주세요</p>
         </div>
         <div class="driver-intro__actions">
-          <template v-if="screen === 'home'">
-            <button class="admin-auth__action" :disabled="busy" @click="startService('certificate')">
-              소독필증 조회 &gt;
-            </button>
-            <button
-              class="admin-auth__action admin-auth__action--secondary"
-              :disabled="busy"
-              @click="startService('register')"
-            >
-              차량 등록 &gt;
-            </button>
-          </template>
-          <template v-else>
-            <button class="admin-auth__action" :disabled="busy" @click="completePass">
-              {{ demoMode || useMockIdentity ? '인증 완료' : '본인인증 시작' }}
-            </button>
-            <button
-              class="admin-auth__action admin-auth__action--secondary"
-              :disabled="busy"
-              @click="show(target.back)"
-            >
-              닫기
-            </button>
-          </template>
+          <button class="admin-auth__action" :disabled="busy" @click="startService('certificate')">
+            소독필증 조회 &gt;
+          </button>
+          <button
+            class="admin-auth__action admin-auth__action--secondary"
+            :disabled="busy"
+            @click="startService('register')"
+          >
+            차량 등록 &gt;
+          </button>
         </div>
-        <button v-if="screen === 'home' && authenticated" class="admin-auth__back" :disabled="busy" @click="signOutDriver">로그아웃</button>
-        <p v-if="screen === 'home'" class="driver-note">회원가입 없이 이용하실 수 있습니다.</p>
+        <button v-if="authenticated" class="admin-auth__back" :disabled="busy" @click="signOutDriver">로그아웃</button>
+        <p class="driver-note">회원가입 없이 이용하실 수 있습니다.</p>
       </template>
+
+      <PassIdentityPanel
+        v-else-if="screen === 'pass'"
+        :busy="busy"
+        :mock="demoMode || useMockIdentity"
+        @complete="completePass"
+        @close="show(target.back)"
+      />
 
       <!-- required가 필수 항목 입력을 검사합니다. submit.prevent로 페이지 이동 없이 신청을 처리합니다. -->
       <template v-else-if="screen === 'register'">

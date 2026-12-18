@@ -255,3 +255,20 @@ body:not(:has(.loading-modal))
   outline-offset: -2px;
   box-shadow: inset 0 0 0 4px var(--auth-surface);
 }
+
+/* 계정 정보 입력 모달은 좁은 화면에서도 네 입력란과 저장 버튼을 스크롤로 확인할 수 있습니다. */
+.app-confirm-dialog:has(.admin-account-setup) {
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+}
+
+.admin-account-setup .admin-auth__field {
+  font-size: 15px;
+}
+
+.admin-account-setup .admin-auth__field input {
+  height: 44px;
+  padding-inline: 12px;
+  border-radius: 8px;
+  font-size: 15px;
+}

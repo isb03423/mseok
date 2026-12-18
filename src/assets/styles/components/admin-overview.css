@@ -741,13 +741,8 @@
     padding: 9px clamp(12px, 1.2vw, 20px) 12px;
   }
 
-  .ops-main--overview:has(> .admin-overview:not(.hub-overview, .biosecurity-stats)) > h1 {
-    font-size: clamp(27px, 2vw, 32px);
-  }
-
   .ops-main--overview:has(> .admin-overview:not(.hub-overview, .biosecurity-stats)) > .overview-intro {
     margin: 6px 0 16px;
-    font-size: 14px;
   }
 
   .admin-overview:not(.hub-overview, .biosecurity-stats) .overview-card h2 {
@@ -811,10 +806,6 @@
 @media (width >= 1100px) and (height < 900px) {
   .ops-main--overview:has(> .admin-overview:not(.hub-overview, .biosecurity-stats)) {
     padding-block: 7px 8px;
-  }
-
-  .ops-main--overview:has(> .admin-overview:not(.hub-overview, .biosecurity-stats)) > h1 {
-    font-size: 28px;
   }
 
   .ops-main--overview:has(> .admin-overview:not(.hub-overview, .biosecurity-stats)) > .overview-intro {
@@ -1011,13 +1002,8 @@
 
 /* 높이가 760px 미만인 노트북 화면에서도 제목과 표 다섯 행이 잘리지 않도록 여백을 조절합니다. */
 @media (width >= 1100px) and (650px <= height < 760px) {
-  .ops-main--overview:has(> .admin-overview:not(.hub-overview, .biosecurity-stats)) > h1 {
-    font-size: 24px;
-  }
-
   .ops-main--overview:has(> .admin-overview:not(.hub-overview, .biosecurity-stats)) > .overview-intro {
     margin-block: 2px 6px;
-    font-size: 13px;
   }
 
   .admin-overview:not(.hub-overview, .biosecurity-stats) .overview-kpi {
@@ -1052,10 +1038,6 @@
 @media (width >= 1100px) and (650px <= height <= 720px) {
   .ops-main--overview:has(> .admin-overview:not(.hub-overview, .biosecurity-stats)) {
     padding-block: 6px 7px;
-  }
-
-  .ops-main--overview:has(> .admin-overview:not(.hub-overview, .biosecurity-stats)) > h1 {
-    font-size: 22px;
   }
 
   .admin-overview:not(.hub-overview, .biosecurity-stats) .overview-kpi {

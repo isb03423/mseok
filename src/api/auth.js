@@ -20,6 +20,7 @@ async function getAdminProfile() {
         role: user.role,
         organization: user.organizationName || user.facilityName,
         name: user.userName,
+        phone: user.phone ?? user.phoneNumber ?? '',
         facilityId: user.facilityId,
     };
 }
@@ -29,7 +30,6 @@ export async function restoreAdminLogin() {
 }
 
 export const sendSms = (phone, purpose) => postAuth('/sms-verifications', { phone, purpose });
-export const findAdminId = (payload) => postAuth('/admin/find-id', payload);
 export const verifyReset = (payload) => postAuth('/admin/password-reset/verify', payload);
 export const confirmReset = (payload) => api.post('/auth/admin/password-reset/confirm', payload, publicRequest);
 export const requestDriverIdentity = (serviceType) => postAuth('/driver/identity/requests', { serviceType });
