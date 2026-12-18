@@ -10,35 +10,6 @@
   line-height: 1.2;
 }
 
-/* 두 데스크톱 종합현황에 같은 축척과 하단 여백을 적용합니다. */
-@media (width > 1250px) {
-  .ops-workspace:has(> .ops-main--overview),
-  .ops-main--overview,
-  .ops-main--overview > .hub-overview,
-  .admin-overview:not(.hub-overview, .biosecurity-stats):has(> .overview-bottom),
-  .admin-overview:not(.hub-overview, .biosecurity-stats) > .overview-bottom > .overview-card,
-  .admin-overview:not(.hub-overview, .biosecurity-stats) > .overview-bottom .overview-stats {
-    display: flex;
-    flex-direction: column;
-  }
-
-  .ops-main--overview {
-    padding-block-end: 20px;
-  }
-
-  .ops-main--overview,
-  .ops-main--overview > .hub-overview,
-  .admin-overview:not(.hub-overview, .biosecurity-stats):has(> .overview-bottom),
-  .admin-overview:not(.hub-overview, .biosecurity-stats) > .overview-bottom,
-  .admin-overview:not(.hub-overview, .biosecurity-stats) > .overview-bottom :is(.overview-stats, .overview-bars, .overview-table) {
-    flex: 1;
-  }
-
-  .admin-overview:not(.hub-overview, .biosecurity-stats) > .overview-bottom .overview-bars {
-    flex-basis: auto;
-  }
-}
-
 .overview-intro {
   margin: 4px 0 17px;
   color: var(--auth-label);
@@ -390,6 +361,48 @@
   inset: 0;
 }
 
+/* 시연 지도는 기존 지도 카드 안에서 실제 지도와 같은 공간을 씁니다. */
+.overview-map__demo {
+  position: absolute;
+  inset: 0;
+}
+
+.overview-map__demo > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.overview-map__land {
+  fill: var(--auth-hover);
+  stroke: var(--overview-panel);
+}
+
+.overview-map__boundary {
+  fill: none;
+  stroke: var(--overview-panel);
+}
+
+.overview-map__pin--green {
+  fill: var(--overview-green);
+}
+
+.overview-map__pin--blue {
+  color: var(--chart-4);
+  fill: var(--chart-4);
+}
+
+.overview-map__zoom {
+  inset: auto auto 0 0;
+  flex-direction: column;
+}
+
+.overview-map__zoom button {
+  width: 26px;
+  height: 29px;
+  font-size: 16px;
+}
+
 /* 거점과 초소의 범례는 지도 시설 아이콘과 같은 녹색을 사용합니다. */
 .overview-map__pin {
   color: var(--kakao-pin-facility);
@@ -422,8 +435,7 @@
   flex-direction: column;
 }
 
-.overview-gps__counts,
-.overview-gps__chart {
+.overview-gps__counts {
   margin: 0;
   padding: 8px 10px;
 }
@@ -432,21 +444,32 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-
-  /* 시간 라벨 아래 여백을 카드 안에 확보하고 그만큼 그래프 높이를 조정합니다. */
-  padding-block-end: 14px;
+  gap: 4px;
+  padding: 8px 10px 10px;
   border-top: 1px solid var(--overview-line);
 }
 
 .overview-gps__chart h3 {
-  margin: 0 0 4px;
-  font-size: 15px;
+  margin: 0;
+  font-size: 14px;
 }
 
 .overview-gps__trend {
   width: 100%;
-  min-height: 160px;
+  height: 0;
+  min-height: 105px;
   flex: 1;
+}
+
+.overview-gps__empty {
+  display: grid;
+  min-height: 105px;
+  flex: 1;
+  place-items: center;
+  margin: 0;
+  color: var(--auth-muted);
+  text-align: center;
+  font-size: 13px;
 }
 
 .overview-stats .overview-stats__chart {
@@ -504,14 +527,30 @@
   background: var(--ops-header);
 }
 
-/* 최근 이력은 5건만 표시하고, 좁은 카드에서는 긴 내용을 줄바꿈해 표 안에서 스크롤하지 않습니다. */
+/* 최근 이력은 카드에 다섯 건만 표시합니다. */
 .overview-bottom .overview-table {
   overflow: visible;
 }
 
-.overview-bottom .overview-table table {
-  white-space: normal;
-  overflow-wrap: anywhere;
+/* 날짜와 시간이 한 줄을 유지해 화면 폭이 좁아져도 표의 행 높이가 달라지지 않습니다. */
+.overview-table--compact .el-table .cell {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+.overview-table--compact .overview-table__date .cell {
+  padding-inline: 4px;
+}
+
+/* 통합관리자 종합현황의 최근 이력 표는 머리글과 값을 같은 열 가운데에 맞춥니다. */
+.overview-bottom .overview-table .el-table__cell {
+  text-align: center;
+}
+
+@media (width < 1100px) {
+  .overview-table.overview-table--compact .el-table .el-table__cell {
+    padding-block: 4px;
+  }
 }
 
 .overview-status {
@@ -554,10 +593,40 @@
 .ops-header__popover--alerts {
   display: flex;
   flex-direction: column;
-  width: min(380px, calc(100vw - 32px));
+  width: min(410px, calc(100vw - 32px));
   min-width: 0;
   max-height: min(320px, calc(100svh - 80px));
   overscroll-behavior: contain;
+}
+
+.ops-alerts__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ops-alerts__read-all {
+  padding: 3px 8px;
+  border: 1px solid var(--auth-border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--auth-label);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  text-decoration: none;
+}
+
+.ops-alerts__read-all:disabled {
+  color: var(--text-disabled);
+  cursor: default;
+  opacity: 0.6;
+}
+
+.ops-alerts__read-all:hover:enabled {
+  background: var(--auth-hover);
+  color: inherit;
 }
 
 .ops-alerts {
@@ -572,6 +641,7 @@
 }
 
 .ops-alerts li {
+  padding: 2px 0;
   border-top: 1px solid var(--auth-border);
 }
 
@@ -581,26 +651,67 @@
   grid-template-columns: 9px minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
-  padding: 9px 6px;
+  padding: 9px 8px 9px 10px;
   border: 0;
   border-radius: 6px;
-  background: transparent;
+  background: var(--auth-surface);
+  box-shadow: inset 3px 0 0 var(--chart-4);
   color: inherit;
   font-size: 13px;
+  font-weight: 600;
   text-align: start;
   text-decoration: none;
 }
 
 .ops-alerts__item:hover {
   background: var(--auth-hover);
+  text-decoration: none;
+}
+
+.ops-alerts__item--read {
+  background: color-mix(in srgb, var(--auth-muted) 16%, var(--auth-surface));
+  box-shadow: none;
+  color: var(--auth-muted);
+  font-weight: 400;
+}
+
+.ops-alerts__item--read:hover {
+  background: color-mix(in srgb, var(--auth-muted) 22%, var(--auth-surface));
 }
 
 .ops-alerts__text {
   min-width: 0;
 }
 
+.ops-alerts__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.ops-alerts__state {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.ops-alerts__state--unread {
+  background: var(--info-bg);
+  color: var(--info-text);
+  font-weight: 600;
+}
+
+.ops-alerts__state--read {
+  background: color-mix(in srgb, var(--auth-muted) 18%, transparent);
+  color: var(--auth-muted);
+  font-weight: 500;
+}
+
 .ops-alerts time {
   color: var(--auth-muted);
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
 
@@ -617,6 +728,11 @@
 
 .ops-alerts__indicator--warning {
   background: var(--status-warning);
+}
+
+.ops-alerts__item--read .ops-alerts__indicator {
+  background: var(--status-unknown);
+  opacity: 0.7;
 }
 
 /* 데스크톱에서 전국 종합현황의 카드 높이와 여백을 맞춥니다. */
@@ -687,22 +803,12 @@
   }
 
   .admin-overview:not(.hub-overview, .biosecurity-stats) > .overview-bottom .overview-table :is(th, td) {
-    padding-block: 8px;
     font-size: 13px;
-  }
-
-  .overview-bottom .overview-table {
-    display: flex;
-  }
-
-  /* 화면이 높은 경우 본문 다섯 행에 여백을 더 주어 카드 하단을 채웁니다. */
-  .admin-overview:not(.hub-overview, .biosecurity-stats) > .overview-bottom .overview-table tbody td {
-    padding-block: clamp(8px, calc((100svh - 750px) / 24), 10px);
   }
 }
 
 /* 낮은 데스크톱 화면에서는 카드의 여백과 차트 높이를 줄여 하단의 이력까지 한 화면에 배치합니다. */
-@media (width > 1100px) and (height < 900px) {
+@media (width >= 1100px) and (height < 900px) {
   .ops-main--overview:has(> .admin-overview:not(.hub-overview, .biosecurity-stats)) {
     padding-block: 7px 8px;
   }
@@ -801,21 +907,6 @@
     padding-block: 5px;
   }
 
-  .overview-gps__chart {
-    min-height: 0;
-    padding-block: 5px 8px;
-  }
-
-  .overview-gps__chart h3 {
-    font-size: 13px;
-  }
-
-  .overview-gps__trend {
-    height: 0;
-    min-height: 0;
-    flex: 1;
-  }
-
   .overview-bottom .overview-stats {
     padding-block: 6px 8px;
   }
@@ -824,87 +915,102 @@
     margin-bottom: 4px;
   }
 
-  /* 차트가 카드의 남은 높이를 정확히 채워 노트북과 모니터 모두 스크롤 없이 맞춥니다. */
-  .admin-overview:not(.hub-overview, .biosecurity-stats) > .overview-bottom .overview-bars {
-    height: 0;
-    min-height: 0;
-    flex: 1;
-    padding-bottom: 0;
-  }
-
   .overview-bottom .overview-table {
-    padding-block: 6px 8px;
+    padding-block: 4px 6px;
   }
 
   .admin-overview:not(.hub-overview, .biosecurity-stats) > .overview-bottom .overview-table th,
   .admin-overview:not(.hub-overview, .biosecurity-stats) > .overview-bottom .overview-table tbody td {
-    padding-block: 4px;
     font-size: 12px;
   }
 }
 
-/* 데스크톱과 노트북 모두 헤더·KPI를 제외한 높이를 중간 행과 하단 행에 균형 있게 배분해 스크롤 없이 표시합니다. */
-@media (width > 1100px) and (height >= 650px) {
-  .ops-workspace:has(> .ops-main--overview > .admin-overview:not(.hub-overview, .biosecurity-stats)) {
-    height: 100svh;
-    overflow: hidden;
-  }
-
-  .ops-workspace:has(> .ops-main--overview > .admin-overview:not(.hub-overview, .biosecurity-stats)),
-  .ops-main--overview:has(> .admin-overview:not(.hub-overview, .biosecurity-stats)),
-  .admin-overview:not(.hub-overview, .biosecurity-stats) > .overview-bottom > .overview-card,
-  .overview-bottom .overview-stats {
+/* 데스크톱은 집계, 가운데 세 열, 하단 두 열 순서로 배치합니다. */
+@media (width >= 1100px) and (height >= 650px) {
+  .ops-workspace:has(> .ops-main--overview > .admin-overview) {
     display: flex;
     flex-direction: column;
   }
 
-  .ops-main--overview:has(> .admin-overview:not(.hub-overview, .biosecurity-stats)) {
-    padding-block: 8px 12px;
-  }
-
-  .ops-main--overview:has(> .admin-overview:not(.hub-overview, .biosecurity-stats)),
-  .ops-main--overview > .admin-overview:not(.hub-overview, .biosecurity-stats) {
-    min-height: 0;
+  .ops-main--overview:has(> .admin-overview) {
+    display: flex;
     flex: 1;
+    flex-direction: column;
+    padding-block-end: 7px;
   }
 
-  .ops-main--overview > .admin-overview:not(.hub-overview, .biosecurity-stats) {
-    display: grid;
-    grid-template-rows: auto minmax(0, 1.2fr) minmax(0, 1fr);
+  .ops-main--overview > .admin-overview:not(.hub-overview) {
+    flex: 1;
+    grid-template-rows: auto minmax(min-content, 1fr) auto;
+  }
+
+  .ops-main--overview .overview-middle,
+  .ops-main--overview > .admin-overview > .overview-bottom {
+    min-height: 0;
+  }
+
+  .overview-map__drawing {
+    min-height: clamp(110px, calc(27svh - 55px), 220px);
   }
 
   .overview-facility-stack {
-    grid-template-rows: minmax(0, 1.45fr) minmax(0, 1fr);
+    grid-template-rows: auto auto;
   }
 
-  .admin-overview:not(.hub-overview, .biosecurity-stats) :is(.overview-middle, .overview-middle > *, .overview-bottom, .overview-gps__chart) {
+  .overview-facilities {
+    grid-template-columns: min(42%, 155px) minmax(0, 1fr);
+  }
+
+  .overview-legend strong {
+    white-space: nowrap;
+  }
+
+  .ops-main--overview .overview-bottom > .overview-card {
+    display: flex;
+    flex-direction: column;
     min-height: 0;
   }
 
-  .overview-gps__trend,
-  .admin-overview:not(.hub-overview, .biosecurity-stats) > .overview-bottom .overview-bars {
-    height: 0;
-    min-height: 0;
+  .ops-main--overview .overview-stats {
+    display: flex;
     flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .ops-main--overview .overview-bottom .overview-bars {
+    height: clamp(102px, calc(40svh - 184px), 250px);
+    min-height: 0;
     padding-bottom: 0;
   }
 
-  .overview-bottom :is(.overview-stats, .overview-table) {
-    min-height: 0;
-    flex: 1;
+  /* 업무 화면의 표는 유지하고 종합현황의 행 여백만 화면 높이에 맞춥니다. */
+  .ops-main--overview .overview-table .el-table__cell {
+    padding-block: clamp(2px, calc((100svh - 650px) / 50), 6px);
   }
 
-  .overview-bottom .overview-table {
-    display: flex;
+  .ops-main--overview .overview-table .cell {
+    padding-inline: 5px;
+  }
+}
+
+/* 넓은 데스크톱에서는 원래 화면처럼 집계 카드와 이력 표 행에 여백을 배분합니다. */
+@media (width >= 1500px) and (height >= 860px) {
+  .ops-main--overview:has(> .admin-overview:not(.hub-overview)) {
+    padding-inline: clamp(20px, 1.5vw, 26px);
   }
 
-  .overview-bottom .overview-table table {
-    height: 100%;
+  .admin-overview:not(.hub-overview, .biosecurity-stats) .overview-kpi {
+    padding-block: 15px;
+  }
+
+  .ops-main--overview .overview-bottom .overview-table .el-table__cell {
+    padding-block: 10px;
   }
 }
 
 /* 높이가 760px 미만인 노트북 화면에서도 제목과 표 다섯 행이 잘리지 않도록 여백을 조절합니다. */
-@media (width > 1100px) and (height < 760px) {
+@media (width >= 1100px) and (650px <= height < 760px) {
   .ops-main--overview:has(> .admin-overview:not(.hub-overview, .biosecurity-stats)) > h1 {
     font-size: 24px;
   }
@@ -931,16 +1037,29 @@
   .overview-compliance {
     gap: 4px;
   }
+
+  .overview-map__count {
+    gap: 3px;
+    padding: 4px 6px;
+  }
+
+  .overview-map__count div + div {
+    padding-top: 2px;
+  }
 }
 
-/* 브라우저 높이가 더 낮으면 세로 여백을 더 줄여 차트와 최근 다섯 행의 공간을 확보합니다. */
-@media (width > 1100px) and (height < 700px) {
+/* 브라우저 높이가 더 낮으면 제목과 표의 줄 간격을 줄여 최근 다섯 행이 들어오게 합니다. */
+@media (width >= 1100px) and (650px <= height <= 720px) {
+  .ops-main--overview:has(> .admin-overview:not(.hub-overview, .biosecurity-stats)) {
+    padding-block: 6px 7px;
+  }
+
   .ops-main--overview:has(> .admin-overview:not(.hub-overview, .biosecurity-stats)) > h1 {
     font-size: 22px;
   }
 
   .admin-overview:not(.hub-overview, .biosecurity-stats) .overview-kpi {
-    padding-block: 5px;
+    padding-block: 4px;
   }
 
   .admin-overview:not(.hub-overview, .biosecurity-stats) .overview-kpi p {
@@ -949,15 +1068,6 @@
 
   .overview-donut {
     width: min(100%, 74px);
-  }
-
-  /* 가장 낮은 화면에서는 상태 이름과 수치를 한 줄에 놓아 이행률 카드의 하단 공간을 확보합니다. */
-  .overview-legend li {
-    grid-template-columns: 10px minmax(0, 1fr) auto;
-  }
-
-  .overview-legend strong {
-    grid-column: auto;
   }
 
   .overview-compliance {
@@ -969,27 +1079,58 @@
     line-height: 1.16;
   }
 
-  .admin-overview:not(.hub-overview, .biosecurity-stats) > .overview-bottom .overview-table th,
-  .admin-overview:not(.hub-overview, .biosecurity-stats) > .overview-bottom .overview-table tbody td {
+  .admin-overview:not(.hub-overview, .biosecurity-stats) .overview-card__header {
+    min-height: 31px;
+    padding-block: 1px;
+  }
+
+  .overview-bottom .overview-table {
+    padding-block: 4px 5px;
+  }
+
+  .overview-bottom .overview-table .cell {
+    line-height: 1.2;
+  }
+}
+
+@media (width >= 1100px) and (650px <= height < 700px) {
+  /* 가장 낮은 데스크톱에서는 카드 사이와 제목 주변 여백을 줄입니다. */
+  .ops-main--overview:has(> .admin-overview:not(.hub-overview)) {
+    padding-block-end: 5px;
+  }
+
+  .ops-main--overview:has(> .admin-overview:not(.hub-overview)) > .overview-intro {
+    margin-block-end: 4px;
+  }
+
+  .ops-main--overview > .admin-overview:not(.hub-overview) {
+    gap: 6px;
+  }
+
+  .ops-main--overview .admin-overview:not(.hub-overview) .overview-kpi {
     padding-block: 2px;
+  }
+
+  .ops-main--overview .overview-bottom .overview-bars {
+    height: 92px;
+  }
+
+  .overview-facility-stack {
+    gap: 5px;
+  }
+
+  .overview-gps__chart {
+    padding-block: 4px 5px;
+  }
+
+  .overview-gps__trend,
+  .overview-gps__empty {
+    min-height: 100px;
   }
 }
 
 /* 노트북 배율로 표가 좁아지면 시설명 열의 긴 한 줄만 줄입니다. */
 @media (1100px < width <= 1250px) and (650px <= height < 900px) {
-  .ops-main--overview > .admin-overview:not(.hub-overview, .biosecurity-stats) {
-    grid-template-rows: auto minmax(0, 1.13fr) minmax(0, 1fr);
-  }
-
-  .overview-gps__chart {
-    min-height: 0;
-  }
-
-  .overview-gps__trend {
-    height: 0;
-    flex: 1;
-  }
-
   .overview-bottom .overview-table table {
     table-layout: fixed;
     white-space: nowrap;
@@ -1021,7 +1162,7 @@
   }
 }
 
-@media (width <= 1100px), (width <= 1250px) and (height >= 900px), (width <= 1250px) and (height < 650px) {
+@media (width < 1100px), (height < 650px) {
   .overview-middle {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1030,9 +1171,6 @@
     grid-column: 1 / -1;
   }
 
-  .overview-gps__chart svg {
-    max-height: 230px;
-  }
 }
 
 @media (width <= 1020px) {

@@ -4,8 +4,6 @@
 import { computed, defineAsyncComponent } from 'vue'
 import {
   ChevronRight,
-  CircleAlert,
-  CircleCheck,
   FileCheck2,
   List,
   ScanLine,
@@ -23,19 +21,19 @@ import AppDataTable from '../components/AppDataTable.vue'
 
 const ConsoleChart = defineAsyncComponent(() => import('../components/ConsoleChart.vue'))
 
-// 화면을 벗어나는 상세보기는 이벤트로 부모 콘솔에 알립니다. 부모가 기존 사이드바 메뉴를 엽니다.
+// 화면을 벗어나는 상세보기는 이벤트로 부모 콘솔에 알립니다. 콘솔이 해당 업무 화면을 엽니다.
 const emit = defineEmits(['open-section'])
 const props = defineProps({
   data: { type: Object, default: () => HUB_OVERVIEW },
   loading: Boolean,
+  showEquipmentStatus: Boolean,
   equipmentQuery: { type: Object, default: null },
 })
 const number = new Intl.NumberFormat('ko-KR')
 const equipmentIcons = { pump: Truck, spray: Target, supply: Settings, sensor: ScanLine }
-const maintenanceIcons = { normal: CircleCheck, retry: TriangleAlert, failed: CircleAlert }
-// 예지보전 결과가 연결되지 않은 화면에서도 기존 시안을 명확하게 표시합니다.
-const maintenance = computed(() => props.data.maintenance ?? HUB_OVERVIEW.maintenance)
-
+// 종합현황은 최근 다섯 건을 미리 보여 주고 나머지 기록은 업무 화면에서 확인합니다.
+const recentPreview = computed(() => props.data.recent.slice(0, 5))
+const suspectsPreview = computed(() => props.data.suspects.slice(0, 5))
 // 같은 처리 건수로 전체 차량 수, 도넛 비율, 이행률을 계산해 숫자와 차트가 어긋나지 않게 합니다.
 const vehicleCount = computed(() =>
   props.data.processing.reduce((sum, item) => sum + item.count, 0),
@@ -190,7 +188,8 @@ const hourlyOption = computed(() => ({
         />
       </section>
 
-      <section class="overview-card">
+      <!-- 2차 개발 설정이 켜지면 부모 콘솔이 조회한 설비 상태를 이 카드에 표시합니다. -->
+      <section v-if="showEquipmentStatus" class="overview-card">
         <header class="overview-card__header">
           <h2><Settings aria-hidden="true" />소독설비 운영 현황</h2>
           <button
@@ -229,58 +228,26 @@ const hourlyOption = computed(() => ({
 
       <section class="overview-card">
         <header class="overview-card__header">
-          <h2><TrendingUp aria-hidden="true" />소독설비 예지보전 현황<span v-if="!data.maintenance"> (시연)</span></h2>
-          <button
-            type="button"
-            aria-label="소독설비 예지보전 현황 상세보기"
-            @click="emit('open-section', '소독설비 예지보전')"
-          >
-            상세보기 <ChevronRight aria-hidden="true" />
+          <h2><List aria-hidden="true" />최근 차량 소독 이력</h2>
+          <button type="button" aria-label="차량 출입 이력 조회" @click="emit('open-section', '차량 출입 이력 조회')">
+            출입 이력 <ChevronRight aria-hidden="true" />
           </button>
         </header>
-        <div class="hub-maintenance">
-          <dl class="hub-maintenance__totals">
-            <div
-              v-for="item in maintenance.counts"
-              :key="item.label"
-              :class="'hub-tone--' + item.tone"
-            >
-              <component :is="maintenanceIcons[item.tone]" aria-hidden="true" />
-              <dt>{{ item.label }}</dt>
-              <dd>
-                <strong>{{ item.count }}</strong>건
-              </dd>
-            </div>
-          </dl>
-          <div v-if="maintenance.warning" class="hub-maintenance__warning hub-tone--retry">
-            <TriangleAlert aria-hidden="true" />
-            <div>
-              <strong>{{ maintenance.warning.title }}</strong>
-              <p>예측 고장 시점 · {{ maintenance.warning.date }}</p>
-              <p>권장 조치 · {{ maintenance.warning.action }}</p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section class="overview-card">
-        <header class="overview-card__header">
-          <h2><List aria-hidden="true" />최근 차량 소독 이력</h2>
-        </header>
-        <div class="overview-table hub-table">
-          <AppDataTable :data="data.recent" aria-label="최근 차량 소독 이력" empty-text="최근 소독 이력이 없습니다.">
-            <ElTableColumn label="번호" width="54">
+        <div class="overview-table overview-table--compact hub-table">
+          <AppDataTable :data="recentPreview" aria-label="최근 차량 소독 이력" empty-text="최근 소독 이력이 없습니다.">
+            <ElTableColumn label="번호" width="33">
               <template #default="{ $index }">{{ $index + 1 }}</template>
             </ElTableColumn>
-            <ElTableColumn prop="time" label="출입 시각" min-width="110" />
-            <ElTableColumn prop="plate" label="차량번호" min-width="95" />
-            <ElTableColumn prop="kind" label="차량 유형" min-width="95" />
-            <ElTableColumn label="소독 결과" width="90">
+            <!-- 시각이 두 줄로 접혀 이력 카드의 높이가 늘어나지 않도록 필요한 열 폭을 확보합니다. -->
+            <ElTableColumn prop="time" label="출입 시각" min-width="105" class-name="overview-table__date" show-overflow-tooltip />
+            <ElTableColumn prop="plate" label="차량번호" min-width="66" show-overflow-tooltip />
+            <ElTableColumn prop="kind" label="차량 유형" min-width="66" show-overflow-tooltip />
+            <ElTableColumn label="결과" width="56">
               <template #default="{ row }">
                 <span class="hub-pill hub-tone--normal hub-pill--solid">{{ row.status }}</span>
               </template>
             </ElTableColumn>
-            <ElTableColumn label="소독필증" min-width="105">
+            <ElTableColumn label="소독필증" min-width="61">
               <template #default="{ row }">
                 <span class="hub-pill hub-tone--normal">{{ row.certificate }}</span>
               </template>
@@ -300,19 +267,19 @@ const hourlyOption = computed(() => ({
             상세보기 <ChevronRight aria-hidden="true" />
           </button>
         </header>
-        <div class="overview-table hub-table">
+        <div class="overview-table overview-table--compact hub-table">
           <AppDataTable
-            :data="data.suspects"
+            :data="suspectsPreview"
             aria-label="최근 방역 미이행 의심 차량"
             empty-text="최근 방역 미이행 의심 차량이 없습니다."
           >
-            <ElTableColumn label="번호" width="54">
+            <ElTableColumn label="번호" width="33">
               <template #default="{ $index }">{{ $index + 1 }}</template>
             </ElTableColumn>
-            <ElTableColumn prop="time" label="탐지 시각" min-width="105" />
-            <ElTableColumn prop="plate" label="차량번호" min-width="95" />
-            <ElTableColumn prop="reason" label="탐지 사유" min-width="120" />
-            <ElTableColumn label="상태" width="88">
+            <ElTableColumn prop="time" label="탐지 시각" min-width="105" class-name="overview-table__date" show-overflow-tooltip />
+            <ElTableColumn prop="plate" label="차량번호" min-width="66" show-overflow-tooltip />
+            <ElTableColumn prop="reason" label="탐지 사유" min-width="108" show-overflow-tooltip />
+            <ElTableColumn label="상태" width="69">
               <template #default="{ row }">
                 <span class="hub-pill" :class="'hub-tone--' + row.tone">{{ row.status }}</span>
               </template>

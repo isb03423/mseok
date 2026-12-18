@@ -1,5 +1,28 @@
 /* 화면의 상태와 그래프는 main.css에 정의한 공통 팔레트를 사용합니다. */
 
+/* 외부 글꼴 서버 연결이 지연돼도 작성 화면의 버튼에는 내장 Pretendard를 사용합니다. */
+@font-face {
+  font-family: 'Pretendard Buttons';
+  src: url('../../fonts/PretendardVariable.woff2') format('woff2');
+  font-weight: 45 920;
+  font-display: swap;
+}
+
+.hub-plate button {
+  font-family: 'Pretendard Buttons', 'Pretendard Variable', sans-serif;
+}
+
+/* 공통 상태 색상을 사용해 라이트·다크 모드의 발급·소독 상태 배지를 맞춥니다. */
+.hub-plate__badge--danger {
+  background: var(--status-danger-bg);
+  color: var(--status-danger);
+}
+
+.hub-plate__completion--pending {
+  background: var(--status-warning-bg);
+  color: var(--status-warning);
+}
+
 /* 왼쪽 전체를 현장 영상 카메라로 두고, 오른쪽에 번호판 인식 결과와 소독필증 작성을 세로로 배치합니다. */
 .hub-plate__workspace {
   display: grid;
@@ -273,6 +296,18 @@
   font-weight: 650;
 }
 
+/* 작성 카드의 발급 버튼을 기존 발급 이력의 주 동작과 같은 색으로 표시합니다. */
+.hub-plate__certificate-actions .hub-plate__issue:enabled {
+  border-color: var(--auth-action);
+  background: var(--auth-action);
+  color: white;
+}
+
+.hub-plate__certificate-actions .hub-plate__issue:enabled:hover {
+  border-color: var(--auth-action-hover);
+  background: var(--auth-action-hover);
+}
+
 .hub-plate__detail-button {
   padding: 4px 8px;
   border: 1px solid var(--control-border, var(--auth-border));
@@ -342,7 +377,7 @@
 }
 
 @media screen and (width > 1050px) {
-  /* 데스크톱에서는 카메라가 왼쪽 전체 높이를 차지하고, 오른쪽 소독필증 본문은 남는 높이에 맞춰 스크롤합니다. */
+  /* 데스크톱에서 카메라와 작성 카드가 작업 영역의 남는 높이를 채웁니다. */
   .hub-plate {
     display: flex;
     flex-direction: column;

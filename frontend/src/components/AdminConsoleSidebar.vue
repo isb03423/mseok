@@ -1,9 +1,9 @@
 <script setup>
-import { inject } from 'vue'
+import { inject, ref } from 'vue'
 import {
   Building2,
   ChartNoAxesColumn,
-  FileText,
+  ChevronDown,
   LayoutGrid,
   LogOut,
   MapPin,
@@ -34,7 +34,14 @@ const icons = {
   shield: ShieldCheck,
   chart: ChartNoAxesColumn,
   scan: ScanLine,
-  document: FileText,
+}
+
+// 그룹 제목을 눌러 하위 메뉴만 접거나 펼칩니다. 업무 화면 선택은 기존 버튼에서 처리합니다.
+const collapsed = ref([])
+function toggleGroup(label) {
+  collapsed.value = collapsed.value.includes(label)
+    ? collapsed.value.filter((item) => item !== label)
+    : [...collapsed.value, label]
 }
 </script>
 
@@ -49,7 +56,7 @@ const icons = {
     >
       <img :src="logo" alt="BIONEX Smart Farm Biosecurity" width="2170" height="725" />
     </button>
-    <!-- 하위 메뉴가 있는 그룹은 접기 없이 항상 펼친 상태로 제목과 하위 버튼을 표시합니다. -->
+    <!-- 하위 메뉴는 처음에 펼쳐 두고, 보조 기술에도 현재 펼침 상태를 알려 줍니다. -->
     <nav class="ops-sidebar__nav" aria-label="업무 메뉴">
       <button
         class="ops-sidebar__row"
@@ -60,12 +67,20 @@ const icons = {
         <LayoutGrid aria-hidden="true" />
         <span>종합현황</span>
       </button>
-      <div v-for="group in groups" :key="group.label" class="ops-sidebar__group">
-        <div v-if="group.children" class="ops-sidebar__row">
+      <div v-for="(group, index) in groups" :key="group.label" class="ops-sidebar__group">
+        <button
+          v-if="group.children"
+          class="ops-sidebar__row"
+          type="button"
+          :aria-expanded="!collapsed.includes(group.label)"
+          :aria-controls="'console-group-' + index"
+          @click="toggleGroup(group.label)"
+        >
           <component :is="icons[group.icon]" aria-hidden="true" />
           <span>{{ group.label }}</span>
-        </div>
-        <div v-if="group.children">
+          <ChevronDown class="ops-sidebar__chevron" aria-hidden="true" />
+        </button>
+        <div v-if="group.children" v-show="!collapsed.includes(group.label)" :id="'console-group-' + index">
           <button
             v-for="page in group.children"
             :key="page.label"

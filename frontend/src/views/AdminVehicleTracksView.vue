@@ -44,7 +44,8 @@ watch(pageSize, (next, prev) => {
   page.value = Math.floor(((page.value - 1) * prev) / next) + 1
 }, { flush: 'sync' })
 const region = ref('')
-const routeType = ref('')
+// 경로 분류 대신 출입 이력에서 계산된 방역 이행 상태를 화면에서 필터링합니다.
+const biosecurityFilter = ref('')
 const selectedEvent = ref(null)
 const eventsTable = ref(null)
 const provinces = Object.keys(DISTRICTS_BY_PROVINCE)
@@ -79,8 +80,8 @@ const track = computed(() => {
     const data = result.data.value
     if (!data || (!data.coordinates.length && !data.events.length)) return null
     // 화면의 이행 상태 필터는 서버가 판정한 전체 경로 이행 상태와 비교합니다.
-    if (routeType.value === 'complete' && data.summary.biosecurityStatus !== 'FULFILLED') return null
-    if (routeType.value === 'review' && data.summary.biosecurityStatus !== 'SUSPECTED') return null
+    if (biosecurityFilter.value === 'complete' && data.summary.biosecurityStatus !== 'FULFILLED') return null
+    if (biosecurityFilter.value === 'review' && data.summary.biosecurityStatus !== 'SUSPECTED') return null
     return {
       completed: data.summary.biosecurityStatus === 'FULFILLED', distance: data.summary.totalDistanceKm,
       points: data.coordinates,
@@ -99,7 +100,7 @@ const track = computed(() => {
         (!start.value || departure >= start.value) &&
         (!end.value || departure <= end.value) &&
         (!region.value || item.region === region.value) &&
-        (!routeType.value || item.completed === (routeType.value === 'complete'))
+        (!biosecurityFilter.value || item.completed === (biosecurityFilter.value === 'complete'))
       )
     }) ?? null
   )
@@ -174,7 +175,7 @@ const summary = computed(() => [
 ])
 
 // 다른 차량이나 조회 조건으로 바꾸면 이전 경로의 이벤트 선택을 해제합니다.
-watch([vehicleId, start, end, region, routeType], () => { selectedEvent.value = null })
+watch([vehicleId, start, end, region, biosecurityFilter], () => { selectedEvent.value = null })
 
 // 행과 지도 마커는 이벤트의 같은 순번을 사용해 양쪽에서 선택 상태가 일치합니다.
 function toggleEvent(index) {
@@ -282,7 +283,7 @@ function eventTone(index) {
             </label>
             <label>
               방역 이행
-              <select v-model="routeType">
+              <select v-model="biosecurityFilter">
                 <option value="">전체</option>
                 <option value="complete">이행 완료</option>
                 <option value="review">확인 필요</option>

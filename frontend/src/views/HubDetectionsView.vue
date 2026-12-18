@@ -572,13 +572,12 @@ async function saveAction() {
           /></label>
           <div class="hub-detections__buttons">
             <ApiQueryStatus :pending="busy" label="조치 등록 중" />
-            <button type="button" class="hub-issue__secondary" :disabled="busy" @click="closeActionForm">취소</button
-            ><button class="hub-issue__primary" type="submit" :disabled="busy">등록</button>
+            <button type="button" :disabled="busy" @click="closeActionForm">취소</button
+            ><button class="hub-detections__primary" type="submit" :disabled="busy">등록</button>
           </div>
         </form>
         <div class="hub-detections__buttons hub-detections__detail-footer">
           <button
-            class="hub-issue__secondary"
             type="button"
             :aria-expanded="showVisits"
             :aria-controls="showVisits ? 'hub-detection-visits' : undefined"
@@ -587,7 +586,7 @@ async function saveAction() {
             차량 이력 조회
           </button>
           <button
-            class="hub-issue__primary"
+            class="hub-detections__primary"
             type="button"
             :aria-expanded="showActionForm"
             :aria-controls="showActionForm ? 'hub-detection-action' : undefined"

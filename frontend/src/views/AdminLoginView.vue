@@ -14,14 +14,13 @@ import { loginAdmin, restoreAdminLogin, sendSms, findAdminId, verifyReset, confi
 import { apiMessage, hasStoredSession, isDemoMode, logout } from '../api/client.js'
 import AdminConsole from '../layouts/AdminConsole.vue'
 
-// 관리자 유형은 회원가입과 계정 복구에서 공통으로 사용합니다. 인증 번호는 시연용 고정 값입니다.
+// 관리자 유형과 인증 번호는 계정 복구 화면에서 사용합니다. 인증 번호는 시연용 고정 값입니다.
 const ROLES = ['정부 관리자', '거점소독시설 관리자']
 const DEMO_CODE = '123456'
 const SAVED_ID_KEY = 'admin-login.saved-id'
 // screen에 저장된 화면 이름을 한글 제목과 연결합니다.
 const TITLES = {
   login: '로그인',
-  signup: '회원가입',
   find: '아이디 찾기',
   found: '아이디 찾기',
   reset: '비밀번호 재설정',
@@ -52,10 +51,7 @@ const heading = ref(null)
 const invalidLogin = ref(false)
 // 입력값은 유지하고, 입력란의 type만 바꿔 표시 여부를 전환합니다.
 const isLoginPasswordVisible = ref(false)
-const isSignupPasswordVisible = ref(false)
 const message = ref('')
-const checkedSignupId = ref('')
-const signupIdMessage = ref('')
 // 인증을 요청한 번호, 로그인한 계정, 복구로 확인한 계정을 각각 기록합니다.
 const requestedPhone = ref('')
 const account = ref(null)
@@ -93,15 +89,13 @@ async function show(next) {
   invalidLogin.value = false
   login.password = ''
   isLoginPasswordVisible.value = false
-  isSignupPasswordVisible.value = false
   password.value = ''
   confirmation.value = ''
-  if (['signup', 'find', 'reset'].includes(next)) {
+  if (['find', 'reset'].includes(next)) {
     Object.assign(identity, { role: '', organization: '', name: '', phone: '', id: '', code: '' })
     requestedPhone.value = ''
     verificationId.value = ''
     resetToken.value = ''
-    clearSignupIdCheck()
   }
   await nextTick()
   heading.value?.focus()
@@ -223,7 +217,7 @@ async function requestCode() {
   showToast(`테스트 인증 번호는 ${DEMO_CODE}입니다.`, 'info');
 }
 
-// 요청한 번호와 인증 코드가 맞는지 먼저 확인한 뒤, 가입 정보와 일치하는 계정을 찾습니다.
+// 요청한 번호와 인증 코드가 맞는지 먼저 확인한 뒤, 발급 시 등록된 정보와 일치하는 계정을 찾습니다.
 async function verifyIdentity() {
   if (submitting.value) return
   if (!demoMode) {
@@ -276,46 +270,6 @@ async function verifyIdentity() {
   const findingId = screen.value === 'find';
   await show(findingId ? 'found' : 'change');
   if (findingId) showToast('등록된 아이디를 찾았습니다.');
-}
-
-// 아이디가 바뀌면 이전 확인 결과를 지워 새 아이디로 다시 확인하도록 합니다.
-function clearSignupIdCheck() {
-  checkedSignupId.value = ''
-  signupIdMessage.value = ''
-}
-
-function checkSignupId() {
-  clearSignupIdCheck()
-  const id = identity.id.trim()
-  if (!id) {
-    signupIdMessage.value = '아이디를 입력해 주세요.'
-  } else if (auth.isIdTaken(id)) {
-    signupIdMessage.value = '이미 사용 중인 아이디입니다.'
-  } else {
-    checkedSignupId.value = id
-    // 중복 없는 경우의 확인 결과만 토스트로 알리고 고칠 값이 있으면 입력 옆에 남깁니다.
-    showToast('사용할 수 있는 아이디입니다.');
-  }
-}
-
-// 확인한 아이디로만 시연 계정을 만들고, 가입 시점에도 중복 여부를 검사합니다.
-async function signUp() {
-  const { id, role, organization, name } = identity
-  if (!checkedSignupId.value || checkedSignupId.value !== id) {
-    signupIdMessage.value = '아이디 중복확인을 해 주세요.'
-    return
-  }
-  if (!validatePhone()) return
-  if (
-    !auth.signUp({ id, role, organization, name, phone: phone.value, password: password.value })
-  ) {
-    checkedSignupId.value = ''
-    signupIdMessage.value = '이미 사용 중인 아이디입니다.'
-    return
-  }
-  login.id = id
-  await show('login')
-  showToast('테스트 계정을 만들었습니다. 등록한 비밀번호로 로그인해 주세요.');
 }
 
 // 재설정에서는 두 입력값이 일치할 때만 새 비밀번호를 저장합니다.
@@ -422,7 +376,6 @@ async function changePassword() {
         <nav class="admin-auth__links" aria-label="관리자 계정 메뉴">
           <button type="button" :disabled="submitting" @click="show('find')">아이디 찾기</button>
           <button type="button" :disabled="submitting" @click="show('reset')">비밀번호 재설정</button>
-          <button v-if="demoMode" type="button" :disabled="submitting" @click="show('signup')">회원가입</button>
         </nav>
         <p class="admin-auth__note">관리자 계정 발급은 소속 기관에 문의해주세요</p>
         <!-- details는 브라우저가 접고 펼치는 동작을 제공해 기본 로그인 화면을 간결하게 유지합니다. -->
@@ -441,25 +394,10 @@ async function changePassword() {
         </details>
       </template>
 
-      <!-- 서버 계정은 소속 기관이 발급합니다. 회원가입 시연은 별도의 시연 모드에서 열립니다. -->
-      <template v-else-if="screen === 'signup' && !demoMode">
-        <p class="admin-auth__subtitle">관리자 계정 발급은 소속 기관에 문의해 주세요.</p>
-        <button class="admin-auth__back" type="button" @click="show('login')">로그인 화면으로</button>
-      </template>
-
-      <!-- 회원가입 시연과 계정 찾기는 공통 폼을 사용합니다. -->
-      <template v-else-if="isRecovery || screen === 'signup'">
-        <p class="admin-auth__subtitle">
-          {{
-            isRecovery
-              ? '가입 또는 계정 발급 시 등록한 본인인증을 진행합니다.'
-              : '테스트 관리자 계정을 등록합니다.'
-          }}
-        </p>
-        <form
-          class="admin-auth__identity"
-          @submit.prevent="isRecovery ? verifyIdentity() : signUp()"
-        >
+      <!-- 아이디 찾기와 비밀번호 재설정에서 같은 인증 폼을 사용합니다. -->
+      <template v-else-if="isRecovery">
+        <p class="admin-auth__subtitle">계정 발급 시 등록한 정보로 본인인증을 진행합니다.</p>
+        <form class="admin-auth__identity" @submit.prevent="verifyIdentity">
           <fieldset>
             <legend>관리자 유형</legend>
             <label v-for="role in ROLES" :key="role" class="admin-auth__choice">
@@ -487,27 +425,7 @@ async function changePassword() {
                 required
               />
             </label>
-            <!-- 아이디 입력에 수정이 필요할 때만 중복 확인 오류를 입력란 옆에 남깁니다. -->
-            <div v-if="screen === 'signup'" class="admin-auth__field">
-              <label for="admin-signup-id">아이디</label>
-              <div class="admin-auth__id-check">
-                <input
-                  id="admin-signup-id"
-                  v-model.trim="identity.id"
-                  autocomplete="username"
-                  placeholder="아이디 입력"
-                  :aria-describedby="signupIdMessage ? 'admin-signup-id-result' : undefined"
-                  :aria-invalid="Boolean(signupIdMessage) || undefined"
-                  required
-                  @input="clearSignupIdCheck"
-                />
-                <button class="admin-auth__request" type="button" @click="checkSignupId">
-                  중복확인
-                </button>
-              </div>
-              <InlineFeedback id="admin-signup-id-result" class="admin-auth__id-result" :message="signupIdMessage" />
-            </div>
-            <label v-else-if="screen === 'reset'" class="admin-auth__field"
+            <label v-if="screen === 'reset'" class="admin-auth__field"
               >아이디
               <input
                 v-model.trim="identity.id"
@@ -517,7 +435,7 @@ async function changePassword() {
               />
             </label>
           </div>
-          <div :class="{ 'admin-auth__verification': isRecovery }">
+          <div class="admin-auth__verification">
             <label class="admin-auth__field"
               >휴대전화 번호
               <input
@@ -530,7 +448,7 @@ async function changePassword() {
                 @input="updatePhone"
               />
             </label>
-            <label v-if="isRecovery" class="admin-auth__field"
+            <label class="admin-auth__field"
               >인증 번호
               <input
                 v-model.trim="identity.code"
@@ -542,7 +460,6 @@ async function changePassword() {
               />
             </label>
             <button
-              v-if="isRecovery"
               class="admin-auth__request"
               type="button"
               :disabled="submitting"
@@ -551,32 +468,9 @@ async function changePassword() {
               인증 요청
             </button>
           </div>
-          <!-- 눈 버튼은 비밀번호 입력란의 표시 상태만 바꾸고 가입 폼은 제출하지 않습니다. -->
-          <div v-if="screen === 'signup'" class="admin-auth__field">
-            <label for="admin-signup-password">비밀번호</label>
-            <div class="admin-auth__password">
-              <input
-                id="admin-signup-password"
-                v-model="password"
-                :type="isSignupPasswordVisible ? 'text' : 'password'"
-                autocomplete="new-password"
-                placeholder="비밀번호 입력"
-                required
-              />
-              <button
-                class="admin-auth__password-toggle"
-                type="button"
-                :aria-label="isSignupPasswordVisible ? '비밀번호 숨기기' : '비밀번호 보기'"
-                aria-controls="admin-signup-password"
-                @click="isSignupPasswordVisible = !isSignupPasswordVisible"
-              >
-                <component :is="isSignupPasswordVisible ? EyeOff : Eye" :size="21" aria-hidden="true" />
-              </button>
-            </div>
-          </div>
           <InlineFeedback :message="message" />
           <button class="admin-auth__action" :disabled="submitting">
-            {{ isRecovery ? '본인인증 및 확인' : '회원가입' }}
+            본인인증 및 확인
           </button>
         </form>
         <button class="admin-auth__back" type="button" :disabled="submitting" @click="show('login')">

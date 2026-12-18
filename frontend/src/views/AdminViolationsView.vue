@@ -221,6 +221,7 @@ function changePage(target) {
           aria-label="방역 미이행 탐지 목록"
           empty-text="탐지 내역이 없습니다."
           :row-class-name="({ row }) => (selected?.id === row.id ? 'violation-row--selected is-selected' : '')"
+          height="100%"
           clickable
           @row-click="(row) => (selectedId = row.id)"
         >

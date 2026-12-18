@@ -6,10 +6,10 @@ export const ADMIN_VISIT_SUMMARY = [
   { label: '누적 출입 기록', count: '502,186', change: '', icon: 'total' },
 ]
 
-// 날짜를 YYYY-MM-DDTHH:mm:ss 형식으로 저장하면 정렬과 시간 범위 비교에 같은 값을 사용할 수 있습니다.
+// 날짜는 정렬과 기간 비교에 사용하고, 필증이 있는 시연 건에는 연결 ID를 함께 둡니다.
 const fixtures = [
-  ['2026-12-10T14:28:15', '83다 9012', '가축운반차', '홍성 거점소독시설', '충청남도', '입차', true],
-  ['2026-12-10T14:21:32', '92바 3456', '사료운반차', '보령 거점소독시설', '충청남도', '출차', true],
+  ['2026-12-10T14:28:15', '83다 9012', '가축운반차', '홍성 거점소독시설', '충청남도', '입차', true, 'hub-visit-284'],
+  ['2026-12-10T14:21:32', '92바 3456', '사료운반차', '보령 거점소독시설', '충청남도', '출차', true, 'hub-visit-283'],
   ['2026-12-10T13:47:10', '91나 5678', '분뇨운반차', '예산 통제초소', '충청남도', '통과', false],
   ['2026-12-10T13:26:42', '45버 7789', '가축운반차', '청양 거점소독시설', '충청남도', '입차', true],
   ['2026-12-10T13:02:18', '77가 2468', '사료운반차', '공주 통제초소', '충청남도', '통과', true],
@@ -39,7 +39,7 @@ const fixtures = [
 ]
 
 export const ADMIN_VEHICLE_VISITS = fixtures.map(
-  ([time, plate, vehicleType, facility, region, direction, confirmed], index) => ({
+  ([time, plate, vehicleType, facility, region, direction, confirmed, certificateId = null], index) => ({
     id: index + 1,
     time,
     plate,
@@ -48,6 +48,7 @@ export const ADMIN_VEHICLE_VISITS = fixtures.map(
     region,
     direction,
     confirmed,
+    certificateId,
     facilityType: direction === '통과' ? '통제초소' : '거점소독시설',
   }),
 )

@@ -1,0 +1,12 @@
+*
+!package.json
+!package-lock.json
+!index.html
+!jsconfig.json
+!vite.config.js
+!uno.config.js
+!src/
+!src/**
+!public/
+!public/**
+!Caddyfile
