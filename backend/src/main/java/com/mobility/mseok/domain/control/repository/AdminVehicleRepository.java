@@ -43,7 +43,7 @@ public class AdminVehicleRepository {
                        COUNT(*) FILTER (
                            WHERE EXISTS (
                                SELECT 1 FROM gps_track gt
-                               WHERE gt.vehicle_id = v.vehicle_id AND gt.source = 'MOCK'
+                               WHERE gt.vehicle_id = v.vehicle_id
                            )
                        ) AS gps_equipped_count,
                        COUNT(*) FILTER (
@@ -114,7 +114,7 @@ public class AdminVehicleRepository {
                        f.region,
                        EXISTS (
                            SELECT 1 FROM gps_track gt
-                           WHERE gt.vehicle_id = v.vehicle_id AND gt.source = 'MOCK'
+                           WHERE gt.vehicle_id = v.vehicle_id
                        ) AS gps_equipped,
                        v.status,
                        v.registered_at
@@ -148,7 +148,7 @@ public class AdminVehicleRepository {
                        (
                            SELECT MAX(gt.received_at)
                            FROM gps_track gt
-                           WHERE gt.vehicle_id = v.vehicle_id AND gt.source = 'MOCK'
+                           WHERE gt.vehicle_id = v.vehicle_id
                        ) AS gps_last_received_at
                 FROM vehicle v
                 JOIN user_account ua ON ua.user_id = v.owner_user_id
@@ -331,11 +331,9 @@ public class AdminVehicleRepository {
         }
         if (gpsEquipped != null) {
             if (gpsEquipped) {
-                where.append(" AND EXISTS (SELECT 1 FROM gps_track gt "
-                        + "WHERE gt.vehicle_id = v.vehicle_id AND gt.source = 'MOCK')");
+                where.append(" AND EXISTS (SELECT 1 FROM gps_track gt WHERE gt.vehicle_id = v.vehicle_id)");
             } else {
-                where.append(" AND NOT EXISTS (SELECT 1 FROM gps_track gt "
-                        + "WHERE gt.vehicle_id = v.vehicle_id AND gt.source = 'MOCK')");
+                where.append(" AND NOT EXISTS (SELECT 1 FROM gps_track gt WHERE gt.vehicle_id = v.vehicle_id)");
             }
         }
         if (plateNumber != null) {

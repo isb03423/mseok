@@ -10,6 +10,7 @@ import com.mobility.mseok.global.response.PageInfo;
  */
 public record NotificationListResponse(
         long unreadCount,
+        long latestNotificationId,
         List<Item> items,
         PageInfo pageInfo) {
 

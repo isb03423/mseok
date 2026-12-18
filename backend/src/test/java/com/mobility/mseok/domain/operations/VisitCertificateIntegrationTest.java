@@ -45,7 +45,8 @@ import com.sun.net.httpserver.HttpServer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-@SpringBootTest(properties = "app.field.service-key=synthetic-field-test-key")
+@SpringBootTest(properties = {"app.field.service-key=synthetic-field-test-key",
+        "app.gps.api-key=synthetic-gps-test-key"})
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Import(TestcontainersConfiguration.class)
@@ -53,6 +54,7 @@ import tools.jackson.databind.ObjectMapper;
 class VisitCertificateIntegrationTest {
 
     private static final String KEY = "synthetic-field-test-key";
+    private static final String GPS_KEY = "synthetic-gps-test-key";
     private static final String PLATE = "99하0000";
     private static final HttpServer PROVIDER = startProvider();
 
@@ -81,6 +83,7 @@ class VisitCertificateIntegrationTest {
     private long hub;
     private long otherHub;
     private long vehicle;
+    private String controlAdmin;
     private String admin;
     private String otherAdmin;
     private String driver;
@@ -91,6 +94,7 @@ class VisitCertificateIntegrationTest {
         hub = facility("시험 거점");
         otherHub = facility("별도 시험 거점");
         long controller = user(UserRole.CONTROL_ADMIN, null, "controller-test");
+        controlAdmin = bearer(controller, UserRole.CONTROL_ADMIN);
         admin = bearer(user(UserRole.HUB_ADMIN, hub, "hub-test"), UserRole.HUB_ADMIN);
         otherAdmin = bearer(user(UserRole.HUB_ADMIN, otherHub, "second-hub-test"), UserRole.HUB_ADMIN);
         long owner = user(UserRole.DRIVER, null, "owner-test");
@@ -148,6 +152,23 @@ class VisitCertificateIntegrationTest {
                 .header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.reprintCount").value(1));
 
+        // 타 거점에 유효 필증으로 출입한 경우, 해당 거점도 출입 미리보기 조회는 가능하지만 재출력은 불가하다.
+        String otherEvent = """
+                {"facilityId":%d,"cameraCode":"mock-camera","detectedAt":"%s","recognitionResult":"SUCCESS",
+                 "plateNumber":"%s","confidence":0.98,"eventKey":"cross-hub-visit"}
+                """.formatted(otherHub, OffsetDateTime.now(), PLATE);
+        ingest(otherEvent);
+        mvc.perform(get("/api/hub/visits").header(HttpHeaders.AUTHORIZATION, otherAdmin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].certificateId").value(certificate));
+        mvc.perform(get("/api/hub/disinfection-certificates/{id}", certificate)
+                .header(HttpHeaders.AUTHORIZATION, otherAdmin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("VALID"));
+        mvc.perform(post("/api/hub/disinfection-certificates/{id}/reprint", certificate)
+                .header(HttpHeaders.AUTHORIZATION, otherAdmin))
+                .andExpect(status().isNotFound());
+
         byte[] file = mvc.perform(get("/api/hub/disinfection-certificates/export")
                 .header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk()).andReturn()
                 .getResponse().getContentAsByteArray();
@@ -187,11 +208,18 @@ class VisitCertificateIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON).content(outcome.replace("ENTERED", "NOT_ENTERED")))
                 .andExpect(status().isConflict());
         mvc.perform(get("/api/hub/plate-recognitions/{id}", eventId).header(HttpHeaders.AUTHORIZATION, admin))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.recognizedPlate").value(PLATE));
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.recognizedPlate").value(PLATE))
+                .andExpect(jsonPath("$.data.vehicleCategory").value("VT01"))
+                .andExpect(jsonPath("$.data.maskedDriverName").value("o**"))
+                .andExpect(jsonPath("$.data.maskedDriverPhone").value("010-****-0000"));
         mvc.perform(get("/api/hub/plate-recognitions/{id}", eventId).header(HttpHeaders.AUTHORIZATION, otherAdmin))
                 .andExpect(status().isNotFound());
         mvc.perform(get("/api/hub/plate-events").header(HttpHeaders.AUTHORIZATION, admin))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.events.length()").value(2));
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.events.length()").value(2))
+                .andExpect(jsonPath("$.data.events[0].maskedDriverName").value("o**"))
+                .andExpect(jsonPath("$.data.events[0].maskedDriverPhone").value("010-****-0000"));
         mvc.perform(get("/api/hub/plate-recognitions").header(HttpHeaders.AUTHORIZATION, admin))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.pageInfo.totalElements").value(2));
         mvc.perform(get("/api/hub/plate-events").header(HttpHeaders.AUTHORIZATION, admin)
@@ -214,6 +242,133 @@ class VisitCertificateIntegrationTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.entryRecord.reviewStatus").value("DONE"));
         mvc.perform(get("/api/biosecurity-violations/{id}", entryId).header(HttpHeaders.AUTHORIZATION, otherAdmin))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void recordsGpsCoordinatesAndReturnsOriginalReceiptForRetry() throws Exception {
+        String endpoint = "/internal/gps-tracks";
+        OffsetDateTime recorded = OffsetDateTime.now().minusMinutes(3).withNano(0);
+        String sample = """
+                {"vehicleId":%d,"latitude":35.1234567,"longitude":128.1234567,"recordedAt":"%s","speedKmh":54.567}
+                """.formatted(vehicle, recorded);
+
+        mvc.perform(post(endpoint).contentType(MediaType.APPLICATION_JSON).content(sample))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post(endpoint).header("X-Service-Key", KEY).contentType(MediaType.APPLICATION_JSON).content(sample))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post(endpoint).header("X-GPS-API-Key", KEY).contentType(MediaType.APPLICATION_JSON).content(sample))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post("/internal/plate-events").header("X-Service-Key", GPS_KEY)
+                .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isUnauthorized());
+        JsonNode receipt = data(mvc.perform(post(endpoint).header("X-GPS-API-Key", GPS_KEY)
+                .contentType(MediaType.APPLICATION_JSON).content(sample))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.vehicleId").value(vehicle))
+                .andExpect(jsonPath("$.data.latitude").value(35.123457))
+                .andExpect(jsonPath("$.data.longitude").value(128.123457))
+                .andExpect(jsonPath("$.data.speedKmh").value(54.57))
+                .andExpect(jsonPath("$.data.source").value("DEVICE")).andReturn());
+        assertThat(OffsetDateTime.parse(receipt.get("recordedAt").asString()).toInstant())
+                .isEqualTo(recorded.toInstant());
+        assertThat(OffsetDateTime.parse(receipt.get("receivedAt").asString()).toInstant())
+                .isAfter(recorded.toInstant());
+
+        mvc.perform(post(endpoint).header("X-GPS-API-Key", GPS_KEY)
+                .contentType(MediaType.APPLICATION_JSON).content(sample))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.trackId").value(receipt.get("trackId").asLong()))
+                .andExpect(jsonPath("$.data.speedKmh").value(54.57))
+                .andExpect(jsonPath("$.data.receivedAt").value(receipt.get("receivedAt").asString()));
+        assertThat(jdbc.sql("SELECT count(*) FROM gps_track WHERE vehicle_id = :vehicleId AND source = 'DEVICE'")
+                .param("vehicleId", vehicle).query(Long.class).single()).isEqualTo(1L);
+        assertThat(jdbc.sql("SELECT speed_kmh FROM gps_track WHERE track_id = :trackId")
+                .param("trackId", receipt.get("trackId").asLong()).query(Double.class).single()).isEqualTo(54.57);
+
+        mvc.perform(get("/api/admin/vehicles").param("gpsEquipped", "true")
+                .header(HttpHeaders.AUTHORIZATION, controlAdmin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.summary.gpsEquippedCount").value(1))
+                .andExpect(jsonPath("$.data.items[0].vehicleId").value(vehicle))
+                .andExpect(jsonPath("$.data.items[0].gpsEquipped").value(true));
+        mvc.perform(get("/api/admin/vehicles/{vehicleId}", vehicle).header(HttpHeaders.AUTHORIZATION, controlAdmin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.gpsEquipped").value(true));
+        mvc.perform(get("/api/admin/gps/realtime/{vehicleId}", vehicle).header(HttpHeaders.AUTHORIZATION, controlAdmin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.gpsStatus").value("RECEIVING"))
+                .andExpect(jsonPath("$.data.drivingStatus").value("DRIVING"))
+                .andExpect(jsonPath("$.data.latitude").value(35.123457))
+                .andExpect(jsonPath("$.data.longitude").value(128.123457))
+                .andExpect(jsonPath("$.data.currentSpeedKmh").value(54.57));
+    }
+
+    @Test
+    void fillsMissingGpsSpeedWithoutDuplicatingTheMeasurement() throws Exception {
+        String endpoint = "/internal/gps-tracks";
+        OffsetDateTime recorded = OffsetDateTime.now().minusMinutes(3).withNano(0);
+        String sample = """
+                {"vehicleId":%d,"latitude":35,"longitude":128,"recordedAt":"%s"}
+                """.formatted(vehicle, recorded);
+        JsonNode receipt = data(mvc.perform(post(endpoint).header("X-GPS-API-Key", GPS_KEY)
+                .contentType(MediaType.APPLICATION_JSON).content(sample))
+                .andExpect(status().isCreated()).andReturn());
+        long trackId = receipt.get("trackId").asLong();
+        assertThat(jdbc.sql("SELECT count(*) FROM gps_track WHERE track_id = :trackId AND speed_kmh IS NULL")
+                .param("trackId", trackId).query(Long.class).single()).isEqualTo(1L);
+
+        String speedSample = sample.replace("}", ",\"speedKmh\":0}");
+        mvc.perform(post(endpoint).header("X-GPS-API-Key", GPS_KEY)
+                .contentType(MediaType.APPLICATION_JSON).content(speedSample))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.trackId").value(trackId))
+                .andExpect(jsonPath("$.data.speedKmh").value(0.0));
+        mvc.perform(post(endpoint).header("X-GPS-API-Key", GPS_KEY)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(speedSample.replace("\"speedKmh\":0", "\"speedKmh\":10")))
+                .andExpect(status().isConflict());
+        assertThat(jdbc.sql("SELECT count(*) FROM gps_track WHERE vehicle_id = :vehicleId AND source = 'DEVICE'")
+                .param("vehicleId", vehicle).query(Long.class).single()).isEqualTo(1L);
+        assertThat(jdbc.sql("SELECT speed_kmh FROM gps_track WHERE track_id = :trackId")
+                .param("trackId", trackId).query(Double.class).single()).isZero();
+    }
+
+    @Test
+    void rejectsInvalidGpsRecordsAndUnknownVehicles() throws Exception {
+        String endpoint = "/internal/gps-tracks";
+        OffsetDateTime recorded = OffsetDateTime.now().minusMinutes(3);
+        mvc.perform(post(endpoint).header("X-GPS-API-Key", GPS_KEY).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"vehicleId":%d,"latitude":91,"longitude":128,"recordedAt":"%s"}
+                        """.formatted(vehicle, recorded)))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(endpoint).header("X-GPS-API-Key", GPS_KEY).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"vehicleId":%d,"latitude":35,"longitude":128}
+                        """.formatted(vehicle)))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(endpoint).header("X-GPS-API-Key", GPS_KEY).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"vehicleId":%d,"latitude":35,"longitude":128,"recordedAt":"%s"}
+                        """.formatted(vehicle, recorded.plusDays(1))))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(endpoint).header("X-GPS-API-Key", GPS_KEY).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"vehicleId":%d,"latitude":35,"longitude":128,"recordedAt":"%s"}
+                        """.formatted(Long.MAX_VALUE, recorded)))
+                .andExpect(status().isNotFound());
+        mvc.perform(post(endpoint).header("X-GPS-API-Key", GPS_KEY).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"vehicleId":%d,"latitude":35,"longitude":128,"recordedAt":"%s","speedKmh":-1}
+                        """.formatted(vehicle, recorded)))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(endpoint).header("X-GPS-API-Key", GPS_KEY).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"vehicleId":%d,"latitude":35,"longitude":128,"recordedAt":"%s","speedKmh":10000}
+                        """.formatted(vehicle, recorded)))
+                .andExpect(status().isBadRequest());
+        assertThat(jdbc.sql("SELECT count(*) FROM gps_track WHERE vehicle_id = :vehicleId")
+                .param("vehicleId", vehicle).query(Long.class).single()).isZero();
     }
 
     @Test
@@ -346,6 +501,47 @@ class VisitCertificateIntegrationTest {
                 .andReturn()).get("vehicleId").asLong();
         assertThat(jdbc.sql("SELECT ownership_type FROM driver_vehicle_registration WHERE vehicle_id = :id")
                 .param("id", id).query(String.class).single()).isEqualTo("COMPANY_OR_OTHER");
+    }
+
+    @Test
+    void recognitionAndCertificateFillOwnerContactAndClearOnPlateCorrection() throws Exception {
+        OffsetDateTime time = OffsetDateTime.now().minusMinutes(1).withNano(0);
+        String event = """
+                {"facilityId":%d,"cameraCode":"mock-camera","detectedAt":"%s","recognitionResult":"SUCCESS",
+                 "plateNumber":"%s","confidence":0.98,"eventKey":"owner-contact-event"}
+                """.formatted(hub, time, PLATE);
+        long recognitionId = data(ingest(event)).get("eventId").asLong();
+
+        long visitId = data(mvc.perform(post("/api/hub/visits").header(HttpHeaders.AUTHORIZATION, admin)
+                .contentType(MediaType.APPLICATION_JSON).content("""
+                        {"facilityId":%d,"recognitionId":%d,"plateNumber":"%s"}
+                        """.formatted(hub, recognitionId, PLATE)))
+                .andExpect(status().isCreated()).andReturn()).get("visitId").asLong();
+
+        mvc.perform(patch("/api/hub/visits/{id}", visitId).header(HttpHeaders.AUTHORIZATION, admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"plateNumber\":\"88허9999\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.registered").value(false));
+        mvc.perform(get("/api/hub/plate-recognitions/{id}", recognitionId).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.vehicleCategory").doesNotExist())
+                .andExpect(jsonPath("$.data.maskedDriverName").doesNotExist())
+                .andExpect(jsonPath("$.data.maskedDriverPhone").doesNotExist());
+
+        mvc.perform(patch("/api/hub/visits/{id}", visitId).header(HttpHeaders.AUTHORIZATION, admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"plateNumber\":\"" + PLATE + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.registered").value(true));
+        long certificateId = data(complete(visitId, admin, """
+                {"completedAt":"%s","idempotencyKey":"owner-contact-cert"}
+                """.formatted(OffsetDateTime.now()))).get("certificateId").asLong();
+
+        mvc.perform(get("/api/hub/disinfection-certificates/{id}", certificateId)
+                .header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.vehicleType").value("VT01"))
+                .andExpect(jsonPath("$.data.maskedDriverName").value("o**"))
+                .andExpect(jsonPath("$.data.maskedDriverPhone").value("010-****-0000"));
     }
 
     @Test

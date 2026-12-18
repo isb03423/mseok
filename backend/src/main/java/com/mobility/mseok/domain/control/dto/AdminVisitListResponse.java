@@ -30,6 +30,7 @@ public record AdminVisitListResponse(
             String vehicleType,
             String facilityName,
             String facilityType,
-            String disinfectionStatus) {
+            String disinfectionStatus,
+            Long certificateId) {
     }
 }

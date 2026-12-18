@@ -50,8 +50,10 @@ import com.mobility.mseok.domain.control.service.AdminCertificateService;
 import com.mobility.mseok.domain.control.service.AdminFacilityService;
 import com.mobility.mseok.domain.control.service.AdminGpsService;
 import com.mobility.mseok.domain.control.service.AdminVehicleService;
+import com.mobility.mseok.domain.control.service.GpsRealtimeStream;
 import com.mobility.mseok.domain.control.service.HubDashboardService;
 import com.mobility.mseok.domain.control.service.NotificationService;
+import com.mobility.mseok.domain.control.service.NotificationSseService;
 import com.mobility.mseok.domain.control.service.ViolationService;
 import com.mobility.mseok.domain.control.service.VisitService;
 import com.mobility.mseok.domain.control.support.ControlClock;
@@ -105,6 +107,9 @@ class CrossVerifiedControlApiTest {
     private AdminGpsService gps;
 
     @MockitoBean
+    private GpsRealtimeStream gpsStream;
+
+    @MockitoBean
     private AdminVehicleService vehicles;
 
     @MockitoBean
@@ -115,6 +120,9 @@ class CrossVerifiedControlApiTest {
 
     @MockitoBean
     private NotificationRepository notifications;
+
+    @MockitoBean
+    private NotificationSseService notificationSseService;
 
     @MockitoBean
     private ViolationRepository violations;
@@ -139,6 +147,7 @@ class CrossVerifiedControlApiTest {
             COM-02, GET, /api/biosecurity-violations/1, ADMIN
             COM-03, POST, /api/biosecurity-violations/1/actions, ADMIN
             COM-04, GET, /api/notifications, ADMIN
+            COM-04-SSE, GET, /api/notifications/stream, ADMIN
             COM-05, PATCH, /api/notifications/1/read, ADMIN
             COM-05-ALL, PATCH, /api/notifications/read-all, ADMIN
             HUB-01, GET, /api/hub/dashboard, ADMIN

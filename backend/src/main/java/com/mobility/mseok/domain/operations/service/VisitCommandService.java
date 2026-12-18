@@ -8,9 +8,13 @@ import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.Map;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.mobility.mseok.domain.control.dto.NotificationListResponse;
+import com.mobility.mseok.domain.control.service.NotificationCreatedEvent;
+import com.mobility.mseok.domain.control.support.ControlClock;
 import com.mobility.mseok.domain.operations.dto.OperationRequests.GateResult;
 import com.mobility.mseok.domain.operations.dto.OperationRequests.PlateEvent;
 import com.mobility.mseok.domain.operations.dto.OperationRequests.VisitCreate;
@@ -47,6 +51,7 @@ public class VisitCommandService {
 
     private final OperationRepository db;
     private final Clock clock;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Transactional
     public Map<String, Object> ingest(PlateEvent event) {
@@ -181,23 +186,32 @@ public class VisitCommandService {
                 """, Map.of("id", id)) == 0) {
             throw new BusinessException(ErrorCode.STATE_CONFLICT, "수정할 수 있는 방문 초안이 없습니다.");
         }
+        boolean plateChanged = false;
         if (request.plateNumber() != null) {
-            applyCorrection(state, actor, PlateNumberNormalizer.normalizeAndValidate(request.plateNumber()));
+            String normalizedPlate = PlateNumberNormalizer.normalizeAndValidate(request.plateNumber());
+            plateChanged = !normalizedPlate.equals(state.get("plate_no"));
+            applyCorrection(state, actor, normalizedPlate);
         }
+        Map<String, Object> params = fields(id, request.driverName(), request.driverPhone(), request.speciesOrCargo(),
+                request.routeFrom(), request.routeTo(), request.disinfectionNote(), request.disinfectionZoneType(),
+                request.regionName());
+        params.put("plateChanged", plateChanged);
         db.update(
                 """
                         UPDATE visit_disinfection_draft SET driver_name = coalesce(:name, driver_name),
-                            driver_phone = coalesce(:phone, driver_phone), species_or_cargo =
-                                coalesce(:species, species_or_cargo),
+                            driver_phone = coalesce(:phone, driver_phone),
+                            vehicle_type = CASE WHEN :plateChanged THEN (
+                                SELECT v.vehicle_type FROM vehicle_entry e
+                                LEFT JOIN vehicle v USING (vehicle_id) WHERE e.entry_id = :id)
+                                ELSE vehicle_type END,
+                            species_or_cargo = coalesce(:species, species_or_cargo),
                             route_from = coalesce(:routeFrom, route_from), route_to = coalesce(:routeTo, route_to),
                             disinfection_note = coalesce(:note, disinfection_note),
                             disinfection_zone_type = coalesce(:zone, disinfection_zone_type), region_name =
                                 coalesce(:region, region_name)
                         WHERE entry_id = :id
                         """,
-                fields(id, request.driverName(), request.driverPhone(), request.speciesOrCargo(), request.routeFrom(),
-                        request.routeTo(), request.disinfectionNote(), request.disinfectionZoneType(),
-                        request.regionName()));
+                params);
         return visitResponse(id);
     }
 
@@ -289,14 +303,23 @@ public class VisitCommandService {
     }
 
     private void notifyViolation(long id, long facility) {
-        db.update(
+        OffsetDateTime now = OffsetDateTime.now(clock).withOffsetSameInstant(ControlClock.KST_OFFSET);
+        String title = "방역 이행 확인 요청";
+        String message = "출입 건의 방역 판정을 확인해 주세요.";
+        long notificationId = ((Number) db.one(
                 """
                         INSERT INTO notification (facility_id, category, severity, title, message,
                             target_type, target_id, created_at)
-                        VALUES (:facility, 'VIOLATION', 'WARNING', '방역 이행 확인 요청', '출입 건의 방역 판정을 확인해 주세요.',
+                        VALUES (:facility, 'VIOLATION', 'WARNING', :title, :message,
                             'VIOLATION', :id, :now)
+                        RETURNING notification_id
                         """,
-                Map.of("facility", facility, "id", id, "now", OffsetDateTime.now(clock)));
+                Map.of("facility", facility, "title", title, "message", message, "id", id, "now", now))
+                .get("notification_id")).longValue();
+        eventPublisher.publishEvent(new NotificationCreatedEvent(
+                facility,
+                new NotificationListResponse.Item(
+                        notificationId, "VIOLATION", "WARNING", title, message, "VIOLATION", id, false, now)));
     }
 
     private Map<String, Object> judgmentParams(String plate, OffsetDateTime at, Policy policy) {

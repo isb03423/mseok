@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Set;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.mobility.mseok.domain.control.dto.NotificationListResponse;
@@ -30,7 +31,7 @@ public class NotificationService {
     private final NotificationRepository notificationRepository;
     private final ControlClock clock;
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public NotificationListResponse getNotifications(FacilityAccess.Scope scope, String category,
             Boolean unreadOnly, int page, int size) {
         long offset = PageInfo.offset(page, size);
@@ -41,13 +42,15 @@ public class NotificationService {
         boolean onlyUnread = Boolean.TRUE.equals(unreadOnly);
 
         long unreadCount = notificationRepository.countUnreadInScope(scope.userId(), scope.facilityId());
+        // 발생 시각순 목록과 동일한 스냅샷에서 권한 범위 전체의 SSE 연결 기준 ID를 조회한다.
+        long latestNotificationId = notificationRepository.findLatestNotificationId(scope.facilityId());
         long total = notificationRepository.countNotifications(
                 scope.userId(), scope.facilityId(), resolvedCategory, onlyUnread);
         List<NotificationListResponse.Item> items = total == 0
                 ? List.of()
                 : notificationRepository.findNotifications(
                         scope.userId(), scope.facilityId(), resolvedCategory, onlyUnread, offset, size);
-        return new NotificationListResponse(unreadCount, items, PageInfo.of(page, size, total));
+        return new NotificationListResponse(unreadCount, latestNotificationId, items, PageInfo.of(page, size, total));
     }
 
     @Transactional

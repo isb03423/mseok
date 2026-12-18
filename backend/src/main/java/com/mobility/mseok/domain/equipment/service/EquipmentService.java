@@ -12,9 +12,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.mobility.mseok.domain.control.dto.NotificationListResponse;
+import com.mobility.mseok.domain.control.service.NotificationCreatedEvent;
+import com.mobility.mseok.domain.control.support.ControlClock;
 import com.mobility.mseok.domain.equipment.dto.EquipmentRequests.Inspection;
 import com.mobility.mseok.domain.equipment.dto.EquipmentRequests.Maintenance;
 import com.mobility.mseok.domain.equipment.dto.EquipmentRequests.Metric;
@@ -63,6 +67,7 @@ public class EquipmentService {
     private final OperationRepository db;
     private final FieldServiceClient field;
     private final Clock clock;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Transactional
     public Map<String, Object> ingest(long id, Telemetry request) {
@@ -105,15 +110,26 @@ public class EquipmentService {
         boolean alert = abnormal && !Boolean.TRUE.equals(previous.get("alert"))
                 && (previous.isEmpty() || measured.isAfter((OffsetDateTime) previous.get("measured_at")));
         if (alert) {
-            db.update(
+            long facilityId = ((Number) equipment.get("facility_id")).longValue();
+            String severity = "FAULT".equals(params.get("status")) ? "CRITICAL" : "WARNING";
+            String title = "설비 상태 확인 요청";
+            String message = "설비 센서와 운전 상태를 확인해 주세요.";
+            OffsetDateTime createdAt = received.withOffsetSameInstant(ControlClock.KST_OFFSET);
+            long notificationId = ((Number) db.one(
                     """
                             INSERT INTO notification (facility_id, category, severity, title, message,
                                 target_type, target_id, created_at)
-                            VALUES (:facility, 'EQUIPMENT', :severity, '설비 상태 확인 요청', '설비 센서와 운전 상태를 확인해 주세요.',
+                            VALUES (:facility, 'EQUIPMENT', :severity, :title, :message,
                                 'EQUIPMENT', :id, :now)
+                            RETURNING notification_id
                             """,
-                    Map.of("facility", equipment.get("facility_id"), "id", id, "now", received,
-                            "severity", "FAULT".equals(params.get("status")) ? "CRITICAL" : "WARNING"));
+                    Map.of("facility", facilityId, "severity", severity, "title", title, "message", message,
+                            "id", id, "now", createdAt))
+                    .get("notification_id")).longValue();
+            eventPublisher.publishEvent(new NotificationCreatedEvent(
+                    facilityId,
+                    new NotificationListResponse.Item(
+                            notificationId, "EQUIPMENT", severity, title, message, "EQUIPMENT", id, false, createdAt)));
         }
         return Map.of("receivedAt", received, "alertTriggered", alert);
     }
