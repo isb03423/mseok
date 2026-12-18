@@ -24,8 +24,8 @@ docker compose logs --tail=60 frontend
 `Initialize-Deploy.ps1`은 처음 실행할 때만 DB 비밀번호, JWT 서명 키, 현장 서비스 키, GPS 키를 생성합니다.
 기존 `.env`를 사용 중이면 그 파일을 읽습니다. DB를 재사용할 때 기존 DB 비밀번호와 JWT 서명 키를 유지하세요.
 인증서 발급이 완료되면 HTTP 요청은 HTTPS로 자동 전환됩니다.
-루트 .env의 ACME_EMAIL에 사용 중인 이메일 주소를 설정하면 Let's Encrypt 발급 실패 시 Caddy가 ZeroSSL 대체 발급도 시도합니다.
-공유 도메인의 발급 한도로 HTTP 429가 발생하는 경우 이 값을 설정하고 프론트엔드 컨테이너를 다시 시작합니다.
+루트 `.env`의 `ACME_EMAIL`에 사용 중인 이메일 주소를 설정합니다.
+`kro.kr` 공용 도메인의 Let's Encrypt 발급 한도(HTTP 429)를 피하기 위해 기본 인증서 발급기관(`ACME_CA`)은 ZeroSSL(`https://acme.zerossl.com/v2/DV90`)로 설정되어 있으며, 필요 시 `.env`의 `ACME_CA`로 변경할 수 있습니다.
 
 ## 외부 서비스 연결
 

@@ -51,6 +51,7 @@ services:
     environment:
       SITE_ADDRESS: ${APP_DOMAIN:-bionex.kro.kr}
       ACME_EMAIL: ${ACME_EMAIL:-}
+      ACME_CA: ${ACME_CA:-https://acme.zerossl.com/v2/DV90}
     depends_on:
       - backend
     ports:
