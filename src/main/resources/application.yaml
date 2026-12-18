@@ -30,9 +30,14 @@ app:
   cors:
     # 쉼표로 여러 Origin 지정
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
+  sse:
+    timeout: ${SSE_TIMEOUT:30m}
+    heartbeat-interval: ${SSE_HEARTBEAT_INTERVAL:25s}
   field:
     service-key: ${FIELD_SERVICE_KEY:}
     base-url: ${FIELD_SERVICE_BASE_URL:}
+  gps:
+    api-key: ${GPS_API_KEY:}
   auth:
     # 1단계 외부 본인인증·SMS 미연동 로컬/개발 환경 모의 검증 허용 여부
     mock-identity-enabled: ${AUTH_MOCK_IDENTITY_ENABLED:false}

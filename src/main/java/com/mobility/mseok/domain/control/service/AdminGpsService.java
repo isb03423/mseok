@@ -110,7 +110,8 @@ public class AdminGpsService {
                 state.gpsStatus(),
                 state.region(),
                 state.currentSpeedKmh(),
-                state.positionAddress(),
+                state.latitude(),
+                state.longitude(),
                 latestDisinfection,
                 latestEntry,
                 latestDisinfection == null ? null : latestDisinfection.certificateNo(),
@@ -118,8 +119,7 @@ public class AdminGpsService {
     }
 
     @Transactional(readOnly = true)
-    public AdminVehicleGpsTracksResponse getVehicleGpsTracks(long vehicleId, String from, String to,
-            String region, String routeType) {
+    public AdminVehicleGpsTracksResponse getVehicleGpsTracks(long vehicleId, String from, String to, String region) {
         AdminGpsRepository.VehicleRealtimeRow state = gpsRepository
                 .findVehicleRealtimeState(vehicleId, clock.now().minusMinutes(NO_SIGNAL_THRESHOLD_MINUTES))
                 .orElseThrow(() -> ControlSupport.notFound("차량을 찾을 수 없습니다."));
@@ -132,10 +132,11 @@ public class AdminGpsService {
         }
         String trimmedRegion = ControlSupport.trimToNull(region);
 
+        // GPS 좌표는 조회 기간으로 가져오고 방역 이행 여부는 시설 출입 기록을 기준으로 계산한다.
         List<AdminVehicleGpsTracksResponse.Coordinate> coordinates = gpsRepository.findTrackCoordinates(
-                vehicleId, timeRange, ControlSupport.trimToNull(routeType));
+                vehicleId, timeRange);
         List<AdminGpsRepository.RouteEventRow> eventRows = gpsRepository.findRouteEvents(
-                vehicleId, timeRange, trimmedRegion, ControlSupport.trimToNull(routeType));
+                vehicleId, timeRange, trimmedRegion);
         if (coordinates.size() > 10000 || eventRows.size() > 10000) {
             throw ControlSupport.invalidInput("이동 경로 조회 기간을 줄여 주세요.");
         }

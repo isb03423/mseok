@@ -13,6 +13,7 @@ public record AdminCertificateDetailResponse(
         String maskedDriverName,
         String maskedDriverPhone,
         String facilityName,
+        String region,
         OffsetDateTime disinfectedAt,
         OffsetDateTime validUntil,
         String disinfectionNote,

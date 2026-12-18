@@ -28,7 +28,15 @@ public class OpenApiConfig {
                 .components(new Components().addSecuritySchemes(BEARER_SCHEME, new SecurityScheme()
                         .type(SecurityScheme.Type.HTTP)
                         .scheme("bearer")
-                        .bearerFormat("JWT")));
+                        .bearerFormat("JWT"))
+                        .addSecuritySchemes("fieldServiceKey", new SecurityScheme()
+                                .type(SecurityScheme.Type.APIKEY)
+                                .in(SecurityScheme.In.HEADER)
+                                .name("X-Service-Key"))
+                        .addSecuritySchemes("gpsApiKey", new SecurityScheme()
+                                .type(SecurityScheme.Type.APIKEY)
+                                .in(SecurityScheme.In.HEADER)
+                                .name("X-GPS-API-Key")));
     }
 
     /** Swagger 활성화 환경에서만 /docs로도 Swagger UI에 바로 접근할 수 있게 연결한다. */

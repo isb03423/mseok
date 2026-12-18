@@ -9,6 +9,7 @@ Java 21과 PostgreSQL을 사용합니다. `.env.example`을 `.env`로 복사해 
 | `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` | PostgreSQL 접속 정보 |
 | `JWT_SECRET` | Base64로 인코딩한 32바이트 이상의 서명 키 |
 | `JWT_ACCESS_TOKEN_EXPIRATION`, `JWT_REFRESH_TOKEN_EXPIRATION` | 토큰 만료 시간(기본 `30m`, `14d`) |
+| `GPS_API_KEY` | GPS 수집 API 전용 키 |
 | `CORS_ALLOWED_ORIGINS` | 허용할 프론트엔드 Origin, 쉼표 구분(기본 `http://localhost:5173`) |
 | `SWAGGER_ENABLED` | Swagger UI·API 문서 노출 여부. 운영에서는 `false` |
 
@@ -37,7 +38,30 @@ macOS와 Linux에서는 `./gradlew`를 사용합니다.
 
 `FIELD_SERVICE_KEY`에 서비스 간 공유 키를 설정합니다. AI 백엔드에도 동일한 키를 설정하고 Java 백엔드의 `FIELD_SERVICE_BASE_URL`에 AI 백엔드 URL을 넣습니다. 내부 API 호출 시 `X-Service-Key` 헤더로 인증합니다. 영상 중계, OCR과 예측 모델의 설정은 AI 백엔드의 README에서 확인할 수 있습니다.
 
-GPS 조회는 MOCK 데이터만 사용합니다. 장비를 통한 실제 위치 수집은 별도 연동이 필요합니다. 차량 등록에는 현행 즉시 등록 정책을 적용하고, 새 화면에서 제출한 소유 구분과 개인정보 동의를 별도로 보존합니다.
+GPS 관제·차량 조회는 출처(`MOCK`, `DEVICE`)와 관계없이 `gps_track`의 모든 측정 기록을 조회합니다. 차량 등록에는 현행 즉시 등록 정책을 적용하고, 새 화면에서 제출한 소유 구분과 개인정보 동의를 별도로 보존합니다.
+
+GPS 상세 API는 최신 측정 기록의 `latitude`, `longitude`를 반환하며, 이동 경로 API는 조회 기간의 좌표와 시설 출입 이력을 조회합니다.
+실시간 GPS 관제 화면은 `GET /api/admin/gps/realtime/stream`을 구독합니다. GPS 수집 요청이 커밋되면 서버가 `gps-updated` 이벤트로 차량 ID를 알리고, 화면이 기존 조회 API로 최신 데이터를 가져옵니다. 연결이 끊겼다가 복구되면 현재 상태를 다시 조회합니다. 이벤트는 GPS 요청을 처리한 백엔드 인스턴스의 구독자에게 전달됩니다.
+Flyway V12는 GPS 기록의 `position_address`, `route_type` 컬럼과 해당 값만 삭제합니다. 기존 환경을 갱신할 때는 DB 백업 후 백엔드를 재시작하고 프론트엔드를 함께 갱신합니다. 삭제된 컬럼까지 복구해야 하면 마이그레이션 전 백업이 필요합니다.
+
+### GPS 측정 기록 수집 API
+
+백엔드 `.env`에 `GPS_API_KEY`를 설정하고 GPS 장비에도 같은 값을 설정합니다. 키는 무작위로 생성하며 `FIELD_SERVICE_KEY`와 달라야 합니다.
+`POST /internal/gps-tracks`에 `X-GPS-API-Key` 헤더와 다음 JSON을 전송합니다. 차량 ID와 측정 시각은 실제 요청에 맞춥니다. 좌표는 WGS84 십진수입니다.
+
+```json
+{
+  "vehicleId": 1,
+  "latitude": 35.123456,
+  "longitude": 128.123456,
+  "recordedAt": "2026-12-17T12:00:00+09:00",
+  "speedKmh": 54.5
+}
+```
+
+활성 차량의 유효한 측정 기록을 `gps_track`에 저장하고 HTTP 201과 기록 ID, 좌표, 측정·수신 시각, 속도, 출처를 반환합니다. 서버에서 `received_at`과 `source=DEVICE`를 설정합니다. `speedKmh`는 km/h 단위의 선택값으로, 측정되지 않았다면 `speed_kmh`는 NULL로 저장합니다. 위도·경도 범위를 검증하고 좌표는 소수점 6자리, 속도는 소수점 2자리로 저장합니다. 과거에 측정한 기록도 수신하며 동일한 차량·시각·좌표를 재전송하면 기존 기록을 반환합니다. 기존 속도가 NULL인 경우 재전송한 속도로 보완하고, 이미 저장된 속도와 다른 값이 전달되면 HTTP 409를 반환합니다.
+
+실제 장비 연결 시 송신 서비스는 개인정보 및 위치정보 수집에 동의한 차량의 기록을 전송해야 합니다. 현재 백엔드의 차량 등록 정보에는 위치정보 수집 동의를 별도로 관리하는 항목이 없습니다.
 
 모의 본인인증과 SMS 발송은 기본으로 비활성화됩니다. 개발 또는 테스트에서 모의 동작이 필요한 경우 해당 옵션을 켭니다. 실제 SMS 문자 발송기는 별도로 구성해야 합니다.
 

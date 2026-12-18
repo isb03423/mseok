@@ -31,6 +31,8 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import com.mobility.mseok.domain.auth.controller.BrowserSessionController;
 
+import jakarta.servlet.DispatcherType;
+
 /**
  * JWT 기반 무상태 인증 설정(BE-16).
  *
@@ -63,7 +65,8 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http, SecurityExceptionHandler securityExceptionHandler,
-            @Value("${app.field.service-key:}") String serviceKey)
+            @Value("${app.field.service-key:}") String serviceKey,
+            @Value("${app.gps.api-key:}") String gpsApiKey)
             throws Exception {
         http
                 // 업무 API는 Bearer 인증이다. 브라우저 쿠키 API는 SameSite와 전용 요청 헤더를 검사한다.
@@ -75,6 +78,7 @@ public class SecurityConfig {
                 .logout(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(authorize -> authorize
+                        .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
                         .requestMatchers(PUBLIC_PATHS).permitAll()
                         .requestMatchers(HttpMethod.POST,
                                 BrowserSessionController.BASE_PATH + "/*/admin-login",
@@ -82,6 +86,12 @@ public class SecurityConfig {
                                 BrowserSessionController.BASE_PATH + "/*/refresh",
                                 BrowserSessionController.BASE_PATH + "/*/logout")
                         .permitAll()
+                        // GPS 전용 경로를 공통 내부 경로보다 먼저 검사하고 서로 다른 키만 허용한다.
+                        .requestMatchers("/internal/gps-tracks", "/internal/gps-tracks/**")
+                        .access((authentication, context) -> new AuthorizationDecision(
+                                !serviceKeyMatches(serviceKey, gpsApiKey)
+                                        && serviceKeyMatches(gpsApiKey,
+                                                context.getRequest().getHeader("X-GPS-API-Key"))))
                         .requestMatchers("/internal/**").access((authentication, context) -> new AuthorizationDecision(
                                 serviceKeyMatches(serviceKey, context.getRequest().getHeader("X-Service-Key"))))
                         .anyRequest().authenticated())
@@ -117,7 +127,7 @@ public class SecurityConfig {
         CorsConfiguration configuration = new CorsConfiguration();
         configuration.setAllowedOrigins(allowedOrigins);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "Last-Event-ID"));
         configuration.setMaxAge(3600L);
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

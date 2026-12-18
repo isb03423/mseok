@@ -36,7 +36,9 @@ public class CertificateService {
             """;
 
     private static final String ISSUED_DETAIL_FIELDS = """
-            d.driver_name, d.driver_phone, d.route_from AS "routeFrom", d.route_to AS "routeTo"
+            coalesce(d.driver_name, u.user_name) AS driver_name,
+            coalesce(d.driver_phone, u.phone) AS driver_phone,
+            d.route_from AS "routeFrom", d.route_to AS "routeTo"
             """;
 
     private static final String HUB_ROWS = """
@@ -123,8 +125,12 @@ public class CertificateService {
                             disinfection_note, certificate_no, certificate_at, driver_name, driver_phone,
                             route_from, route_to, confirmed_by, vehicle_type)
                         VALUES (:vehicle, :plate, :facility, :completed, :valid, :note, :number, :now,
-                            :driverName, :driverPhone,
-                            :from, :to, :actor, :type)
+                            coalesce(:driverName, (SELECT u.user_name FROM vehicle v
+                                JOIN user_account u ON u.user_id = v.owner_user_id WHERE v.vehicle_id = :vehicle)),
+                            coalesce(:driverPhone, (SELECT u.phone FROM vehicle v
+                                JOIN user_account u ON u.user_id = v.owner_user_id WHERE v.vehicle_id = :vehicle)),
+                            :from, :to, :actor,
+                            coalesce(:type, (SELECT v.vehicle_type FROM vehicle v WHERE v.vehicle_id = :vehicle)))
                         ON CONFLICT (plate_no, facility_id, completed_at) DO NOTHING RETURNING disinfection_id
                         """,
                 params, (rs, index) -> rs.getLong(1));
@@ -189,9 +195,16 @@ public class CertificateService {
 
     @Transactional(readOnly = true)
     public Map<String, Object> hubDetail(Long facility, long id) {
+        // 담당 시설 발급 필증뿐 아니라 담당 시설 출입 판정에 연결된 타 시설 필증도 미리보기를 허용한다.
         Map<String, Object> result = db.one("SELECT " + DETAIL_COLUMNS + ", " + ISSUED_DETAIL_FIELDS + """
                 FROM disinfection d JOIN facility f USING (facility_id) LEFT JOIN vehicle v USING (vehicle_id)
-                WHERE d.disinfection_id = :id AND d.facility_id = coalesce(:facility, d.facility_id)
+                LEFT JOIN user_account u ON u.user_id = v.owner_user_id
+                WHERE d.disinfection_id = :id
+                    AND (d.facility_id = coalesce(:facility, d.facility_id)
+                        OR EXISTS (
+                            SELECT 1 FROM vehicle_entry ve
+                            WHERE ve.facility_id = :facility AND ve.disinfection_id = d.disinfection_id
+                        ))
                     AND d.certificate_no IS NOT NULL
                 """, detailParams(facility, id));
         maskDriver(result);
@@ -259,6 +272,7 @@ public class CertificateService {
         String condition = latest ? "v.vehicle_id = :id" : "d.disinfection_id = :id";
         Map<String, Object> result = db.one("SELECT " + DETAIL_COLUMNS + ", " + ISSUED_DETAIL_FIELDS + """
                 FROM disinfection d JOIN vehicle v USING (vehicle_id) JOIN facility f ON f.facility_id = d.facility_id
+                LEFT JOIN user_account u ON u.user_id = v.owner_user_id
                 WHERE v.owner_user_id = :driver AND d.certificate_no IS NOT NULL AND
                 """ + condition + " ORDER BY d.completed_at DESC, d.disinfection_id DESC LIMIT 1",
                 Map.of("driver", driver, "id", id, "now", OffsetDateTime.now(clock)));
@@ -266,14 +280,18 @@ public class CertificateService {
         return result;
     }
 
-    // 상세와 인쇄 응답에는 운전자 식별 정보의 마스킹을 유지한다.
-    private static void maskDriver(Map<String, Object> result) {
+    // 상세와 인쇄·인식 응답에는 운전자 식별 정보의 마스킹을 유지한다.
+    static void maskDriver(Map<String, Object> result) {
         String name = (String) result.remove("driver_name");
         String phone = (String) result.remove("driver_phone");
+        String trimmedName = name == null ? null : name.trim();
+        String digits = phone == null ? null : phone.replaceAll("[\\s-]", "");
         result.put("maskedDriverName",
-                name == null || name.isBlank() ? null : name.substring(0, name.offsetByCodePoints(0, 1)) + "**");
+                trimmedName == null || trimmedName.isEmpty()
+                        ? null
+                        : trimmedName.substring(0, trimmedName.offsetByCodePoints(0, 1)) + "**");
         result.put("maskedDriverPhone",
-                phone == null || !phone.matches("[0-9]{10,11}") ? null : AuthCryptoSupport.maskPhone(phone));
+                digits == null || !digits.matches("[0-9]{10,11}") ? null : AuthCryptoSupport.maskPhone(digits));
     }
 
     private Map<String, Object> issuance(long id) {

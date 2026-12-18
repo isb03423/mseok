@@ -310,13 +310,11 @@ SELECT e.entry_id, e.attempted_at + interval '7 seconds', e.reviewer_id,
 FROM seed_entries e WHERE e.review_status = 'DONE';
 
 -- GPS는 실제 위치정보 수집과 분리된 MOCK 자료만 생성한다.
-INSERT INTO gps_track (vehicle_id, latitude, longitude, recorded_at, received_at, speed_kmh, source,
-                       position_address, route_type)
+INSERT INTO gps_track (vehicle_id, latitude, longitude, recorded_at, received_at, speed_kmh, source)
 SELECT v.vehicle_id, f.latitude + (k+v.seq%18)*0.00031, f.longitude + (k-v.seq%16)*0.00028,
        timing.recorded_at, timing.recorded_at + interval '2 seconds',
        CASE WHEN v.seq%5 = 0 OR (k+v.seq)%13 = 0 THEN 0 ELSE 12 + (v.seq*7+k*11)%75 END,
-       'MOCK', f.address || ' 모의 위치 ' || (k/8+1),
-       CASE WHEN v.seq%4 = 0 THEN '정기운행' ELSE '시설방문' END
+       'MOCK'
 FROM seed_vehicles v JOIN seed_facilities f ON f.facility_id = v.home_facility_id
 CROSS JOIN generate_series(0,47) AS g(k) CROSS JOIN seed_context ctx
 CROSS JOIN LATERAL (SELECT ctx.as_of - CASE

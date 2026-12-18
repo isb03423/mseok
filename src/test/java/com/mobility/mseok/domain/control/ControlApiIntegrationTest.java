@@ -4,7 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.math.BigDecimal;
@@ -46,11 +48,13 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * 실제 PostgreSQL(Testcontainers)과 V4 스키마 위에서 COM-01~05, HUB-01/11/16, ADM-01~14 전체 API를 검증한다.
  */
-@SpringBootTest
+@SpringBootTest(properties = "app.gps.api-key=synthetic-gps-stream-test-key")
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Import(TestcontainersConfiguration.class)
 class ControlApiIntegrationTest {
+
+    private static final String GPS_STREAM = "/api/admin/gps/realtime/stream";
 
     @Autowired
     private MockMvc mockMvc;
@@ -236,8 +240,7 @@ class ControlApiIntegrationTest {
         insertEntry(rec4, checkpointA.getFacilityId(), vehicleA.getVehicleId(), "12가3456",
                 yesterdayMorning, "PASS", "FULFILLED", "DISINFECT_OK", validDisinfectionId, "ENTERED", "NONE", null);
 
-        // MOCK GPS (vehicleA: recent driving -> SUSPECTED because of open violationEntryAId;
-        // vehicleB: stale -> NO_SIGNAL, plus DEVICE row that must be ignored)
+        // GPS (vehicleA: recent MOCK -> SUSPECTED; vehicleB: stale MOCK + recent DEVICE -> SUSPECTED)
         insertGpsTrack(vehicleA.getVehicleId(), "36.601300", "126.660800", now.minusMinutes(20), now.minusMinutes(20),
                 "45.50", "MOCK");
         insertGpsTrack(vehicleA.getVehicleId(), "36.620000", "126.670000", now.minusMinutes(5), now.minusMinutes(5),
@@ -410,6 +413,120 @@ class ControlApiIntegrationTest {
     }
 
     @Test
+    void notificationListCursorIncludesOlderNotificationsOutsideFirstPage() throws Exception {
+        long olderId = insertNotification(hubA.getFacilityId(), "REPORT", "INFO", "과거 보고서", "테스트 알림",
+                null, null, clock.now().minusDays(1));
+        long otherFacilityId = insertNotification(hubB.getFacilityId(), "REPORT", "INFO", "다른 시설 보고서",
+                "테스트 알림", null, null, clock.now().minusDays(2));
+
+        // 첫 페이지에는 발생 시각이 최신인 항목만 보여도 연결 기준 ID는 전체 권한 범위를 반영한다.
+        mockMvc.perform(get("/api/notifications").param("size", "1")
+                .header(HttpHeaders.AUTHORIZATION, controlToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].notificationId").value(hubBNotifId))
+                .andExpect(jsonPath("$.data.latestNotificationId").value(otherFacilityId));
+
+        mockMvc.perform(get("/api/notifications").param("size", "1")
+                .header(HttpHeaders.AUTHORIZATION, hubAToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].notificationId").value(hubANotifId))
+                .andExpect(jsonPath("$.data.latestNotificationId").value(olderId));
+
+        MvcResult stream = mockMvc.perform(get("/api/notifications/stream")
+                .header(HttpHeaders.AUTHORIZATION, controlToken)
+                .header("Last-Event-ID", String.valueOf(otherFacilityId))
+                .accept(MediaType.TEXT_EVENT_STREAM))
+                .andExpect(status().isOk())
+                .andExpect(request().asyncStarted())
+                .andReturn();
+
+        assertThat(stream.getResponse().getContentAsString())
+                .contains("event:connected")
+                .doesNotContain("event:notification");
+    }
+
+    @Test
+    void notificationSseStreamEnforcesScopeAndReplaysMissedEventsFromLastEventId() throws Exception {
+        // 미인증 및 운전자 역할은 SSE 구독 불가
+        mockMvc.perform(get("/api/notifications/stream")
+                .accept(MediaType.TEXT_EVENT_STREAM, MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+
+        mockMvc.perform(get("/api/notifications/stream")
+                .header(HttpHeaders.AUTHORIZATION, driverToken)
+                .accept(MediaType.TEXT_EVENT_STREAM, MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+
+        // CONTROL_ADMIN이 globalNotifId 이후를 요청하면 hubA, hubB 알림이 모두 재전송된다.
+        MvcResult controlStream = mockMvc.perform(get("/api/notifications/stream")
+                .header(HttpHeaders.AUTHORIZATION, controlToken)
+                .header("Last-Event-ID", String.valueOf(globalNotifId))
+                .accept(MediaType.TEXT_EVENT_STREAM, MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(request().asyncStarted())
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Accel-Buffering", "no"))
+                .andReturn();
+
+        String controlBody = controlStream.getResponse().getContentAsString();
+        assertThat(controlBody)
+                .contains("event:connected")
+                .contains("id:" + hubANotifId)
+                .contains("id:" + hubBNotifId);
+
+        // HUB_ADMIN A가 globalNotifId 이후를 요청하면 담당 시설(hubA) 알림만 재전송된다(BE-02).
+        MvcResult hubStream = mockMvc.perform(get("/api/notifications/stream")
+                .header(HttpHeaders.AUTHORIZATION, hubAToken)
+                .header("Last-Event-ID", String.valueOf(globalNotifId))
+                .accept(MediaType.TEXT_EVENT_STREAM, MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(request().asyncStarted())
+                .andExpect(status().isOk())
+                .andReturn();
+
+        String hubBody = hubStream.getResponse().getContentAsString();
+        assertThat(hubBody)
+                .contains("event:connected")
+                .contains("id:" + hubANotifId)
+                .doesNotContain("id:" + hubBNotifId);
+    }
+
+    @Test
+    void streamsCommittedGpsUpdatesOnlyToControlAdmins() throws Exception {
+        mockMvc.perform(get(GPS_STREAM).accept(MediaType.TEXT_EVENT_STREAM, MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get(GPS_STREAM).accept(MediaType.TEXT_EVENT_STREAM, MediaType.APPLICATION_PROBLEM_JSON)
+                .header(HttpHeaders.AUTHORIZATION, hubAToken)).andExpect(status().isForbidden());
+        MvcResult stream = mockMvc.perform(get(GPS_STREAM).accept(MediaType.TEXT_EVENT_STREAM)
+                .header(HttpHeaders.AUTHORIZATION, controlToken))
+                .andExpect(status().isOk())
+                .andExpect(request().asyncStarted())
+                .andExpect(header().string("X-Accel-Buffering", "no")).andReturn();
+        try {
+            assertThat(stream.getResponse().getContentAsString()).contains("event:connected");
+            String payload = """
+                    {"vehicleId":%d,"latitude":36.75,"longitude":126.85,"recordedAt":"%s","speedKmh":62}
+                    """.formatted(vehicleA.getVehicleId(), clock.now().minusSeconds(1));
+            var sample = post("/internal/gps-tracks").header("X-GPS-API-Key", "synthetic-gps-stream-test-key")
+                    .contentType(MediaType.APPLICATION_JSON).content(payload);
+            mockMvc.perform(sample).andExpect(status().isCreated());
+            String updated = stream.getResponse().getContentAsString();
+            assertThat(updated).contains("event:gps-updated", "\"vehicleId\":" + vehicleA.getVehicleId());
+
+            mockMvc.perform(get("/api/admin/gps/realtime/" + vehicleA.getVehicleId())
+                    .header(HttpHeaders.AUTHORIZATION, controlToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.latitude").value(36.75))
+                    .andExpect(jsonPath("$.data.currentSpeedKmh").value(62.0));
+
+            mockMvc.perform(sample).andExpect(status().isCreated());
+            assertThat(stream.getResponse().getContentAsString()).isEqualTo(updated);
+        } finally {
+            stream.getRequest().getAsyncContext().complete();
+        }
+    }
+
+    @Test
     void adminVehiclesAndVisitsScopeMaskingAndDraftJoinWork() throws Exception {
         // ADM-02: CONTROL_ADMIN sees 2 vehicles; HUB_ADMIN A sees only vehicleA
         mockMvc.perform(get("/api/admin/vehicles").header(HttpHeaders.AUTHORIZATION, controlToken))
@@ -468,7 +585,17 @@ class ControlApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.summary.todayCount").value(3))
                 .andExpect(jsonPath("$.data.summary.cumulativeCount").value(4))
-                .andExpect(jsonPath("$.data.items.length()").value(2));
+                .andExpect(jsonPath("$.data.items.length()").value(2))
+                .andExpect(jsonPath("$.data.items[0].certificateId").value(validDisinfectionId))
+                .andExpect(jsonPath("$.data.items[1].certificateId").value(validDisinfectionId));
+
+        mockMvc.perform(get("/api/admin/visits")
+                .param("disinfectionStatus", "UNCONFIRMED")
+                .header(HttpHeaders.AUTHORIZATION, controlToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items.length()").value(2))
+                .andExpect(jsonPath("$.data.items[0].certificateId").value(expiredDisinfectionId))
+                .andExpect(jsonPath("$.data.items[1].certificateId").isEmpty());
     }
 
     @Test
@@ -490,7 +617,9 @@ class ControlApiIntegrationTest {
         mockMvc.perform(get("/api/hub/visits").header(HttpHeaders.AUTHORIZATION, hubAToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.summary.todayCount").value(2))
-                .andExpect(jsonPath("$.data.items.length()").value(2));
+                .andExpect(jsonPath("$.data.items.length()").value(2))
+                .andExpect(jsonPath("$.data.items[0].certificateId").isEmpty())
+                .andExpect(jsonPath("$.data.items[1].certificateId").value(validDisinfectionId));
 
         mockMvc.perform(get("/api/hub/visits")
                 .param("facilityId", String.valueOf(hubB.getFacilityId()))
@@ -536,23 +665,35 @@ class ControlApiIntegrationTest {
                 .andExpect(jsonPath("$.data.facilityOperationSummary.stoppedCount").value(1))
                 .andExpect(jsonPath("$.data.statisticsTrend.length()").value(7));
 
-        // ADM-06: vehicleA is SUSPECTED (recent MOCK + open violation), vehicleB is NO_SIGNAL (stale MOCK, DEVICE
-        // ignored)
+        // ADM-06: vehicleA(recent MOCK) and vehicleB(recent DEVICE) are both RECEIVING + SUSPECTED
         mockMvc.perform(get("/api/admin/gps/realtime").header(HttpHeaders.AUTHORIZATION, controlToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.kpi.receivingCount").value(1))
-                .andExpect(jsonPath("$.data.kpi.suspectedCount").value(1))
-                .andExpect(jsonPath("$.data.kpi.noSignalCount").value(1))
-                .andExpect(jsonPath("$.data.kpi.diffs.receivingCount").value(1))
+                .andExpect(jsonPath("$.data.kpi.receivingCount").value(2))
+                .andExpect(jsonPath("$.data.kpi.suspectedCount").value(2))
+                .andExpect(jsonPath("$.data.kpi.noSignalCount").value(0))
+                .andExpect(jsonPath("$.data.kpi.diffs.receivingCount").value(2))
                 .andExpect(jsonPath("$.data.items.length()").value(2));
 
-        // ADM-07
+        // ADM-07: MOCK + DEVICE 모두 최신 기록과 속도 추이에 포함
         mockMvc.perform(get("/api/admin/gps/realtime/" + vehicleA.getVehicleId())
                 .param("hours", "3")
                 .header(HttpHeaders.AUTHORIZATION, controlToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.drivingStatus").value("SUSPECTED"))
                 .andExpect(jsonPath("$.data.gpsStatus").value("RECEIVING"))
+                .andExpect(jsonPath("$.data.latitude").value(36.62))
+                .andExpect(jsonPath("$.data.longitude").value(126.67))
+                .andExpect(jsonPath("$.data.speedTrend.length()").value(2));
+
+        mockMvc.perform(get("/api/admin/gps/realtime/" + vehicleB.getVehicleId())
+                .param("hours", "3")
+                .header(HttpHeaders.AUTHORIZATION, controlToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.drivingStatus").value("SUSPECTED"))
+                .andExpect(jsonPath("$.data.gpsStatus").value("RECEIVING"))
+                .andExpect(jsonPath("$.data.latitude").value(36.82))
+                .andExpect(jsonPath("$.data.longitude").value(127.12))
+                .andExpect(jsonPath("$.data.currentSpeedKmh").value(70.0))
                 .andExpect(jsonPath("$.data.speedTrend.length()").value(2));
 
         // ADM-08
@@ -562,6 +703,11 @@ class ControlApiIntegrationTest {
                 .andExpect(jsonPath("$.data.coordinates.length()").value(2))
                 .andExpect(jsonPath("$.data.events.length()").value(2))
                 .andExpect(jsonPath("$.data.summary.biosecurityStatus").value("SUSPECTED"));
+
+        mockMvc.perform(get("/api/admin/vehicles/" + vehicleB.getVehicleId() + "/gps-tracks")
+                .header(HttpHeaders.AUTHORIZATION, controlToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.coordinates.length()").value(2));
 
         // ADM-09 & ADM-10
         mockMvc.perform(get("/api/admin/facilities")
@@ -610,6 +756,7 @@ class ControlApiIntegrationTest {
                 .header(HttpHeaders.AUTHORIZATION, controlToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.certificateNo").value("CERT-2026-0001"))
+                .andExpect(jsonPath("$.data.region").value("충남 홍성군"))
                 .andExpect(jsonPath("$.data.maskedDriverName").value("홍*동"))
                 .andExpect(jsonPath("$.data.maskedDriverPhone").value("010-****-8888"))
                 .andExpect(jsonPath("$.data.status").value("VALID"));

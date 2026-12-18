@@ -3,6 +3,7 @@ package com.mobility.mseok;
 import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -12,10 +13,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
-@SpringBootTest
+@SpringBootTest(properties = "app.gps.api-key=")
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Import(TestcontainersConfiguration.class)
@@ -42,10 +44,19 @@ class MseokApplicationTests {
                         .value("번호판 인식 이벤트 수신 (INT-01)"))
                 .andExpect(jsonPath("$.paths['/internal/equipments/{equipmentId}/telemetry'].post.summary")
                         .value("설비 계측값 수신 (INT-07)"))
+                .andExpect(jsonPath("$.paths['/internal/gps-tracks'].post.security[0].gpsApiKey").isArray())
+                .andExpect(jsonPath("$.components.securitySchemes.gpsApiKey.name").value("X-GPS-API-Key"))
                 .andExpect(jsonPath("$.paths['/api/hub/visits'].post.summary").value("차량 방문 등록 (HUB-07)"));
         mockMvc.perform(get("/docs"))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/swagger-ui/index.html"));
+    }
+
+    @Test
+    void gpsIngestRejectsRequestsWhenKeyIsNotConfigured() throws Exception {
+        mockMvc.perform(post("/internal/gps-tracks").header("X-GPS-API-Key", "synthetic-key")
+                .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isUnauthorized());
     }
 
 }

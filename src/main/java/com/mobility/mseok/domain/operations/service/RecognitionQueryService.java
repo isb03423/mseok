@@ -28,6 +28,8 @@ public class RecognitionQueryService {
                 r.recognized_at AS "recognizedAt",
                 coalesce(r.corrected_plate, r.recognized_plate) AS "plateNumber", r.result AS "recognitionStatus",
                 r.confidence, coalesce(v.vehicle_type, p.vehicle_type) AS "vehicleCategory",
+                coalesce(p.driver_name, u.user_name) AS driver_name,
+                coalesce(p.driver_phone, u.phone) AS driver_phone,
                 e.vehicle_id IS NOT NULL AS registered,
                 CASE WHEN r.image_path LIKE 'https://%' THEN r.image_path END AS "snapshotUrl"
             """;
@@ -36,6 +38,7 @@ public class RecognitionQueryService {
             FROM plate_recognition r
             LEFT JOIN vehicle_entry e ON e.recognition_id = coalesce(r.duplicate_of_id, r.recognition_id)
             LEFT JOIN vehicle v ON v.vehicle_id = e.vehicle_id
+            LEFT JOIN user_account u ON u.user_id = v.owner_user_id
             LEFT JOIN visit_disinfection_draft p ON p.entry_id = e.entry_id
             """;
 
@@ -55,6 +58,7 @@ public class RecognitionQueryService {
                         OR (r.recognized_at = :since AND r.recognition_id > :afterEvent))
                 ORDER BY r.recognized_at ASC, r.recognition_id ASC LIMIT 100
                 """, params);
+        events.forEach(CertificateService::maskDriver);
         Map<String, Object> result = new HashMap<>();
         result.put("events", events);
         if (!events.isEmpty()) {
@@ -65,9 +69,11 @@ public class RecognitionQueryService {
     }
 
     public Map<String, Object> event(long facility, long recognitionId) {
-        return db.one(EVENT_COLUMNS + JOINS + """
+        Map<String, Object> result = db.one(EVENT_COLUMNS + JOINS + """
                 WHERE r.recognition_id = :id AND r.facility_id = :facility
                 """, Map.of("id", recognitionId, "facility", facility));
+        CertificateService.maskDriver(result);
+        return result;
     }
 
     public Map<String, Object> list(Long facility, LocalDate from, LocalDate to, String status,
@@ -114,14 +120,19 @@ public class RecognitionQueryService {
         Map<String, Object> params = new HashMap<>();
         params.put("id", id);
         params.put("facility", facility);
-        return db.one("""
+        Map<String, Object> result = db.one("""
                 SELECT r.recognition_id AS "recognitionId", r.recognized_at AS "recognizedAt",
                     r.recognized_plate AS "recognizedPlate", r.corrected_plate AS "correctedPlate",
                     r.confidence, r.result, CASE WHEN r.image_path LIKE 'https://%' THEN r.image_path END AS "imageUrl",
+                    coalesce(v.vehicle_type, p.vehicle_type) AS "vehicleCategory",
+                    coalesce(p.driver_name, u.user_name) AS driver_name,
+                    coalesce(p.driver_phone, u.phone) AS driver_phone,
                     e.entry_id AS "visitId", p.issued_disinfection_id AS "certificateId",
                     p.entry_id IS NOT NULL AS "hasVisitDraft"
                 """ + JOINS + """
                 WHERE r.recognition_id = :id AND r.facility_id = coalesce(:facility, r.facility_id)
                 """, params);
+        CertificateService.maskDriver(result);
+        return result;
     }
 }

@@ -273,11 +273,9 @@ WHERE t.departed_at + d.driving_time + interval '5 seconds' <= now()
         AND g.recorded_at >= current_date AND g.recorded_at < current_date + 1
   );
 
-INSERT INTO gps_track (vehicle_id, latitude, longitude, recorded_at, received_at, speed_kmh, source,
-                       position_address, route_type)
+INSERT INTO gps_track (vehicle_id, latitude, longitude, recorded_at, received_at, speed_kmh, source)
 SELECT t.vehicle_id, p.latitude, p.longitude, t.departed_at + p.elapsed_seconds * interval '1 second',
-       t.departed_at + (p.elapsed_seconds + 2) * interval '1 second', p.speed_kmh, 'MOCK',
-       '대구 달성군 ' || t.origin || ' → ' || t.destination, t.route_type
+       t.departed_at + (p.elapsed_seconds + 2) * interval '1 second', p.speed_kmh, 'MOCK'
 FROM route_demo_trip t JOIN route_demo_point p USING (route_no);
 
 CREATE TEMP TABLE route_demo_event ON COMMIT DROP AS

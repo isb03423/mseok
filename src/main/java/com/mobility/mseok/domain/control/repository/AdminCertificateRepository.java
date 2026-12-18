@@ -102,10 +102,11 @@ public class AdminCertificateRepository {
                 SELECT d.disinfection_id,
                        d.certificate_no,
                        d.plate_no,
-                       COALESCE(v.vehicle_type, vdd.vehicle_type) AS vehicle_type,
-                       COALESCE(d.driver_name, vdd.driver_name) AS driver_name,
-                       COALESCE(d.driver_phone, vdd.driver_phone) AS driver_phone,
+                       COALESCE(d.vehicle_type, v.vehicle_type, vdd.vehicle_type) AS vehicle_type,
+                       COALESCE(d.driver_name, vdd.driver_name, u.user_name) AS driver_name,
+                       COALESCE(d.driver_phone, vdd.driver_phone, u.phone) AS driver_phone,
                        f.facility_name,
+                       f.region,
                        d.completed_at,
                        d.valid_until,
                        COALESCE(d.disinfection_note, vdd.disinfection_note) AS disinfection_note,
@@ -115,6 +116,7 @@ public class AdminCertificateRepository {
                 FROM disinfection d
                 JOIN facility f ON f.facility_id = d.facility_id
                 LEFT JOIN vehicle v ON v.vehicle_id = d.vehicle_id
+                LEFT JOIN user_account u ON u.user_id = v.owner_user_id
                 LEFT JOIN visit_disinfection_draft vdd ON vdd.issued_disinfection_id = d.disinfection_id
                 WHERE d.disinfection_id = :certificateId
                   AND d.certificate_no IS NOT NULL
@@ -128,6 +130,7 @@ public class AdminCertificateRepository {
                 rs.getString("driver_name"),
                 rs.getString("driver_phone"),
                 rs.getString("facility_name"),
+                rs.getString("region"),
                 ControlSupport.toKst(rs, "completed_at"),
                 ControlSupport.toKst(rs, "valid_until"),
                 rs.getString("disinfection_note"),
@@ -199,6 +202,7 @@ public class AdminCertificateRepository {
             String driverName,
             String driverPhone,
             String facilityName,
+            String region,
             OffsetDateTime disinfectedAt,
             OffsetDateTime validUntil,
             String disinfectionNote,

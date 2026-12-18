@@ -2,6 +2,9 @@ package com.mobility.mseok.domain.control.controller;
 
 import java.util.List;
 
+import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -10,11 +13,13 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import com.mobility.mseok.domain.control.dto.AdminGpsRealtimeResponse;
 import com.mobility.mseok.domain.control.dto.AdminGpsVehicleDetailResponse;
 import com.mobility.mseok.domain.control.dto.AdminVehicleGpsTracksResponse;
 import com.mobility.mseok.domain.control.service.AdminGpsService;
+import com.mobility.mseok.domain.control.service.GpsRealtimeStream;
 import com.mobility.mseok.global.response.ApiResponse;
 import com.mobility.mseok.global.security.FacilityAccess;
 
@@ -30,6 +35,18 @@ public class AdminGpsController {
 
     private final FacilityAccess facilityAccess;
     private final AdminGpsService gpsService;
+    private final GpsRealtimeStream gpsStream;
+
+    @Operation(summary = "실시간 GPS 갱신 구독(SSE)")
+    @PreAuthorize("hasRole('CONTROL_ADMIN')")
+    @GetMapping(value = "/gps/realtime/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public ResponseEntity<SseEmitter> streamGps(@AuthenticationPrincipal Jwt jwt) {
+        facilityAccess.resolve(jwt);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noCache().noTransform())
+                .header("X-Accel-Buffering", "no")
+                .body(gpsStream.subscribe(jwt.getExpiresAt()));
+    }
 
     @Operation(summary = "실시간 GPS 관제 현황 및 차량 위치 목록 조회(ADM-06)")
     @PreAuthorize("hasRole('CONTROL_ADMIN')")
@@ -64,9 +81,8 @@ public class AdminGpsController {
             @PathVariable long vehicleId,
             @RequestParam(required = false) String from,
             @RequestParam(required = false) String to,
-            @RequestParam(required = false) String region,
-            @RequestParam(required = false) String routeType) {
+            @RequestParam(required = false) String region) {
         facilityAccess.resolve(jwt);
-        return ApiResponse.success(gpsService.getVehicleGpsTracks(vehicleId, from, to, region, routeType));
+        return ApiResponse.success(gpsService.getVehicleGpsTracks(vehicleId, from, to, region));
     }
 }

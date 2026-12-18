@@ -19,7 +19,7 @@ import com.mobility.mseok.domain.control.support.ControlSupport;
 import lombok.RequiredArgsConstructor;
 
 /**
- * 1단계 모의(MOCK) GPS 관제·경로 조회 저장소(ADM-06~08).
+ * GPS 관제·경로 조회 저장소(ADM-06~08).
  */
 @Repository
 @RequiredArgsConstructor
@@ -35,8 +35,7 @@ public class AdminGpsRepository {
                        gt.received_at,
                        gt.speed_kmh
                 FROM gps_track gt
-                WHERE gt.source = 'MOCK'
-                    AND gt.received_at <= COALESCE(:asOf, 'infinity'::timestamptz)
+                WHERE gt.received_at <= COALESCE(:asOf, 'infinity'::timestamptz)
                 ORDER BY gt.vehicle_id, gt.recorded_at DESC, gt.track_id DESC
             ),
             vehicle_gps_state AS (
@@ -192,7 +191,8 @@ public class AdminGpsRepository {
                        f.region,
                        lg.received_at,
                        lg.speed_kmh,
-                       lg.position_address,
+                       lg.latitude,
+                       lg.longitude,
                        CASE
                            WHEN lg.received_at IS NULL OR lg.received_at < :freshThreshold THEN 'NO_SIGNAL'
                            WHEN EXISTS (
@@ -211,9 +211,9 @@ public class AdminGpsRepository {
                 FROM vehicle v
                 LEFT JOIN facility f ON f.facility_id = v.home_facility_id
                 LEFT JOIN LATERAL (
-                    SELECT gt.received_at, gt.speed_kmh, gt.position_address
+                    SELECT gt.received_at, gt.speed_kmh, gt.latitude, gt.longitude
                     FROM gps_track gt
-                    WHERE gt.vehicle_id = v.vehicle_id AND gt.source = 'MOCK'
+                    WHERE gt.vehicle_id = v.vehicle_id
                     ORDER BY gt.recorded_at DESC, gt.track_id DESC
                     LIMIT 1
                 ) lg ON TRUE
@@ -229,7 +229,8 @@ public class AdminGpsRepository {
                 ControlSupport.getNullableBigDecimal(rs, "speed_kmh"),
                 rs.getString("driving_status"),
                 rs.getString("gps_status"),
-                rs.getString("position_address")));
+                ControlSupport.getNullableBigDecimal(rs, "latitude"),
+                ControlSupport.getNullableBigDecimal(rs, "longitude")));
         return rows.stream().findFirst();
     }
 
@@ -243,7 +244,6 @@ public class AdminGpsRepository {
                 SELECT gt.recorded_at, gt.speed_kmh
                 FROM gps_track gt
                 WHERE gt.vehicle_id = :vehicleId
-                  AND gt.source = 'MOCK'
                   AND gt.recorded_at >= :fromAt
                   AND gt.recorded_at <= :toAt
                 ORDER BY gt.recorded_at ASC, gt.track_id ASC
@@ -254,13 +254,12 @@ public class AdminGpsRepository {
     }
 
     public List<AdminVehicleGpsTracksResponse.Coordinate> findTrackCoordinates(long vehicleId,
-            ControlSupport.TimeRange timeRange, String routeType) {
+            ControlSupport.TimeRange timeRange) {
         MapSqlParameterSource params = new MapSqlParameterSource("vehicleId", vehicleId);
         StringBuilder sql = new StringBuilder("""
                 SELECT gt.latitude, gt.longitude, gt.recorded_at, gt.speed_kmh
                 FROM gps_track gt
                 WHERE gt.vehicle_id = :vehicleId
-                  AND gt.source = 'MOCK'
                 """);
         if (timeRange.start() != null) {
             sql.append(" AND gt.recorded_at >= :fromAt");
@@ -269,10 +268,6 @@ public class AdminGpsRepository {
         if (timeRange.end() != null) {
             sql.append(timeRange.endExclusive() ? " AND gt.recorded_at < :toAt" : " AND gt.recorded_at <= :toAt");
             params.addValue("toAt", timeRange.end(), Types.TIMESTAMP_WITH_TIMEZONE);
-        }
-        if (routeType != null) {
-            sql.append(" AND gt.route_type = :routeType");
-            params.addValue("routeType", routeType);
         }
         sql.append(" ORDER BY gt.recorded_at ASC, gt.track_id ASC LIMIT 10001");
 
@@ -283,8 +278,7 @@ public class AdminGpsRepository {
                 ControlSupport.getNullableBigDecimal(rs, "speed_kmh")));
     }
 
-    public List<RouteEventRow> findRouteEvents(long vehicleId, ControlSupport.TimeRange timeRange, String region,
-            String routeType) {
+    public List<RouteEventRow> findRouteEvents(long vehicleId, ControlSupport.TimeRange timeRange, String region) {
         MapSqlParameterSource params = new MapSqlParameterSource("vehicleId", vehicleId);
         StringBuilder sql = new StringBuilder("""
                 SELECT ve.facility_id,
@@ -312,10 +306,6 @@ public class AdminGpsRepository {
         if (region != null) {
             sql.append(" AND f.region ILIKE ANY (ARRAY[:regionPatterns])");
             params.addValue("regionPatterns", ControlSupport.regionPatterns(region));
-        }
-        if (routeType != null) {
-            sql.append(" AND ve.route_type = :routeType");
-            params.addValue("routeType", routeType);
         }
         sql.append(" ORDER BY ve.attempted_at ASC, ve.entry_id ASC LIMIT 10001");
 
@@ -361,7 +351,8 @@ public class AdminGpsRepository {
             BigDecimal currentSpeedKmh,
             String drivingStatus,
             String gpsStatus,
-            String positionAddress) {
+            BigDecimal latitude,
+            BigDecimal longitude) {
     }
 
     public record RouteEventRow(

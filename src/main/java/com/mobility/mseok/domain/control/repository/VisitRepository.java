@@ -102,6 +102,7 @@ public class VisitRepository {
         params.addValue("limit", size);
         params.addValue("offset", offset);
 
+        // 방문 중 발급한 필증이 있으면 우선 연결하고, 없으면 진입 판정에 사용한 발급 필증을 연결한다.
         String sql = """
                 SELECT ve.entry_id,
                        ve.attempted_at,
@@ -110,11 +111,18 @@ public class VisitRepository {
                        f.facility_name,
                        f.facility_type,
                        CASE WHEN ve.judgment = 'FULFILLED' THEN 'CONFIRMED' ELSE 'UNCONFIRMED' END
-                           AS disinfection_status
+                           AS disinfection_status,
+                       COALESCE(di.disinfection_id, de.disinfection_id) AS certificate_id
                 FROM vehicle_entry ve
                 JOIN facility f ON f.facility_id = ve.facility_id
                 LEFT JOIN vehicle v ON v.vehicle_id = ve.vehicle_id
                 LEFT JOIN visit_disinfection_draft vdd ON vdd.entry_id = ve.entry_id
+                LEFT JOIN disinfection di
+                       ON di.disinfection_id = vdd.issued_disinfection_id
+                      AND di.certificate_no IS NOT NULL
+                LEFT JOIN disinfection de
+                       ON de.disinfection_id = ve.disinfection_id
+                      AND de.certificate_no IS NOT NULL
                 """ + where + " ORDER BY " + orderByClause + " LIMIT :limit OFFSET :offset";
 
         return jdbc.query(sql, params, (rs, rowNum) -> new AdminVisitListResponse.Item(
@@ -124,7 +132,8 @@ public class VisitRepository {
                 rs.getString("vehicle_type"),
                 rs.getString("facility_name"),
                 rs.getString("facility_type"),
-                rs.getString("disinfection_status")));
+                rs.getString("disinfection_status"),
+                ControlSupport.getNullableLong(rs, "certificate_id")));
     }
 
     private String buildVisitWhere(MapSqlParameterSource params, Long facilityId, ControlSupport.TimeRange timeRange,
