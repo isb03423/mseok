@@ -57,6 +57,8 @@ function showRecognition(result) {
     id,
     plate: result.plateNumber ?? '',
     kind: vehicleTypes[result.vehicleCategory] ?? result.vehicleCategory ?? '—',
+    name: result.maskedDriverName ?? '',
+    phone: result.maskedDriverPhone ?? '',
     date: recognizedAt.slice(0, 10),
     time: recognizedAt.slice(11, 19),
     receivedAt: Date.parse(result.recognizedAt),
@@ -165,10 +167,21 @@ const certificateDetails = computed(() => {
   }
   if (!demoMode) {
     const issued = certificate.data.value
+    const detail = recognition.data.value
+    const samePlate = edit.plate.trim() === record.plate
+    const vehicleCategory = issued ? issued.vehicleType
+      : detail && 'vehicleCategory' in detail ? detail.vehicleCategory
+        : undefined
+    const purpose = vehicleCategory !== undefined
+      ? (vehicleTypes[vehicleCategory] ?? vehicleCategory ?? '—')
+      : samePlate ? record.kind : '—'
     const otherRegion = edit.regions.includes('기타') ? edit.region : ''
     return {
-      plate: issued?.plateNumber ?? edit.plate, purpose: record.kind, facility: issued?.facilityName ?? props.facility,
-      name: issued?.maskedDriverName, phone: issued?.maskedDriverPhone,
+      plate: issued?.plateNumber ?? edit.plate, purpose, facility: issued?.facilityName ?? props.facility,
+      name: issued?.maskedDriverName
+        ?? (detail && 'maskedDriverName' in detail ? detail.maskedDriverName : samePlate ? record.name : ''),
+      phone: issued?.maskedDriverPhone
+        ?? (detail && 'maskedDriverPhone' in detail ? detail.maskedDriverPhone : samePlate ? record.phone : ''),
       route: [issued?.routeFrom, issued?.routeTo].filter(Boolean).join(' → '),
       region: issued?.region ?? [edit.regions.join(', '), otherRegion].filter(Boolean).join(' · '),
       date: displayDateTime(issued?.disinfectedAt ?? issuedNow.value?.completedAt), treatment: issued?.disinfectionNote,

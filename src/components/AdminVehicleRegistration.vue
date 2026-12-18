@@ -336,6 +336,7 @@ async function closeDetail() {
             aria-label="차량 등록 정보 조회결과"
             empty-text="조회 조건에 맞는 차량이 없습니다."
             :row-class-name="({ row }) => (selectedId === row.id ? 'vehicle-register__selected is-selected' : '')"
+            height="100%"
             clickable
             @row-click="(row) => toggleDetail(row.id)"
           >

@@ -15,10 +15,9 @@ const router = createRouter({
     },
     {
       path: '/',
-      alias: '/admin/login',
       name: 'admin-login',
       meta: { title: '관리자 로그인' },
-      // 로그인, 회원가입, 계정 복구는 이 화면 안에서 상태에 따라 바뀝니다.
+      // 로그인과 계정 복구는 기본 주소에서 화면 상태에 따라 전환합니다.
       component: () => import('../views/AdminLoginView.vue'),
     },
     // 정의되지 않은 경로로 진입하면 빈 화면 대신 기본 로그인 경로로 안내합니다.

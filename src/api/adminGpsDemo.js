@@ -56,7 +56,6 @@ export const GPS_VEHICLES = samples.map(([plate, status, region, purpose, latitu
   longitude,
   speed,
   receivedAt: status === 'offline' ? '2026.12.10 12:14:05' : '2026.12.10 14:30:22',
-  position: index === 0 ? '충남 홍성군 홍성읍 내포대로 123 (국도 29호선)' : region,
   disinfectionSite: index === 0 ? '충남 거점소독시설 (2026.12.10 09:52)' : '',
   entrySite: index === 0 ? '홍성 축산농장 (2026.12.10 10:42)' : '',
   certificate: index === 0 ? '20261210-001284' : '',

@@ -1,4 +1,5 @@
 import { api } from './client.js';
+import { openSseStream } from './sse.js';
 
 // 공통 성공 응답에서 화면에 필요한 data만 꺼냅니다. 비어 있는 필터는 서버 기본값을 사용합니다.
 export async function getData(path, params = {}, signal) {
@@ -21,11 +22,13 @@ export const loadVisits = (hub, params, signal) => getData(hub ? '/hub/visits' :
 export const loadFacilities = (params, signal) => getData('/admin/facilities', params, signal);
 export const syncFacilities = (facilityType) =>
     postData('/admin/facilities/sync?' + new URLSearchParams({ facilityType }));
-export const loadCertificates = (params, signal) => getData('/admin/disinfection-certificates', params, signal);
 // 출입 이력에 연결된 필증을 로그인 역할에 맞는 기존 상세 API로 조회합니다.
 export const loadVisitCertificate = (hub, id, signal) =>
     getData(`/${hub ? 'hub' : 'admin'}/disinfection-certificates/${id}`, {}, signal);
 export const loadNotifications = (params, signal) => getData('/notifications', params, signal);
+export const markNotificationRead = (notificationId) => api.patch('/notifications/' + notificationId + '/read');
+export const markAllNotificationsRead = () => api.patch('/notifications/read-all');
+export const subscribeNotifications = (options) => openSseStream('/notifications/stream', options);
 
 // 기존 스크롤 표와 선택 상자는 페이지 조작 없이 전체 서버 결과를 사용합니다.
 export async function loadAllPages(load, params, signal) {
@@ -53,6 +56,21 @@ export const datePart = (value) => kstDateTime(value).slice(0, 10);
 export const timePart = (value) => kstDateTime(value).slice(11, 16);
 export const displayDateTime = (value) =>
     value ? kstDateTime(value).slice(0, 16).replaceAll('-', '.').replace('T', ' ') : '—';
+// 헤더 알림처럼 좁은 공간에서는 오늘·어제·올해 날짜를 구분해 시간과 함께 표시합니다.
+export function displayAlertTime(value, now = new Date()) {
+    if (!value) return '—';
+    const target = kstDateTime(value);
+    const today = kstDateTime(now).slice(0, 10);
+    const targetDate = target.slice(0, 10);
+    const hhmm = target.slice(11, 16);
+    if (targetDate === today) return `오늘 ${hhmm}`;
+    const yesterday = kstDateTime(new Date(now.getTime() - 86_400_000)).slice(0, 10);
+    if (targetDate === yesterday) return `어제 ${hhmm}`;
+    if (targetDate.slice(0, 4) === today.slice(0, 4)) {
+        return `${targetDate.slice(5).replace('-', '.')} ${hhmm}`;
+    }
+    return `${targetDate.replaceAll('-', '.')} ${hhmm}`;
+}
 export const facilityLabel = (value) =>
     ({
         DISINFECTION_HUB: '거점소독시설',

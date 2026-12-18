@@ -314,7 +314,7 @@ button {
   font-size: 20px;
 }
 
-/* 회원가입과 계정 복구에 공통으로 쓰는 폼입니다. 입력 항목을 일정 간격으로 배치합니다. */
+/* 계정 복구에 필요한 입력 항목을 일정 간격으로 배치합니다. */
 .admin-auth__identity {
   display: grid;
   gap: 17px;
@@ -358,30 +358,6 @@ button {
 .admin-auth__request {
   padding: 0 11px;
   color: var(--auth-muted);
-}
-
-/* 입력란만 너비를 줄여 좁은 카드에서도 중복확인 문구가 한 줄로 보이게 합니다. */
-.admin-auth__id-check {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 6px;
-}
-
-.admin-auth__id-check .admin-auth__request {
-  white-space: nowrap;
-}
-
-.admin-auth__id-result {
-  /* 결과 한 줄의 높이를 미리 확보해 입력란 위치를 유지합니다. */
-  min-block-size: 1lh;
-  font-size: 14px;
-}
-
-/* 아이디 열이 좁을 때는 결과가 두 줄로 줄바꿈될 공간을 확보합니다. */
-@media (370px < width <= 480px) {
-  .admin-auth__id-result {
-    min-block-size: 2lh;
-  }
 }
 
 .admin-auth__identity .admin-auth__action {
@@ -1025,6 +1001,18 @@ button {
   stroke-width: 1.65;
 }
 
+.ops-sidebar__row .ops-sidebar__chevron {
+  width: 20px;
+  height: 20px;
+  flex-basis: 20px;
+  margin-inline-start: auto;
+}
+
+/* 접힌 그룹은 화살표를 돌려 펼쳐진 그룹과 구분합니다. */
+.ops-sidebar__row[aria-expanded='false'] .ops-sidebar__chevron {
+  transform: rotate(-90deg);
+}
+
 .ops-sidebar__subrow {
   width: 100%;
   min-height: 33px;
@@ -1050,19 +1038,6 @@ button {
 
 .ops-sidebar-backdrop {
   display: none;
-}
-
-.ops-placeholder {
-  display: grid;
-  gap: 12px;
-  justify-items: start;
-  margin-top: 12px;
-  padding: 20px;
-}
-
-.ops-placeholder p {
-  margin: 0;
-  color: var(--auth-muted);
 }
 
 .ops-confirm-dialog {
@@ -1157,7 +1132,7 @@ button {
   margin-block: 5px;
 }
 
-.ops-header__popover button {
+.ops-header__popover button:not(.ops-alerts__item, .ops-alerts__read-all) {
   padding: 6px 0;
   border-radius: 4px;
   text-decoration: underline;

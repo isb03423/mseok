@@ -1,7 +1,7 @@
 <!-- 관리자 실시간 GPS 관제 -->
 
 <script setup>
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   ChartNoAxesColumn,
   CirclePause,
@@ -24,12 +24,13 @@ import { ElTableColumn } from 'element-plus'
 import { GPS_STATES, GPS_SUMMARY, GPS_VEHICLES } from '../api/adminGpsDemo.js'
 import { isDemoMode } from '../api/client.js'
 import { displayDateTime, getData, timePart, vehicleTypes } from '../api/operations.js'
+import { openSseStream } from '../api/sse.js'
 import { useApiQuery } from '../composables/useApiQuery.js'
 import ApiQueryStatus from '../components/ApiQueryStatus.vue'
 import AppDataTable from '../components/AppDataTable.vue'
 import AppPagination from '../components/AppPagination.vue'
 import { dailyChange } from '../utils/dailyChange.js'
-import { mapCoordinate } from '../utils/kakaoMaps.js'
+import { lookupMapAddress, mapCoordinate } from '../utils/kakaoMaps.js'
 import KakaoMap from '../components/KakaoMap.vue'
 
 const demoMode = isDemoMode()
@@ -67,7 +68,7 @@ const gpsStatus = Object.fromEntries(Object.entries(gpsCodes).map(([key, code]) 
 const filteredStates = computed(() =>
   activeStates.value.filter((state) => !listState.value || listState.value === state),
 )
-// 관리 서버의 모의 GPS 수집 데이터와 수신 상태를 사용합니다. 목록과 상세는 각각 조회합니다.
+// 차량 목록과 지도 좌표는 같은 조회 결과를 사용하고, 선택 차량 상세는 별도로 조회합니다.
 const listing = useApiQuery(() => !demoMode && ({
   page: page.value - 1, size: pageSize.value, plateNumber: query.value,
   statuses: filteredStates.value.map((state) => gpsCodes[state]).join(','),
@@ -123,29 +124,83 @@ const pageVehicles = computed(() =>
       region: item.region, latitude: item.latitude, longitude: item.longitude,
     })) ?? []),
 )
-const selectedRow = computed(() =>
-  pageVehicles.value.find((item) => item.id === selectedId.value) ??
-  mapVehicles.value.find((item) => item.id === selectedId.value) ??
-  pageVehicles.value[0],
-)
+// 새 GPS 수신으로 목록 순서가 바뀌어도 보고 있던 차량이 결과에 있으면 상세 선택을 유지합니다.
+const selectedRow = computed((previous) => {
+  const id = selectedId.value || previous?.id
+  return pageVehicles.value.find((item) => item.id === id) ??
+    mapVehicles.value.find((item) => item.id === id) ?? pageVehicles.value[0]
+})
 const detail = useApiQuery(() => !demoMode && selectedRow.value?.id, (id, signal) =>
   getData('/admin/gps/realtime/' + id, { hours: 3 }, signal))
+
+// GPS 저장 알림이 오면 지도와 목록을 갱신합니다. 재연결 시에는 끊긴 동안의 변경을 현재 조회로 따라잡습니다.
+const streamState = ref(demoMode ? 'demo' : 'connecting')
+const streamStates = {
+  demo: { label: '시연 모드', tone: 'offline' },
+  connecting: { label: '연결 중', tone: 'offline' },
+  connected: { label: '연결됨', tone: 'moving' },
+  reconnecting: { label: '다시 연결 중', tone: 'parked' },
+  authError: { label: '인증 필요', tone: 'alert' },
+}
+const streamStatus = computed(() => streamStates[streamState.value])
+let gpsStream
+onMounted(() => {
+  if (demoMode) return
+  gpsStream = openSseStream('/admin/gps/realtime/stream', {
+    onEvent({ event, data }) {
+      if (event === 'connected') {
+        streamState.value = 'connected'
+        listing.refresh()
+        detail.refresh()
+      } else if (event === 'gps-updated') {
+        const { vehicleId } = JSON.parse(data)
+        listing.refresh()
+        if (vehicleId === selectedRow.value?.id) detail.refresh()
+      }
+    },
+    onError: () => { streamState.value = 'reconnecting' },
+    onAuthError: () => { streamState.value = 'authError' },
+  })
+})
+// 다른 메뉴로 이동하면 이 화면이 해제되므로 스트림과 예약된 재연결도 함께 닫습니다.
+onBeforeUnmount(() => gpsStream?.close())
+// 장비가 속도를 보내지 않은 측정점은 그래프와 평균에서 제외합니다. 실제 정차 속도 0은 표시합니다.
+const speedPoints = computed(() => detail.data.value?.speedTrend.filter(({ speedKmh }) => speedKmh != null) ?? [])
 const selected = computed(() => {
   if (demoMode) return matchingVehicles.value.find((vehicle) => vehicle.id === selectedId.value)
   const result = detail.data.value
   if (!result || result.vehicleId !== selectedRow.value?.id) return null
-  const { latitude, longitude } = selectedRow.value
   return {
-    ...selectedRow.value, speed: result.currentSpeedKmh, receivedAt: displayDateTime(result.lastReceivedAt),
+    ...selectedRow.value, status: gpsStatus[result.drivingStatus] ?? selectedRow.value.status,
+    speed: result.currentSpeedKmh, receivedAt: displayDateTime(result.lastReceivedAt),
     purpose: vehicleTypes[result.vehicleType] ?? result.vehicleType ?? '—',
-    region: result.ownerRegion, position: result.currentAddress ?? (latitude != null && longitude != null ? latitude + ', ' + longitude : '기록 없음'),
+    region: result.ownerRegion, latitude: result.latitude, longitude: result.longitude,
     disinfectionSite: result.latestDisinfection?.facilityName, entrySite: result.latestEntry?.facilityName,
-    certificate: result.certificateNo, speeds: result.speedTrend.map((point) => point.speedKmh),
+    certificate: result.certificateNo, speeds: speedPoints.value.map((point) => point.speedKmh),
   }
+})
+// 선택한 차량의 최신 좌표만 주소로 변환합니다. 차량을 바꾸면 이전 좌표의 응답을 무시합니다.
+const selectedPoint = computed(() => mapCoordinate(selected.value))
+const locationAddress = ref(null)
+watch([() => selectedPoint.value?.latitude, () => selectedPoint.value?.longitude], async ([latitude, longitude], _, onCleanup) => {
+  locationAddress.value = null
+  if (latitude == null || longitude == null) return
+  let active = true
+  onCleanup(() => { active = false })
+  try {
+    const address = await lookupMapAddress({ latitude, longitude })
+    if (active) locationAddress.value = address
+  } catch {
+    // 지도 서비스 오류가 발생해도 아래에서 원본 좌표를 표시합니다.
+  }
+}, { immediate: true })
+const positionText = computed(() => {
+  const point = selectedPoint.value
+  return locationAddress.value ?? (point ? `${point.latitude}, ${point.longitude}` : '기록 없음')
 })
 const speedLabels = computed(() => {
   if (demoMode) return ['11:30', '12:00', '12:30', '13:00', '13:30', '14:00', '14:30']
-  const points = detail.data.value?.speedTrend ?? []
+  const points = speedPoints.value
   if (points.length < 2) return points.map((point) => timePart(point.recordedAt))
   const indices = [...new Set([0, Math.floor((points.length - 1) / 2), points.length - 1])]
   return indices.map((index) => timePart(points[index].recordedAt))
@@ -264,16 +319,23 @@ const vehicleMarkers = computed(() => mapVehicles.value.map((vehicle) => ({
       >
         <header class="gps-panel__header">
           <h2><Satellite aria-hidden="true" /> 전국 실시간 차량 위치</h2>
-          <button
-            ref="mapToggle"
-            class="gps-panel__button"
-            type="button"
-            :aria-label="enlarged ? '확대 지도 닫기' : '지도 크게 보기'"
-            :aria-expanded="enlarged"
-            @click="toggleEnlarged"
-          >
-            <component :is="enlarged ? Minimize : Maximize" aria-hidden="true" />
-          </button>
+          <div class="gps-map__header-actions">
+            <!-- 장비 수신 여부와 혼동하지 않도록 브라우저의 SSE 연결 상태를 별도로 표시합니다. -->
+            <span class="gps-status gps-stream-status" :class="'gps-state--' + streamStatus.tone" role="status">
+              <span class="gps-status__dot" aria-hidden="true"></span>
+              {{ demoMode ? streamStatus.label : 'SSE ' + streamStatus.label }}
+            </span>
+            <button
+              ref="mapToggle"
+              class="gps-panel__button"
+              type="button"
+              :aria-label="enlarged ? '확대 지도 닫기' : '지도 크게 보기'"
+              :aria-expanded="enlarged"
+              @click="toggleEnlarged"
+            >
+              <component :is="enlarged ? Minimize : Maximize" aria-hidden="true" />
+            </button>
+          </div>
         </header>
         <!-- 체크박스의 전체·부분 선택은 그대로 쓰고, 표시에는 지도 범례의 상태색을 사용합니다. -->
         <div class="gps-map__filters" role="group" aria-label="지도 차량 상태">
@@ -460,7 +522,7 @@ const vehicleMarkers = computed(() => mapVehicles.value.map((vehicle) => ({
                 <dt><MapPin aria-hidden="true" /> 현재 위치</dt>
                 <dd>
                   <span v-if="selected.status === 'offline'" class="gps-detail__location-tag">마지막 위치</span>
-                  <span>{{ selected.position }}</span>
+                  <span>{{ positionText }}</span>
                 </dd>
               </div>
             </dl>

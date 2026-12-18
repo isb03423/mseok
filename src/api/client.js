@@ -1,7 +1,13 @@
 import axios from 'axios';
 
 // 개발 서버의 /api 프록시와 운영의 API 주소에서 같은 경로를 사용합니다.
-export const api = axios.create({ baseURL: import.meta.env.VITE_API_BASE_URL || '/api', timeout: 15000 });
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
+export const api = axios.create({ baseURL: API_BASE_URL, timeout: 15000 });
+
+export function apiUrl(path) {
+    const base = API_BASE_URL.endsWith('/') ? API_BASE_URL.slice(0, -1) : API_BASE_URL;
+    return path.startsWith('/') ? base + path : base + '/' + path;
+}
 
 // 일반 실행은 서버에 연결합니다. 시연은 팀원이 명시적으로 선택한 경우에만 사용합니다.
 export const isDemoMode = () => import.meta.env.VITE_API_MODE === 'demo';
@@ -11,6 +17,37 @@ let session = null;
 let renewal = null;
 const storageKey = (kind) => 'mseok.browser-tab.' + kind;
 export const hasStoredSession = (kind) => Boolean(sessionStorage.getItem(storageKey(kind)));
+export const getAccessToken = () => session?.accessToken ?? null;
+
+async function refreshSessionToken(targetSession, failedToken) {
+    if (!targetSession || session !== targetSession) return null;
+    // 화면과 SSE에서 동시에 401을 받아도 서버에서 한 번만 갱신하도록 같은 Promise를 기다립니다.
+    if (failedToken === targetSession.accessToken && renewal?.session !== targetSession) {
+        const pending = browserAction(targetSession.id, 'refresh')
+            .then(({ accessToken }) => {
+                if (session === targetSession) targetSession.accessToken = accessToken;
+            })
+            .catch((refreshError) => {
+                if (session === targetSession && [400, 401, 403].includes(refreshError.response?.status)) {
+                    session = null;
+                    sessionStorage.removeItem(storageKey(targetSession.kind));
+                }
+                throw refreshError;
+            })
+            .finally(() => {
+                if (renewal?.promise === pending) renewal = null;
+            });
+        renewal = { session: targetSession, promise: pending };
+    }
+    if (renewal?.session === targetSession) await renewal.promise;
+    return session === targetSession ? targetSession.accessToken : null;
+}
+
+export async function refreshAccessToken(failedToken) {
+    const active = session;
+    if (!active) return null;
+    return refreshSessionToken(active, failedToken ?? active.accessToken);
+}
 
 async function browserAction(id, action, body) {
     const envelope = await api.post('/auth/browser/' + id + '/' + action, body, {
@@ -74,25 +111,7 @@ api.interceptors.response.use(
             throw error;
         }
 
-        // 화면에서 동시에 401을 받아도 서버에서 한 번만 갱신하도록 같은 Promise를 기다립니다.
-        if (config.sentAccessToken === sent.accessToken && renewal?.session !== sent) {
-            const pending = browserAction(sent.id, 'refresh')
-                .then(({ accessToken }) => {
-                    if (session === sent) sent.accessToken = accessToken;
-                })
-                .catch((refreshError) => {
-                    if (session === sent && [400, 401, 403].includes(refreshError.response?.status)) {
-                        session = null;
-                        sessionStorage.removeItem(storageKey(sent.kind));
-                    }
-                    throw refreshError;
-                })
-                .finally(() => {
-                    if (renewal?.promise === pending) renewal = null;
-                });
-            renewal = { session: sent, promise: pending };
-        }
-        if (renewal?.session === sent) await renewal.promise;
+        await refreshSessionToken(sent, config.sentAccessToken);
         if (session !== sent) throw error;
         config.retried = true;
         return api(config);

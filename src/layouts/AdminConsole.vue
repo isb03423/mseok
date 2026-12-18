@@ -3,10 +3,15 @@ import { computed, defineAsyncComponent, h, nextTick, onMounted, onUnmounted, re
 import { useRoute, useRouter } from 'vue-router';
 import { HUB_OVERVIEW_ALERTS } from '../api/hubOverviewDemo.js'
 import { ADMIN_MENUS, CONSOLE_MENU_KEY, HUB_MENUS } from '../api/consoleMenus.js'
-import { isDemoMode } from '../api/client.js'
-import { displayDateTime, getData, loadDashboard, loadNotifications, reviewLabels, timePart, vehicleTypes, violationLabels } from '../api/operations.js'
+import { apiMessage, isDemoMode } from '../api/client.js'
+import {
+  displayAlertTime, displayDateTime, getData, loadDashboard, loadNotifications, markAllNotificationsRead,
+  markNotificationRead, reviewLabels, vehicleTypes, violationLabels,
+} from '../api/operations.js'
+import { showToast } from '../utils/feedback.js'
 import { dailyChange } from '../utils/dailyChange.js'
 import { useApiQuery } from '../composables/useApiQuery.js'
+import { useNotificationStream } from '../composables/useNotificationStream.js'
 import ApiQueryStatus from '../components/ApiQueryStatus.vue'
 import AdminConsoleHeader from '../components/AdminConsoleHeader.vue'
 import AdminConsoleSidebar from '../components/AdminConsoleSidebar.vue'
@@ -20,7 +25,6 @@ import AdminGpsMonitoring from '../views/AdminGpsMonitoring.vue'
 import AdminVehicleTracksView from '../views/AdminVehicleTracksView.vue'
 import AdminDisinfectionFacilitiesView from '../views/AdminDisinfectionFacilitiesView.vue'
 import AdminCheckpointsView from '../views/AdminCheckpointsView.vue'
-import AdminCertificatesView from '../views/AdminCertificatesView.vue'
 import AdminViolationsView from '../views/AdminViolationsView.vue'
 import HubPlateRecognitionView from '../views/HubPlateRecognitionView.vue'
 import HubDetectionsView from '../views/HubDetectionsView.vue'
@@ -35,6 +39,9 @@ const HubEquipmentMonitoringView = defineAsyncComponent({
   loader: () => import('../views/HubEquipmentMonitoringView.vue'), loadingComponent: AsyncViewLoading,
 });
 
+// 2차 개발 때 true로 바꾸면 거점 종합현황의 설비 카드, 조회, 알림을 통한 화면 이동을 함께 켭니다.
+const SHOW_HUB_OVERVIEW_EQUIPMENT = false
+
 // 로그인 화면이 전달한 계정으로 역할을 구분합니다. 자식이 보낸 로그아웃 이벤트는 로그인 화면에 전달합니다.
 const props = defineProps({ account: { type: Object, required: true } })
 const emit = defineEmits(['logout'])
@@ -45,8 +52,8 @@ const roleLabel = computed(() => (isHub.value ? '거점소독시설 관리자' :
 
 // shallowRef는 선택한 메뉴 객체를 그대로 보관합니다. 사이드바는 같은 객체인지 비교해 선택 표시를 합니다.
 const overview = { label: '종합현황' }
-// 관리자 필증 알림에서 열 수 있도록 사이드바와 별도로 화면을 등록합니다.
-const adminCertificatePage = { label: '소독필증 조회', api: 'GET /api/admin/disinfection-certificates' }
+// 2차 개발에서 상세보기와 알림을 연결할 수 있도록 모니터링 화면을 유지합니다.
+const hubEquipmentPage = { label: '소독설비 모니터링' }
 const selected = shallowRef(overview)
 const heading = ref(null)
 // 로그인한 역할에 따라 같은 종합현황 메뉴에서 서로 다른 본문을 표시합니다.
@@ -58,8 +65,13 @@ const dashboard = useApiQuery(() => !demoMode && showOverview.value, (_, signal)
   loadDashboard(isHub.value, {}, signal),
 )
 const notifications = useApiQuery(() => !demoMode, (_, signal) => loadNotifications({ size: 10 }, signal))
-// 기존 설비 표는 담당 시설의 실제 설비명과 최신 센서 측정값을 사용합니다.
-const equipment = useApiQuery(() => !demoMode && showHubOverview.value, (_, signal) =>
+const { stop: stopNotificationStream } = useNotificationStream({
+  enabled: () => !demoMode,
+  notifications,
+  onSelectAlert: openAlertTarget,
+})
+// 카드가 표시될 때만 담당 시설의 설비명과 최신 센서 측정값을 조회합니다.
+const equipment = useApiQuery(() => SHOW_HUB_OVERVIEW_EQUIPMENT && !demoMode && showHubOverview.value, (_, signal) =>
   getData('/hub/equipments/monitoring', {}, signal),
 )
 const EMPTY_HUB_DASHBOARD = {
@@ -147,11 +159,6 @@ const showDisinfectionFacilities = computed(
 // 목록 API가 거점소독시설과 같아도 메뉴명이 통제초소 현황일 때만 초소 데이터를 표시합니다.
 const showCheckpoints = computed(() => !isHub.value && selected.value.label === '통제초소 현황')
 
-// 통합 관리자의 조회 메뉴를 거점의 발급·조회 메뉴와 구분합니다.
-const showAdminCertificates = computed(
-  () => !isHub.value && selected.value === adminCertificatePage,
-)
-
 // 방역 미이행 API 경로는 거점 메뉴와 공유합니다. 이번 시안은 통합 관리자 계정에만 적용합니다.
 const showAdminViolations = computed(
   () => !isHub.value && selected.value.api === 'GET /api/biosecurity-violations',
@@ -171,7 +178,7 @@ const showHubPlateRecognition = computed(
 const showHubDetections = computed(
   () => isHub.value && selected.value.api === 'GET /api/biosecurity-violations',
 )
-const showEquipment = computed(() => isHub.value && selected.value.label === '소독설비 모니터링')
+const showEquipment = computed(() => isHub.value && selected.value === hubEquipmentPage)
 
 // 관리자 알림과 거점 알림을 구분해 공유 헤더에 전달합니다.
 const adminAlerts = [
@@ -185,12 +192,27 @@ const adminAlerts = [
   },
   { text: '일일 방역 통계 보고서 생성 완료', time: '09:00', severity: 'info', unread: false },
 ]
+// 시연 모드에서도 단건·전체 읽음 표시와 미읽음 배지가 반영되도록 로컬 상태를 유지합니다.
+const demoReadKeys = ref(new Set())
+const demoAllRead = ref(false)
+const markingAllRead = ref(false)
+const pendingReadIds = new Set()
+
 const alerts = computed(() => {
-  if (demoMode) return isHub.value ? HUB_OVERVIEW_ALERTS : adminAlerts
+  if (demoMode) {
+    const source = isHub.value ? HUB_OVERVIEW_ALERTS : adminAlerts
+    return source.map((item, index) => {
+      const key = item.id ?? `${item.text}-${index}`
+      const read = demoAllRead.value || demoReadKeys.value.has(key)
+      return { ...item, demoKey: key, unread: read ? false : item.unread }
+    })
+  }
   return notifications.data.value?.items.map((item) => ({
     id: item.notificationId,
     text: item.title,
-    time: timePart(item.createdAt),
+    time: displayAlertTime(item.createdAt),
+    fullTime: displayDateTime(item.createdAt),
+    createdAt: item.createdAt,
     severity: ({ CRITICAL: 'urgent', URGENT: 'urgent', WARNING: 'warning' })[item.severity] ?? 'info',
     unread: !item.isRead,
   })) ?? []
@@ -211,9 +233,10 @@ const pageTitle = computed(() =>
           : selected.value.label,
 );
 
-function findMenuByLabel(label) {
+function findPageByLabel(label) {
     if (!label || label === overview.label) return overview;
-    if (!isHub.value && label === adminCertificatePage.label) return adminCertificatePage;
+    // 알림을 눌러도 읽음만 처리하고, 저장된 직전 화면으로도 모니터링을 열지 않습니다.
+    if (SHOW_HUB_OVERVIEW_EQUIPMENT && isHub.value && label === hubEquipmentPage.label) return hubEquipmentPage;
     return groups.value.flatMap((group) => group.children ?? [group]).find((item) => item.label === label);
 }
 
@@ -230,7 +253,7 @@ watch(
 onMounted(() => {
     if (typeof sessionStorage !== 'undefined') {
         const savedMenu = sessionStorage.getItem(CONSOLE_MENU_KEY);
-        const target = savedMenu ? findMenuByLabel(savedMenu) : null;
+        const target = savedMenu ? findPageByLabel(savedMenu) : null;
         if (target) selected.value = target;
         else if (savedMenu) sessionStorage.removeItem(CONSOLE_MENU_KEY);
     }
@@ -262,29 +285,96 @@ async function openPage(page) {
     heading.value?.focus();
 }
 
-// 상세보기 버튼도 기존 사이드바 메뉴를 사용해, 같은 항목이 선택된 상태를 유지합니다.
+// 상세보기와 알림은 사이드바 메뉴와 메뉴에 숨겨 둔 설비 화면을 같은 방식으로 엽니다.
 function openOverviewSection(label) {
-    const page = findMenuByLabel(label);
+    const page = findPageByLabel(label);
     if (page) openPage(page);
 }
 
-// 헤더 알림을 클릭하면 알림 내용과 관련된 업무 화면으로 바로 이동합니다.
+// 단건 읽음 API 결과를 확인한 뒤 목록 상태와 미읽음 건수를 갱신합니다.
+async function markAlertRead(alert) {
+    if (!alert?.unread) return;
+    if (demoMode) {
+        if (alert.demoKey != null) {
+            const next = new Set(demoReadKeys.value);
+            next.add(alert.demoKey);
+            demoReadKeys.value = next;
+        }
+        return;
+    }
+    const id = alert.id;
+    if (id == null || pendingReadIds.has(id)) return;
+    pendingReadIds.add(id);
+    try {
+        await markNotificationRead(id);
+        const current = notifications.data.value;
+        if (!current) return;
+        let decremented = false;
+        const nextItems = (current.items ?? []).map((item) => {
+            if (item.notificationId === id && !item.isRead) {
+                decremented = true;
+                return { ...item, isRead: true };
+            }
+            return item;
+        });
+        notifications.data.value = {
+            ...current,
+            unreadCount: decremented ? Math.max(0, (current.unreadCount ?? 0) - 1) : current.unreadCount,
+            items: nextItems,
+        };
+    } catch (error) {
+        showToast(apiMessage(error, '알림 읽음 처리에 실패했습니다.'), 'error');
+    } finally {
+        pendingReadIds.delete(id);
+    }
+}
+
+// 헤더의 모두 읽음 버튼으로 권한 범위 내 미읽음 알림을 일괄 읽음 처리합니다.
+async function markAllAlertsRead() {
+    if (markingAllRead.value) return;
+    if (demoMode) {
+        demoAllRead.value = true;
+        return;
+    }
+    const current = notifications.data.value;
+    if (!current || !(current.unreadCount > 0 || current.items?.some((item) => !item.isRead))) return;
+    markingAllRead.value = true;
+    try {
+        await markAllNotificationsRead();
+        const latest = notifications.data.value;
+        if (!latest) return;
+        notifications.data.value = {
+            ...latest,
+            unreadCount: 0,
+            items: (latest.items ?? []).map((item) => (item.isRead ? item : { ...item, isRead: true })),
+        };
+    } catch (error) {
+        showToast(apiMessage(error, '알림 모두 읽음 처리에 실패했습니다.'), 'error');
+    } finally {
+        markingAllRead.value = false;
+    }
+}
+
+// 헤더 알림을 클릭하면 읽음 처리 후 알림 내용과 관련된 업무 화면으로 바로 이동합니다.
 function openAlertTarget(alert) {
+    markAlertRead(alert);
     const text = alert?.text ?? '';
     let label = overview.label;
     if (/통계|보고서/.test(text)) label = isHub.value ? overview.label : '방역통계';
-    else if (/미이행|이행|의심|위반|방역/.test(text)) label = '방역 미이행 탐지';
+    // 설비 상태 알림에 '의심'이 있어도 설비 화면으로 연결합니다.
     else if (/설비|센서|압력|온도|약제|고장|펌프/.test(text)) {
-        label = isHub.value ? '소독설비 모니터링' : '거점 소독시설 현황';
-    } else if (/초소|통신|GPS/i.test(text)) label = isHub.value ? overview.label : '통제초소 현황';
+        label = isHub.value ? hubEquipmentPage.label : '거점 소독시설 현황';
+    } else if (/미이행|이행|의심|위반|방역/.test(text)) label = '방역 미이행 탐지';
+    else if (/초소|통신|GPS/i.test(text)) label = isHub.value ? overview.label : '통제초소 현황';
     else if (/거점|소독시설/.test(text)) label = isHub.value ? overview.label : '거점 소독시설 현황';
-    // 필증 관련 알림은 각 역할에서 필증을 확인하거나 작성하는 화면으로 엽니다.
-    else if (/필증/.test(text)) label = isHub.value ? '번호판 인식·필증 작성' : '소독필증 조회';
+    // 거점의 필증 관련 알림은 번호판 인식·필증 작성 화면으로 엽니다.
+    else if (isHub.value && /필증/.test(text)) label = '번호판 인식·필증 작성';
     openOverviewSection(label);
 }
 
-// 로그아웃 시 탭에 저장된 직전 메뉴를 지우고 로그인 화면으로 돌아갑니다.
+// 로그아웃 시 실시간 알림 연결을 닫고 직전 메뉴를 지운 뒤 로그인 화면으로 돌아갑니다.
 function handleLogout() {
+    stopNotificationStream();
     if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(CONSOLE_MENU_KEY);
     emit('logout');
 }
@@ -319,8 +409,10 @@ function togglePopover(name) {
         :server-unread-count="notifications.data.value?.unreadCount"
         :alerts-pending="notifications.pending.value"
         :alerts-error="notifications.error.value"
+        :marking-all-read="markingAllRead"
         @retry-alerts="notifications.retry"
         @select-alert="openAlertTarget"
+        @read-all-alerts="markAllAlertsRead"
         @toggle-sidebar="sidebarOpen = !sidebarOpen"
         @toggle-popover="togglePopover"
         @close-popover="popover = ''"
@@ -339,7 +431,6 @@ function togglePopover(name) {
             showVehicleTracks ||
             showDisinfectionFacilities ||
             showCheckpoints ||
-            showAdminCertificates ||
             showAdminViolations ||
             showBiosecurityStats ||
             showHubPlateRecognition ||
@@ -367,6 +458,7 @@ function togglePopover(name) {
           v-if="showHubOverview && (demoMode || dashboard.data.value || dashboard.pending.value)"
           :data="hubDashboard"
           :loading="!demoMode && !dashboard.data.value"
+          :show-equipment-status="SHOW_HUB_OVERVIEW_EQUIPMENT"
           :equipment-query="equipment"
           @open-section="openOverviewSection"
         />
@@ -382,7 +474,6 @@ function togglePopover(name) {
         <AdminVehicleTracksView v-else-if="showVehicleTracks" />
         <AdminDisinfectionFacilitiesView v-else-if="showDisinfectionFacilities" />
         <AdminCheckpointsView v-else-if="showCheckpoints" />
-        <AdminCertificatesView v-else-if="showAdminCertificates" />
         <AdminViolationsView v-else-if="showAdminViolations" />
         <AdminBiosecurityStatsView v-else-if="showBiosecurityStats" />
         <!-- 로그인한 계정의 소속 시설을 필증 작성 화면으로 전달합니다. -->
@@ -393,16 +484,6 @@ function togglePopover(name) {
         />
         <HubDetectionsView v-else-if="showHubDetections" :actor="account.name" />
         <HubEquipmentMonitoringView v-else-if="showEquipment" />
-        <section v-else-if="selected !== overview" class="vehicle-register__card ops-placeholder">
-          <p>
-            {{
-              selected.api
-                ? '업무 화면과 API 연동을 준비 중입니다.'
-                : '이 업무 화면은 상세 설계 후 제공됩니다.'
-            }}
-          </p>
-          <button type="button" class="gps-panel__button" @click="openPage(overview)">종합현황으로 돌아가기</button>
-        </section>
       </main>
     </div>
   </div>

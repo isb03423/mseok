@@ -22,18 +22,6 @@ export const HUB_OVERVIEW = {
     { name: '약품공급장치', metric: '약품량 78%', status: '정상', icon: 'supply' },
     { name: '차량감지센서', metric: '인식율 99.8%', status: '정상', icon: 'sensor' },
   ],
-  maintenance: {
-    counts: [
-      { label: '정상', count: 5, tone: 'normal' },
-      { label: '주의', count: 1, tone: 'retry' },
-      { label: '고위험', count: 0, tone: 'failed' },
-    ],
-    warning: {
-      title: '고압분무펌프 성능 저하 의심',
-      date: '7일 이내 (2026.12.17)',
-      action: '압력 및 진동 상태 점검',
-    },
-  },
   // 차량번호와 시설 기록은 화면 검증을 위해 만든 합성 값입니다.
   recent: [
     {

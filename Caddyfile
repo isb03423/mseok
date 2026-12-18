@@ -1,0 +1,32 @@
+{
+	# 연락 이메일이 설정되면 Let's Encrypt 실패 시 ZeroSSL도 사용할 수 있다.
+	email "{$ACME_EMAIL:}"
+}
+
+{$SITE_ADDRESS:bionex.kro.kr} {
+	root * /srv
+
+	# API 응답과 이벤트 스트림은 Spring Boot에서 전달한다.
+	@api path /api /api/* /internal/gps-tracks
+	handle @api {
+		reverse_proxy backend:8080 {
+			header_up X-Forwarded-Proto https
+		}
+	}
+
+	# 영상 중계가 포함되지 않은 배포에서는 재생 요청에 서비스 이용 불가를 반환한다.
+	handle /camera-playback/* {
+		respond 503
+	}
+
+	# 서비스 사이의 내부 API와 Swagger 경로는 웹 서버에서 차단한다.
+	@private path /internal /internal/* /docs /docs/* /swagger-ui* /v3/api-docs*
+	handle @private {
+		respond 404
+	}
+
+	handle {
+		try_files {path} /index.html
+		file_server
+	}
+}

@@ -13,9 +13,18 @@ const props = defineProps({
   serverUnreadCount: { type: Number, default: undefined },
   alertsPending: Boolean,
   alertsError: { type: String, default: '' },
+  markingAllRead: Boolean,
   alerts: { type: Array, default: () => [] },
 })
-const emit = defineEmits(['toggle-sidebar', 'toggle-popover', 'close-popover', 'logout', 'retry-alerts', 'select-alert']);
+const emit = defineEmits([
+  'toggle-sidebar',
+  'toggle-popover',
+  'close-popover',
+  'logout',
+  'retry-alerts',
+  'select-alert',
+  'read-all-alerts',
+]);
 
 const bellButton = useTemplateRef('bellButton');
 const profileButton = useTemplateRef('profileButton');
@@ -156,7 +165,18 @@ onUnmounted(() => window.clearInterval(clockTimer))
       :class="{ 'ops-header__popover--alerts': alerts.length }"
       @wheel="handleAlertsWheel"
     >
-      <strong>{{ alerts.length ? '주요 알림' : '알림' }}</strong>
+      <div class="ops-alerts__header">
+        <strong>{{ alerts.length ? '주요 알림' : '알림' }}</strong>
+        <button
+          v-if="alerts.length"
+          type="button"
+          class="ops-alerts__read-all"
+          :disabled="!unreadCount || markingAllRead"
+          @click="emit('read-all-alerts')"
+        >
+          모두 읽음
+        </button>
+      </div>
       <ApiQueryStatus
         :pending="popover === 'alerts' && alertsPending"
         :error="alertsError"
@@ -164,14 +184,26 @@ onUnmounted(() => window.clearInterval(clockTimer))
       />
       <ul v-if="alerts.length" ref="alertsList" class="ops-alerts">
         <li v-for="alert in alerts" :key="alert.id ?? alert.text">
-          <button type="button" class="ops-alerts__item" @click="emit('select-alert', alert)">
+          <button
+            type="button"
+            class="ops-alerts__item"
+            :class="{ 'ops-alerts__item--read': !alert.unread }"
+            @click="emit('select-alert', alert)"
+          >
             <span
               class="ops-alerts__indicator"
               :class="'ops-alerts__indicator--' + alert.severity"
               aria-hidden="true"
             ></span>
             <span class="ops-alerts__text">{{ alert.text }}</span>
-            <time>{{ alert.time }}</time>
+            <span class="ops-alerts__meta">
+              <span
+                class="ops-alerts__state"
+                :class="alert.unread ? 'ops-alerts__state--unread' : 'ops-alerts__state--read'"
+                >{{ alert.unread ? '안 읽음' : '읽음' }}</span
+              >
+              <time :datetime="alert.createdAt" :title="alert.fullTime || alert.time">{{ alert.time }}</time>
+            </span>
           </button>
         </li>
       </ul>

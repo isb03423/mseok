@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import App from '../App.vue'
-import AdminConsoleHeader from '../components/AdminConsoleHeader.vue'
 import * as adminSession from '../api/auth.js'
 import * as browserSession from '../api/client.js'
 import * as driverApi from '../api/driver.js'
@@ -26,7 +25,7 @@ const certificateLabels = [
 ]
 
 // 실제 프로젝트와 같은 경로 정의를 쓰되, 테스트의 페이지 이동은 메모리 안에서 처리합니다.
-async function mountLogin(path = '/admin/login', { mode = 'demo', stubs = {}, attachTo } = {}) {
+async function mountLogin(path = '/', { mode = 'demo', stubs = {}, attachTo } = {}) {
   // 기본값은 시연 모드이며, 인증 복원 테스트는 실제 로그인 화면 흐름을 사용합니다.
   vi.stubEnv('VITE_API_MODE', mode)
   const memoryRouter = createRouter({
@@ -52,7 +51,7 @@ describe('탭의 세션 복원', () => {
     sessionStorage.setItem('mseok.browser-tab.admin', '12345678-1234-4234-a234-123456789abc')
     const response = Promise.withResolvers()
     vi.spyOn(adminSession, 'restoreAdminLogin').mockReturnValue(response.promise)
-    const wrapper = await mountLogin('/admin/login', {
+    const wrapper = await mountLogin('/', {
       mode: 'api',
       stubs: { AdminConsole: { template: '<h1>종합현황</h1>' } },
     })
@@ -85,7 +84,7 @@ describe('탭의 세션 복원', () => {
   // 이전 탭의 식별자가 없는 새 창은 서버에 복원을 요청하지 않고 로그인 폼을 바로 표시합니다.
   it('새 창에서는 복원 요청 없이 로그인 화면을 연다', async () => {
     const restore = vi.spyOn(adminSession, 'restoreAdminLogin')
-    const wrapper = await mountLogin('/admin/login', { mode: 'api' })
+    const wrapper = await mountLogin('/', { mode: 'api' })
     await flushPromises()
 
     expect(wrapper.get('h1').text()).toBe('로그인')
@@ -164,6 +163,8 @@ describe('관리자 로그인', () => {
     expect(wrapper.get('.ops-sidebar').text()).toContain('GPS 이동 관제')
     // 관리자 본문에는 집계와 이력을, 주요 알림은 벨 팝업에서만 표시합니다.
     expect(wrapper.get('.admin-overview').text()).toContain('전국 방역시설 현황')
+    // 시연 모드의 지도와 이동 추이 그래프는 기존 디자인을 재현합니다.
+    expect(wrapper.find('[aria-label="시연용 대한민국 방역시설 분포도"]').exists()).toBe(true)
     expect(wrapper.get('.admin-overview').text()).not.toContain('주요 알림')
     expect(wrapper.get('.ops-header__badge').text()).toBe('3')
     await wrapper.get('[aria-label="알림"]').trigger('click')
@@ -173,60 +174,11 @@ describe('관리자 로그인', () => {
     await button(wrapper, '방역 이행률').trigger('click')
     await wrapper.get('[aria-label="통계 기간"]').setValue('3')
     await vi.dynamicImportSettled()
+    expect(wrapper.find('.overview-gps__trend').exists()).toBe(true)
     const chart = wrapper.findAllComponents(chartStub).find((item) => item.classes('overview-stats__chart'))
     const option = chart.props('option')
     expect(option.series[0].data).toHaveLength(3)
     expect(option.series[0].label.formatter(option.series[0].data.at(-1))).toBe('98.7%')
-    wrapper.unmount()
-  })
-
-  // 중복 아이디와 확인 후 변경한 아이디를 거르고, 가입한 계정으로 대시보드에 진입합니다.
-  it('회원가입으로 만든 계정으로 로그인한다', async () => {
-    const wrapper = await mountLogin()
-    await button(wrapper, '회원가입').trigger('click')
-    await wrapper.get('input[type="radio"]').setValue(true)
-    for (const [field, value] of Object.entries({
-      organization: '테스트 기관',
-      name: '테스트 사용자',
-      username: 'demo-new',
-      'tel-national': '01000000001',
-      'new-password': 'demo-password',
-    })) {
-      await wrapper.get(`[autocomplete="${field}"]`).setValue(value)
-    }
-    // 숫자만 입력해도 화면에는 하이픈을 넣고, 가입에는 기존 번호 검증을 사용합니다.
-    expect(wrapper.get('[autocomplete="tel-national"]').element.value).toBe('010-0000-0001')
-    const signupId = wrapper.get('[autocomplete="username"]')
-    const result = () => wrapper.find('#admin-signup-id-result');
-    await signupId.setValue('admin001')
-    await button(wrapper, '중복확인').trigger('click')
-    expect(result().text()).toContain('이미 사용 중');
-    await signupId.setValue('demo-first')
-    await button(wrapper, '중복확인').trigger('click')
-    // 사용할 수 있는 아이디는 토스트로 알리고, 입력 옆에는 수정할 내용만 남깁니다.
-    expect(document.querySelector('.el-message--success.is-right').textContent).toContain('사용할 수 있는 아이디');
-    expect(result().exists()).toBe(false);
-    await signupId.setValue('demo-new')
-    expect(result().exists()).toBe(false);
-    await wrapper.get('form').trigger('submit')
-    expect(result().text()).toContain('중복확인을 해 주세요');
-    await button(wrapper, '중복확인').trigger('click')
-    // 가입에 비밀번호 칸 하나만 사용하며, 눈 버튼을 눌러 표시를 전환합니다.
-    expect(wrapper.findAll('[autocomplete="new-password"]')).toHaveLength(1)
-    await wrapper.get('[aria-label="비밀번호 보기"]').trigger('click')
-    expect(wrapper.get('#admin-signup-password').attributes('type')).toBe('text')
-    await wrapper.get('[aria-label="비밀번호 숨기기"]').trigger('click')
-    expect(wrapper.get('#admin-signup-password').attributes('type')).toBe('password')
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-    // 가입 결과는 다음 화면의 본문 대신 공통 토스트에서 확인합니다.
-    expect([...document.querySelectorAll('.el-message--success')].some((toast) =>
-      toast.textContent.includes('테스트 계정을 만들었습니다'))).toBe(true);
-    expect(wrapper.text()).not.toContain('테스트 계정을 만들었습니다');
-    expect(wrapper.get('[autocomplete="username"]').element.value).toBe('demo-new')
-    await wrapper.get('[autocomplete="current-password"]').setValue('demo-password')
-    await wrapper.get('form').trigger('submit')
-    expect(wrapper.get('h1').text()).toBe('종합현황')
     wrapper.unmount()
   })
 
@@ -275,7 +227,7 @@ describe('관리자 로그인', () => {
 
 describe('화면 모드', () => {
   // 두 로그인 화면에서 전환할 모드가 표시되고 브라우저 저장값이 복원되는지 확인합니다.
-  it.each(['/admin/login', '/driver'])('%s에서 전환할 모드를 표시한다', async (path) => {
+  it.each(['/', '/driver'])('%s에서 전환할 모드를 표시한다', async (path) => {
     localStorage.setItem('admin-theme', 'light')
     const wrapper = await mountLogin(path)
     expect(wrapper.get('.auth-brand').attributes('alt')).toBe('BIONEX Smart Farm Biosecurity')
@@ -385,7 +337,7 @@ describe('운전자 서비스', () => {
 describe('역할별 종합현황', () => {
   // 테스트 계정 자동 입력부터 역할별 메뉴 진입과 로그아웃까지 검증합니다.
   it('거점 계정으로 로그인하면 거점 메뉴를 열고 로그아웃할 수 있다', async () => {
-    const wrapper = await mountLogin('/admin/login', { attachTo: document.body })
+    const wrapper = await mountLogin('/', { attachTo: document.body })
     await button(wrapper, '거점소독시설 관리자 테스트 계정').trigger('click')
     expect(wrapper.get('[autocomplete="username"]').element.value).toBe('hub001')
     expect(wrapper.get('[autocomplete="current-password"]').element.value).toBe('Hub123!')
@@ -393,15 +345,12 @@ describe('역할별 종합현황', () => {
     expect(wrapper.get('h1').text()).toBe('종합현황')
     expect(wrapper.get('.ops-header__profile').text()).toBe('테스트 거점 관리자님')
     expect(wrapper.get('#console-profile strong').text()).toBe('거점소독시설 관리자')
-    // 거점 계정에서는 전국 관리자 차트 대신 시설 운영·예지보전·소독 정보가 나옵니다.
-    expect(wrapper.get('.hub-overview').text()).toContain('고압분무펌프 성능 저하 의심')
+    // 거점 계정에서는 전국 관리자 차트 대신 시설 운영·소독 정보가 나옵니다.
+    expect(wrapper.get('.hub-overview').text()).not.toContain('소독설비 예지보전')
     expect(wrapper.get('.hub-overview').text()).toContain('최근 차량 소독 이력')
     await vi.dynamicImportSettled()
     const hourlyChart = wrapper.findAllComponents(chartStub).find((item) => item.classes('hub-hourly'))
     expect(hourlyChart.props('option').series[0].data).toHaveLength(7)
-    await wrapper.get('[aria-label="소독설비 예지보전 현황 상세보기"]').trigger('click')
-    expect(wrapper.get('h1').text()).toBe('소독설비 예지보전')
-    await button(wrapper, '종합현황').trigger('click')
     expect(wrapper.get('.ops-sidebar').text()).toContain('번호판 인식·필증 작성')
     expect(wrapper.get('.ops-sidebar').text()).not.toContain('GPS 이동 관제')
     // 분리한 헤더와 사이드바가 부모 상태를 공유해 메뉴와 팝업을 열고 닫는지 확인합니다.
@@ -419,11 +368,21 @@ describe('역할별 종합현황', () => {
     expect(wrapper.get('.ops-sidebar').classes()).not.toContain('ops-sidebar--open')
     expect(wrapper.get('.ops-header__profile').attributes('aria-expanded')).toBe('false')
 
-    // 사이드바 그룹 제목은 접기 버튼 없이 항상 펼친 상태로 하위 메뉴를 표시합니다.
-    expect(button(wrapper, '소독설비 관리')).toBeUndefined()
-    expect(wrapper.get('.ops-sidebar').text()).toContain('소독설비 관리')
+    // 1차 개발에서는 종합현황과 사이드바에 설비 화면의 진입 버튼을 표시하지 않습니다.
+    expect(wrapper.get('.ops-sidebar').text()).not.toContain('소독설비 예지보전')
+    expect(wrapper.get('.ops-sidebar').text()).not.toContain('소독설비 모니터링')
+    expect(wrapper.get('.hub-overview').text()).not.toContain('소독설비 운영 현황')
     await button(wrapper, '번호판 인식·필증 작성').trigger('click')
     expect(wrapper.get('h1').text()).toBe('번호판 인식·필증 작성')
+    // 설비 알림은 읽음으로 바뀌고 현재 화면을 유지합니다.
+    await wrapper.get('[aria-label="알림"]').trigger('click')
+    const equipmentAlert = wrapper.get('#console-alerts').findAll('.ops-alerts__item')
+      .find((item) => item.text().includes('고압분무펌프 성능 저하 의심'))
+    expect(equipmentAlert).toBeDefined()
+    await equipmentAlert.trigger('click')
+    expect(equipmentAlert.classes()).toContain('ops-alerts__item--read')
+    expect(wrapper.get('h1').text()).toBe('번호판 인식·필증 작성')
+    expect(wrapper.find('.hub-equipment').exists()).toBe(false)
     expect(wrapper.vm.$route.query.menu).toBeUndefined()
     expect(sessionStorage.getItem('mseok.console.menu')).toBe('번호판 인식·필증 작성')
     await button(wrapper, '종합현황').trigger('click')
@@ -615,11 +574,17 @@ describe('거점 종합현황 차트', () => {
         hourly: HUB_OVERVIEW.hourly.map((point, index) =>
           index === 0 ? { ...point, count: 42 } : point,
         ),
+        recent: [...HUB_OVERVIEW.recent, ...HUB_OVERVIEW.recent],
+        suspects: Array.from({ length: 8 }, () => HUB_OVERVIEW.suspects[0]),
       },
     })
     expect(donut.text()).toContain('이행률 80.0%')
     expect(donutChart.props('option').series[0].data.map(({ value }) => value)).toEqual([80, 20, 0])
     expect(hourlyChart.props('option').series[0].data[0]).toBe(42)
+    // 서버가 더 많은 기록을 보내도 종합현황에는 표마다 다섯 건을 보여 줍니다.
+    expect(wrapper.findAll('.hub-table').map((table) => table.findAll('tbody tr').length)).toEqual([5, 5])
+    await wrapper.get('[aria-label="차량 출입 이력 조회"]').trigger('click')
+    expect(wrapper.emitted('open-section')).toEqual([['차량 출입 이력 조회']])
     wrapper.unmount()
   })
 })
@@ -732,48 +697,23 @@ describe('관리자 통제초소 현황', () => {
   })
 })
 
-describe('관리자 소독필증 조회', () => {
-  it('발급 기간, 시설, 번호로 검색하고 페이지를 이동한다', async () => {
-    const wrapper = await mountLogin()
-    await wrapper.get('[autocomplete="username"]').setValue('admin001')
-    await wrapper.get('[autocomplete="current-password"]').setValue('Admin123!')
-    await wrapper.get('form').trigger('submit')
-    // 사이드바에서 빠진 소독필증 조회는 관리자 필증 알림에서 열 수 있습니다.
-    expect(wrapper.get('aside').text()).not.toContain('소독필증 조회')
-    wrapper.getComponent(AdminConsoleHeader).vm.$emit('select-alert', { text: '소독필증 만료 예정' })
-    await flushPromises()
-    expect(wrapper.get('h1').text()).toBe('소독필증 조회')
-    const view = wrapper.get('.admin-certificates')
-    expect(view.get('#admin-certificates-title').text()).toContain('전체 12건')
-    expect(view.findAll('tbody tr')).toHaveLength(10)
-    expect(view.get('.admin-certificates__table').text()).toContain('만료')
-
-    // 페이지를 옮기고 새 검색 조건을 입력하면 첫 페이지에서 필터 결과를 보여줍니다.
-    await button(view, '2').trigger('click')
-    expect(view.findAll('tbody tr')).toHaveLength(2)
-    await view.get('[aria-label="발급 시설 시·도"]').setValue('충청남도')
-    await view.get('[aria-label="발급 시설 시·군·구"]').setValue('홍성군')
-    await view.get('[aria-label="차량번호 또는 필증번호 검색"]').setValue('20261210001284')
-    expect(view.get('#admin-certificates-title').text()).toContain('전체 1건')
-    expect(view.get('.admin-certificates__table').text()).toContain('83다 9012')
-    await view.get('[aria-label="차량번호 또는 필증번호 검색"]').setValue('83다9012')
-    expect(view.get('.admin-certificates__table').text()).toContain('20261210-001284')
-    await view.get('[aria-label="발급 종료일"]').setValue('2026-12-08')
-    expect(view.get('[role="alert"]').text()).toContain('시작일은 종료일보다 늦을 수 없습니다')
-    wrapper.unmount()
-  })
-})
-
 describe('관리자 방역 미이행 탐지', () => {
   it('탐지 집계를 보여 주고 선택한 차량과 페이지에 따라 상세를 바꾼다', async () => {
     const wrapper = await mountLogin()
     await wrapper.get('[autocomplete="username"]').setValue('admin001')
     await wrapper.get('[autocomplete="current-password"]').setValue('Admin123!')
     await wrapper.get('form').trigger('submit')
-    // 중간 그룹 없이 사이드바의 단독 버튼에서 탐지 화면을 엽니다.
-    expect(wrapper.get('aside').text()).not.toContain('방역 이력 관리')
-    const detectionsMenu = button(wrapper.get('aside'), '방역 미이행 탐지')
-    expect(detectionsMenu.classes()).toContain('ops-sidebar__row')
+    // 방역 이력 그룹을 접고 펼친 뒤 하위 버튼에서 탐지 화면을 엽니다.
+    const sidebar = wrapper.get('aside')
+    const group = button(sidebar, '방역 이력 관리')
+    const detectionsMenu = button(sidebar, '방역 미이행 탐지')
+    await group.trigger('click')
+    expect(group.attributes('aria-expanded')).toBe('false')
+    expect(detectionsMenu.element.parentElement.style.display).toBe('none')
+    await group.trigger('click')
+    expect(group.attributes('aria-expanded')).toBe('true')
+    expect(detectionsMenu.element.parentElement.style.display).toBe('')
+    expect(detectionsMenu.classes()).toContain('ops-sidebar__subrow')
     await detectionsMenu.trigger('click')
     expect(wrapper.get('h1').text()).toBe('방역 미이행 탐지')
     const view = wrapper.get('.admin-violations')
@@ -808,8 +748,8 @@ describe('관리자 방역통계', () => {
     await wrapper.get('[autocomplete="username"]').setValue('admin001')
     await wrapper.get('[autocomplete="current-password"]').setValue('Admin123!')
     await wrapper.get('form').trigger('submit')
-    expect(wrapper.get('.ops-sidebar').text()).not.toContain('통계관리')
-    expect(button(wrapper, '방역통계').classes()).toContain('ops-sidebar__row')
+    expect(wrapper.get('.ops-sidebar').text()).toContain('통계관리')
+    expect(button(wrapper, '방역통계').classes()).toContain('ops-sidebar__subrow')
     await button(wrapper, '방역통계').trigger('click')
     await vi.dynamicImportSettled()
     expect(wrapper.get('h1').text()).toBe('방역통계')

@@ -87,6 +87,14 @@
   height: 17px;
 }
 
+/* 연결 표시와 확대 버튼을 묶어 지도 제목이 좁은 화면에서 먼저 줄바꿈되도록 합니다. */
+.gps-map__header-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+}
+
 .gps-monitor__map {
   display: flex;
   min-height: 540px;

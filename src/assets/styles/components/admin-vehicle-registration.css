@@ -432,13 +432,11 @@
     align-self: stretch;
   }
 
+  /* ElTable이 고정 헤더와 본문 스크롤을 자체 관리하도록 바깥 래퍼 스크롤을 막고 최소 높이를 확보합니다. */
   .vehicle-register--fill-results .vehicle-register__results > .vehicle-register__table {
-    container-type: size;
-    min-block-size: calc(37.5px * var(--vehicle-result-rows) + 1px);
-  }
-
-  .vehicle-register--fill-results .vehicle-register__results > .vehicle-register__table tr {
-    height: calc((100cqh - 1px) / var(--vehicle-result-rows));
+    contain: size;
+    min-block-size: 240px;
+    overflow: hidden;
   }
 }
 

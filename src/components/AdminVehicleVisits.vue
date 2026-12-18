@@ -325,6 +325,7 @@ function toggleSort() {
             aria-label="차량 출입 이력 목록"
             aria-description="행을 선택하면 소독필증 미리보기가 열립니다."
             empty-text="조회 조건에 맞는 출입 이력이 없습니다."
+            height="100%"
             clickable
             @row-click="openPreview"
           >

@@ -20,10 +20,9 @@ import {
 import { ElTableColumn } from 'element-plus'
 import { displayDateTime, facilityLabel } from '../api/operations.js'
 import { mapCoordinate } from '../utils/kakaoMaps.js'
+import AdminOverviewDemoMap from '../components/AdminOverviewDemoMap.vue'
 import AppDataTable from '../components/AppDataTable.vue'
 import KakaoMap from '../components/KakaoMap.vue'
-import { ADMIN_DISINFECTION_FACILITIES } from '../api/adminDisinfectionFacilityDemo.js'
-import { ADMIN_CHECKPOINTS } from '../api/adminCheckpointDemo.js'
 import { dailyChange } from '../utils/dailyChange.js'
 import { countFacilityStatuses, displayFacilityStatus } from '../utils/facilityStatus.js'
 
@@ -32,6 +31,8 @@ const ConsoleChart = defineAsyncComponent(() => import('../components/ConsoleCha
 // 종합현황의 상세보기는 콘솔에 메뉴 선택을 알려 기존 업무 화면으로 이동합니다.
 const emit = defineEmits(['open-section'])
 const props = defineProps({ data: { type: Object, default: null }, loading: Boolean })
+// 대시보드가 시연 데이터로 열렸을 때만 정적 지도와 시연용 이동 추이를 표시합니다.
+const showDemoVisuals = computed(() => !props.data && !props.loading)
 
 // 시안 재현용 데이터입니다. 전국 관리자 화면에서만 표시하며 서버나 GPS 장비에 연결하지 않습니다.
 const sampleIndicators = [
@@ -143,11 +144,7 @@ const visits = computed(() => {
 // 핀 아이콘은 시설 유형을 나타내고, 색상과 툴팁에는 차트에 집계된 운영 상태를 적용합니다.
 const points = computed(() => {
   if (props.loading) return []
-  const records = props.data ? [...hubFacilities.value, ...checkpoints.value] : [
-    ...ADMIN_DISINFECTION_FACILITIES.map((item) => ({ ...item, facilityType: 'DISINFECTION_HUB' })),
-    ...ADMIN_CHECKPOINTS.map((item) => ({ ...item, facilityType: 'CHECKPOINT' })),
-  ]
-  return records.flatMap((item) => {
+  return [...hubFacilities.value, ...checkpoints.value].flatMap((item) => {
     const point = mapCoordinate(item)
     const name = item.facilityName ?? item.name
     const status = sampleFacilityStates.find((state) => state.status === item.status)?.name
@@ -214,6 +211,8 @@ const statsOption = computed(() => {
   return {
     animation: false,
     textStyle: chartText,
+    // 좁은 카드에서 막대 라벨이 겹치면 툴팁으로 원래 수치를 확인할 수 있습니다.
+    tooltip: { trigger: 'axis', confine: true, valueFormatter: formatValue },
     grid: { left: 46, right: 8, top: 24, bottom: 20 },
     xAxis: {
       type: 'category',
@@ -238,6 +237,7 @@ const statsOption = computed(() => {
         },
       })),
       itemStyle: { borderRadius: [4, 4, 0, 0] },
+      labelLayout: { hideOverlap: true },
       label: {
         show: true,
         position: 'top',
@@ -277,13 +277,12 @@ const complianceOption = computed(() => ({
   ].map((series) => ({ ...series, barWidth: '100%' })),
 }))
 
-// 이전 시연 SVG의 추이를 시각 좌표에서 건수로 환산해 같은 흐름을 유지합니다.
+// 시연용 추이는 실제 GPS 집계와 섞이지 않도록 시연 화면에서만 사용합니다.
 const gpsTrend = [[6, 9318], [7.3, 12045], [8.6, 13409], [9.9, 14545], [11.3, 14545], [12.6, 16591], [14, 18421]]
 const gpsOption = {
   animation: false,
   textStyle: { ...chartText, fontSize: 14 },
-  // 카드 하단 여백이 늘어난 만큼 그래프 상단 공간을 줄여 눈금 사이 높이를 확보합니다.
-  grid: { left: 63, right: 25, top: 18, bottom: 32 },
+  grid: { left: 48, right: 24, top: 16, bottom: 24 },
   xAxis: {
     type: 'value',
     min: 6,
@@ -399,7 +398,8 @@ const gpsOption = {
         </header>
         <div class="overview-map__body">
           <div class="overview-map__drawing">
-            <KakaoMap label="전국 방역시설 위치 지도" :markers="points" facility-markers />
+            <AdminOverviewDemoMap v-if="showDemoVisuals" />
+            <KakaoMap v-else label="전국 방역시설 위치 지도" :markers="points" facility-markers />
           </div>
           <dl class="overview-map__count">
             <div>
@@ -407,7 +407,7 @@ const gpsOption = {
               <dd>{{ data ? hubFacilities.length : loading ? '—' : 128 }} <small>개소</small></dd>
             </div>
             <div>
-              <dt><Warehouse class="overview-map__pin" aria-hidden="true" />통제초소</dt>
+              <dt><MapPin class="overview-map__pin--blue" aria-hidden="true" />통제초소</dt>
               <dd>{{ data ? checkpoints.length : loading ? '—' : 412 }} <small>개소</small></dd>
             </div>
             <div>
@@ -436,12 +436,14 @@ const gpsOption = {
           </div>
         </dl>
         <div class="overview-gps__chart">
-          <h3>{{ data ? '실시간 이동 차량 추이 (시연)' : '실시간 이동 차량 추이' }}</h3>
+          <h3>실시간 이동 차량 추이</h3>
           <ConsoleChart
+            v-if="showDemoVisuals"
             class="overview-gps__trend"
             :option="gpsOption"
-            aria-label="06시부터 14시까지 이동 차량이 증가하는 시연 그래프"
+            aria-label="시간대별 이동 차량 수 시연 그래프"
           />
+          <p v-else-if="!loading" class="overview-gps__empty">시간대별 GPS 추이 데이터가 없습니다.</p>
         </div>
       </section>
     </div>
@@ -482,22 +484,23 @@ const gpsOption = {
             전체보기 <ChevronRight />
           </button>
         </header>
-        <div class="overview-table">
+        <div class="overview-table overview-table--compact">
           <AppDataTable
             :data="visits.map(([time, plate, facility, name, status, id]) => ({ id: id ?? plate, time, plate, facility, name, status }))"
             row-key="id"
             aria-label="최근 차량 출입 이력"
             empty-text="최근 출입 이력이 없습니다."
           >
-            <ElTableColumn prop="time" label="발생시각" width="90" />
-            <ElTableColumn prop="plate" label="차량번호" min-width="95" />
-            <ElTableColumn prop="facility" label="시설구분" min-width="95" />
-            <ElTableColumn label="시설명" min-width="120" show-overflow-tooltip>
+            <!-- 날짜와 시간이 한 줄에 들어갈 폭을 우선 확보합니다. -->
+            <ElTableColumn prop="time" label="발생시각" width="116" class-name="overview-table__date" show-overflow-tooltip />
+            <ElTableColumn prop="plate" label="차량번호" min-width="75" show-overflow-tooltip />
+            <ElTableColumn prop="facility" label="시설구분" min-width="76" show-overflow-tooltip />
+            <ElTableColumn label="시설명" min-width="78" show-overflow-tooltip>
               <template #default="{ row }">
                 <span :title="row.name">{{ row.name }}</span>
               </template>
             </ElTableColumn>
-            <ElTableColumn label="소독 여부" width="84">
+            <ElTableColumn label="소독 여부" width="69">
               <template #default="{ row }">
                 <span
                   class="overview-status"

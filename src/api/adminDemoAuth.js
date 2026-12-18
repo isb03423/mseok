@@ -1,4 +1,4 @@
-// F-26에는 인증 API가 아직 정의되지 않았으므로, 시연용 계정은 화면과 분리해 관리합니다.
+// 모의 개발 모드에서는 서버 없이 역할별 기본 계정으로 로그인할 수 있습니다.
 // 기본 계정과 자동 입력 버튼이 같은 값을 쓰도록 시연용 아이디·비밀번호를 한 곳에 둡니다.
 export const ADMIN_DEMO_LOGINS = [
   { id: 'admin001', password: 'Admin123!', label: '관리자 테스트 계정' },
@@ -6,8 +6,7 @@ export const ADMIN_DEMO_LOGINS = [
 ]
 
 export function createAdminDemoAuth() {
-  // F-26 인증 계약은 상세 설계 단계입니다. 이 화면은 역할과 소속을 확인하는 모의 흐름을 사용합니다.
-  // 시연 계정을 아이디로 찾을 수 있도록 Map에 저장합니다. 가입·비밀번호 변경은 새로고침하면 초기화됩니다.
+  // 시연 계정을 아이디로 찾을 수 있도록 Map에 저장합니다. 비밀번호 변경은 새로고침하면 초기화됩니다.
   const accounts = new Map([
     [
       ADMIN_DEMO_LOGINS[0].id,
@@ -38,13 +37,7 @@ export function createAdminDemoAuth() {
     return { id, role, organization, name }
   }
 
-  // 중복확인과 가입 모두 같은 시연 계정 목록에서 아이디를 찾습니다.
-  function isIdTaken(id) {
-    return accounts.has(id)
-  }
-
   return {
-    isIdTaken,
     // 일치하는 계정이 없으면 null을 반환합니다. 로그인 화면은 이 값을 보고 오류를 표시합니다.
     signIn(id, password) {
       const account = accounts.get(id)
@@ -61,12 +54,6 @@ export function createAdminDemoAuth() {
           (id === undefined || entry.id === id),
       )
       return account ? profile(account) : null
-    },
-    // Map에 같은 아이디가 이미 있으면 등록하지 않고 false를 반환합니다.
-    signUp(account) {
-      if (isIdTaken(account.id)) return false
-      accounts.set(account.id, account)
-      return true
     },
     // 확인된 계정만 화면에서 이 함수를 호출합니다. 다음 로그인부터 새 비밀번호가 적용됩니다.
     changePassword(id, password) {

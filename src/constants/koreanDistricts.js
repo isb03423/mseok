@@ -29,7 +29,7 @@ export const DISTRICTS_BY_PROVINCE = {
   제주특별자치도: '제주시 서귀포시',
 }
 
-// 발급 시설의 지역이나 주소에 '충남 홍성군'처럼 약칭이 저장된 경우도 같은 지역으로 조회합니다.
+// 서버에 시·도 약칭이 저장된 경우에도 정식 명칭과 함께 검색합니다.
 const PROVINCE_ABBREVIATIONS = {
   충청북도: '충북', 충청남도: '충남',
   전북특별자치도: '전북', 전라남도: '전남',
@@ -41,10 +41,8 @@ export function shortProvinceName(province) {
     province.replace(/(특별자치시|특별자치도|특별시|광역시|도)$/, '')
 }
 
-export function regionSearchNames(province, district) {
+export function regionSearchNames(province) {
   if (!province) return ''
   const shortName = shortProvinceName(province)
-  return [...new Set([province, shortName])]
-    .map((name) => [name, district].filter(Boolean).join(' '))
-    .join(',')
+  return [...new Set([province, shortName])].join(',')
 }
