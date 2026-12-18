@@ -18,3 +18,14 @@ git pull --ff-only origin main
 git subtree pull --prefix=backend origin backend -m "YYYY-MM-DD 이름: 백엔드 변경 통합"
 git push origin main
 ```
+
+## Docker HTTPS 배포
+
+프로젝트 루트에서 프론트엔드, Spring Boot, PostgreSQL을 Docker Compose로 실행합니다.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\Initialize-Deploy.ps1
+docker compose up -d --build --remove-orphans
+```
+
+운영 접속 주소는 https://bionex.kro.kr 입니다. 환경변수와 로컬 HTTPS 테스트 방법은 [Docker HTTPS 배포 안내](README-DEPLOY.md)를 참고합니다.

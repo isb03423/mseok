@@ -1,0 +1,16 @@
+# Cloudflare 임시 도메인과 현재 PC의 로컬 HTTPS로 검증할 때 사용하는 설정이다.
+services:
+  backend:
+    environment:
+      CORS_ALLOWED_ORIGINS: https://${APP_DOMAIN:-localhost},https://localhost:8443
+
+  frontend:
+    ports: !override
+      - "127.0.0.1:8443:8443"
+    environment:
+      SITE_ADDRESS: "http://:80, https://localhost:8443"
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    command: ["tunnel", "--no-autoupdate", "--url", "http://frontend:80"]
+    restart: "no"

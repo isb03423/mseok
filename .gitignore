@@ -1,0 +1,7 @@
+/.env
+/.env.*
+!/.env.example
+/test-credentials.txt
+/bionex-local-ca.crt
+/BIONEX-Docker-HTTPS.zip
+/BIONEX-Docker-HTTPS.updated.zip
