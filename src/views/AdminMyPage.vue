@@ -3,12 +3,14 @@
 <script setup>
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import InlineFeedback from '../components/InlineFeedback.vue'
+import ApiQueryStatus from '../components/ApiQueryStatus.vue'
 import { formatAdminPhone, updateAdminPhoneInput } from '../utils/adminPhone.js'
 
 const props = defineProps({
   account: { type: Object, required: true },
   roleLabel: { type: String, required: true },
   saveError: { type: String, default: '' },
+  busy: Boolean,
 })
 const emit = defineEmits(['save', 'change-password', 'clear-error'])
 const editing = ref('')
@@ -57,7 +59,7 @@ function updatePhone(event) {
 
 // 계정 정보와 비밀번호 변경은 카드별 폼에서 독립적으로 제출합니다.
 function submitProfile() {
-  if (editing.value !== 'profile') return
+  if (props.busy || editing.value !== 'profile') return
   formError.value = ''
   const phone = draft.phone.replaceAll('-', '')
   if (!draft.name || !/^010[0-9]{8}$/.test(phone)) {
@@ -68,6 +70,7 @@ function submitProfile() {
 }
 
 function submitPassword() {
+  if (props.busy) return
   formError.value = ''
   if (!draft.currentPassword || !draft.password || !draft.confirmation) {
     formError.value = '현재 비밀번호와 새 비밀번호를 모두 입력해 주세요.'
@@ -127,17 +130,18 @@ watch(() => props.account, cancelEditing)
         <template v-if="editing === 'profile'">
           <InlineFeedback :message="formError || saveError" />
           <div class="flex gap-3">
-            <button class="admin-auth__action admin-auth__action--secondary" type="button" @click="cancelEditing">
+            <button class="admin-auth__action admin-auth__action--secondary" type="button" :disabled="busy" @click="cancelEditing">
               취소
             </button>
-            <button class="admin-auth__action" type="submit">저장</button>
+            <button class="admin-auth__action" type="submit" :disabled="busy">저장</button>
           </div>
         </template>
         <div v-else class="flex gap-3">
-          <button class="admin-auth__action" type="button" @click="startEditing">정보 수정</button>
+          <button class="admin-auth__action" type="button" :disabled="busy" @click="startEditing">정보 수정</button>
           <button
             class="admin-auth__action admin-auth__action--secondary"
             type="button"
+            :disabled="busy"
             :aria-expanded="editing === 'password'"
             @click="editing === 'password' ? cancelEditing() : startPasswordChange()"
           >
@@ -188,12 +192,13 @@ watch(() => props.account, cancelEditing)
         </label>
         <InlineFeedback :message="formError || saveError" />
         <div class="flex gap-3">
-          <button class="admin-auth__action admin-auth__action--secondary" type="button" @click="cancelEditing">
+          <button class="admin-auth__action admin-auth__action--secondary" type="button" :disabled="busy" @click="cancelEditing">
             취소
           </button>
-          <button class="admin-auth__action" type="submit">변경</button>
+          <button class="admin-auth__action" type="submit" :disabled="busy">변경</button>
         </div>
       </form>
     </section>
+    <ApiQueryStatus :pending="busy" label="계정 정보 처리 중" />
   </div>
 </template>

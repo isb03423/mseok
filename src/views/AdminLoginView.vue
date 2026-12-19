@@ -11,7 +11,11 @@ import InlineFeedback from '../components/InlineFeedback.vue';
 import { showToast } from '../utils/feedback.js';
 import { ADMIN_DEMO_LOGINS, createAdminDemoAuth } from '../api/adminDemoAuth.js'
 import { CONSOLE_MENU_KEY } from '../api/consoleMenus.js'
-import { loginAdmin, restoreAdminLogin } from '../api/auth.js'
+import {
+  accountApiMessage, changeAdminPassword, changeAdminUserRole, confirmReset, createAdminUser, listAdminHubs,
+  listAdminUsers, loginAdmin, requestAdminPasswordIdentity, restoreAdminLogin, updateAdminProfile, verifyAdminPasswordIdentity,
+} from '../api/auth.js'
+import { consumePortOneRedirect, portOneConfigured, startPortOne } from '../api/portone.js'
 import { apiMessage, hasStoredSession, isDemoMode, logout } from '../api/client.js'
 import AdminConsole from '../layouts/AdminConsole.vue'
 import AdminAccountSetupDialog from '../components/AdminAccountSetupDialog.vue'
@@ -50,18 +54,50 @@ const message = ref('')
 // 로그인 계정과 시연 인증으로 확인한 복구 계정을 각각 기록합니다.
 const account = ref(null)
 const recoveredAccount = ref(null)
+const resetToken = ref('')
+const identityRetryMessage = '본인인증이 완료되지 않았습니다. 다시 시도해 주세요.'
 // 새 로그인일 때만 종합현황 위에 계정 정보 입력 모달을 표시합니다.
 const profileSetupOpen = ref(false)
 const profileSaveError = ref('')
-// 사용자 관리와 로그인은 같은 시연 계정 저장소를 사용합니다. 실제 모드의 API는 아직 연결되지 않았습니다.
+const profileBusy = ref(false)
 const userManagement = demoMode ? {
   list: () => auth.listUsers(account.value.id),
   create: (draft) => auth.createUser(account.value.id, draft),
   changeRole: (id, role) => auth.changeUserRole(account.value.id, id, role),
-} : null
+} : {
+  list: listAdminUsers,
+  hubs: listAdminHubs,
+  create: createAdminUser,
+  changeRole: changeAdminUserRole,
+}
 
 // 탭에 세션 기록이 있을 때만 복원합니다. 확인이 끝나면 대시보드 또는 로그인 화면 중 하나를 표시합니다.
 onMounted(async () => {
+  if (demoMode) return
+  const returned = consumePortOneRedirect('admin')
+  if (returned !== undefined) {
+    restoring.value = false
+    if (!returned || typeof returned.action !== 'string' || !returned.action) {
+      await show('reset')
+      showToast(identityRetryMessage, 'warning')
+      return
+    }
+    recoveryId.value = returned.action
+    await show('pass')
+    if (!returned.completed) {
+      showToast(identityRetryMessage, 'warning')
+      return
+    }
+    submitting.value = true
+    try {
+      await finishRecoveryIdentity(returned.id)
+    } catch (error) {
+      showToast(accountApiMessage(error, '본인인증에 실패했습니다.'), 'error')
+    } finally {
+      submitting.value = false
+    }
+    return
+  }
   if (!restoring.value) return
   try {
     const restored = await restoreAdminLogin()
@@ -87,9 +123,10 @@ async function show(next) {
   isLoginPasswordVisible.value = false
   password.value = ''
   confirmation.value = ''
-  if (next === 'login') {
-    recoveryId.value = ''
+  if (next === 'login') recoveryId.value = ''
+  if (next === 'login' || next === 'reset' || next === 'pass') {
     recoveredAccount.value = null
+    resetToken.value = ''
   }
   await nextTick()
   heading.value?.focus()
@@ -138,38 +175,56 @@ function openConsole(match) {
   sessionStorage.removeItem(CONSOLE_MENU_KEY)
   account.value = match
   profileSaveError.value = ''
-  profileSetupOpen.value = true
-  if (!demoMode) sessionStorage.setItem(PROFILE_SETUP_KEY, 'true')
+  profileSetupOpen.value = demoMode || !match.name || !/^010[0-9]{8}$/.test(match.phone?.replace(/\D/g, '') || '')
+  if (!demoMode && profileSetupOpen.value) sessionStorage.setItem(PROFILE_SETUP_KEY, 'true')
+  else sessionStorage.removeItem(PROFILE_SETUP_KEY)
   show('dashboard')
 }
 
-// 입력값은 시연 계정에만 저장합니다. 실제 계정 저장은 관리자 계정 수정 API 연동이 필요합니다.
-function saveProfile(draft) {
-  if (!demoMode) {
-    profileSaveError.value = '계정 정보 저장 서비스가 아직 연동되지 않았습니다.'
-    return
-  }
-  account.value = auth.updateProfile(account.value.id, draft)
+async function saveProfile(draft) {
+  if (profileBusy.value) return
+  profileBusy.value = true
   profileSaveError.value = ''
-  profileSetupOpen.value = false
-  sessionStorage.removeItem(PROFILE_SETUP_KEY)
-  showToast('계정 정보가 저장되었습니다.')
+  const activeAccount = account.value
+  try {
+    const saved = demoMode ? auth.updateProfile(activeAccount.id, draft) : await updateAdminProfile(draft)
+    if (account.value !== activeAccount) return
+    account.value = saved
+    profileSetupOpen.value = false
+    sessionStorage.removeItem(PROFILE_SETUP_KEY)
+    showToast('계정 정보가 저장되었습니다.')
+  } catch (error) {
+    profileSaveError.value = accountApiMessage(error, '계정 정보를 저장하지 못했습니다.')
+  } finally {
+    profileBusy.value = false
+  }
 }
 
-// 마이페이지에서는 현재 비밀번호가 맞아야 새 비밀번호를 저장할 수 있습니다.
-function changeProfilePassword({ currentPassword, password }) {
-  if (!demoMode) {
-    profileSaveError.value = '비밀번호 변경 서비스가 아직 연동되지 않았습니다.'
-    return
-  }
-  if (!auth.signIn(account.value.id, currentPassword)) {
-    profileSaveError.value = '현재 비밀번호가 올바르지 않습니다.'
-    return
-  }
-  auth.changePassword(account.value.id, password)
-  account.value = auth.findAccount(account.value.id)
+async function changeProfilePassword({ currentPassword, password }) {
+  if (profileBusy.value) return
+  profileBusy.value = true
   profileSaveError.value = ''
-  showToast('비밀번호가 변경되었습니다.')
+  try {
+    if (demoMode) {
+      if (!auth.signIn(account.value.id, currentPassword)) {
+        profileSaveError.value = '현재 비밀번호가 올바르지 않습니다.'
+        return
+      }
+      auth.changePassword(account.value.id, password)
+      account.value = auth.findAccount(account.value.id)
+      showToast('비밀번호가 변경되었습니다.')
+    } else {
+      const activeAccount = account.value
+      await changeAdminPassword({ currentPassword, password })
+      if (account.value !== activeAccount) return
+      showToast('비밀번호가 변경되었습니다. 새 비밀번호로 다시 로그인해 주세요.')
+      await signOut()
+    }
+  } catch (error) {
+    profileSaveError.value = accountApiMessage(error, '비밀번호를 변경하지 못했습니다.')
+  } finally {
+    profileBusy.value = false
+  }
 }
 
 // 로그인 상태를 비웁니다. 로그인 화면에 돌아오면 저장해 둔 아이디만 다시 채웁니다.
@@ -191,26 +246,59 @@ async function signOut() {
   }
 }
 
-// 입력한 아이디를 유지한 채 PASS 단계로 이동합니다.
+// 입력한 아이디를 유지한 채 본인인증 단계로 이동합니다.
 function openPass() {
   if (!recoveryId.value) return
   show('pass')
 }
 
-// 시연 전용 인증 완료 후 등록된 테스트 계정만 비밀번호를 변경할 수 있습니다.
 async function completePass() {
-  if (!demoMode) {
-    // 관리자용 PASS 검증 API가 연동되기 전에는 실제 계정의 비밀번호 변경을 허용하지 않습니다.
-    showToast('관리자 본인인증 서비스가 아직 연동되지 않았습니다.', 'error')
+  if (submitting.value) return
+  if (demoMode) {
+    const match = auth.findAccount(recoveryId.value)
+    if (!match) {
+      await show('reset')
+      message.value = '입력한 정보와 일치하는 계정이 없습니다.'
+      return
+    }
+    recoveredAccount.value = match
+    await show('change')
     return
   }
-  const match = auth.findAccount(recoveryId.value)
-  if (!match) {
-    await show('reset')
-    message.value = '입력한 정보와 일치하는 계정이 없습니다.'
+  if (!portOneConfigured) {
+    showToast('본인인증 서비스를 이용할 수 없습니다. 관리자에게 문의해 주세요.', 'error')
     return
   }
-  recoveredAccount.value = match
+  if (!window.crypto?.randomUUID) {
+    showToast('본인인증은 보안 연결이 필요합니다. HTTPS 주소에서 다시 시도해 주세요.', 'warning')
+    return
+  }
+  submitting.value = true
+  try {
+    const request = await requestAdminPasswordIdentity(recoveryId.value)
+    let completed
+    try {
+      completed = await startPortOne(request, recoveryId.value, 'admin')
+    } catch {
+      showToast('본인인증 창을 열지 못했습니다. 연결 상태와 팝업 설정을 확인해 주세요.', 'error')
+      return
+    }
+    if (completed === undefined) return
+    if (!completed) {
+      showToast(identityRetryMessage, 'warning')
+      return
+    }
+    await finishRecoveryIdentity(request.authRequestId)
+  } catch (error) {
+    showToast(accountApiMessage(error, '본인인증에 실패했습니다.'), 'error')
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function finishRecoveryIdentity(authRequestId) {
+  const result = await verifyAdminPasswordIdentity(authRequestId)
+  resetToken.value = result.resetToken
   await show('change')
 }
 
@@ -221,12 +309,22 @@ async function changePassword() {
     message.value = '새 비밀번호와 확인 값이 일치하지 않습니다.'
     return
   }
-  if (!demoMode || !recoveredAccount.value) return
-  // 시연을 선택한 경우에만 브라우저 안의 테스트 계정을 바꿉니다.
-  auth.changePassword(recoveredAccount.value.id, password.value)
-  login.id = recoveredAccount.value.id
-  await show('changed')
-  showToast('비밀번호가 변경되었습니다.');
+  if (!demoMode && !resetToken.value) return
+  if (demoMode && !recoveredAccount.value) return
+  submitting.value = true
+  message.value = ''
+  try {
+    if (demoMode) auth.changePassword(recoveredAccount.value.id, password.value)
+    else await confirmReset({ resetToken: resetToken.value, newPassword: password.value, newPasswordConfirm: confirmation.value })
+    login.id = recoveryId.value
+    resetToken.value = ''
+    await show('changed')
+    showToast('비밀번호가 변경되었습니다.')
+  } catch (error) {
+    message.value = accountApiMessage(error, '비밀번호를 변경하지 못했습니다.')
+  } finally {
+    submitting.value = false
+  }
 }
 </script>
 
@@ -236,6 +334,7 @@ async function changePassword() {
     <AdminConsole
       :account="account"
       :profile-save-error="profileSaveError"
+      :profile-busy="profileBusy"
       :user-management="userManagement"
       @logout="signOut"
       @save-profile="saveProfile"
@@ -245,6 +344,9 @@ async function changePassword() {
     <AdminAccountSetupDialog
       v-if="profileSetupOpen"
       :save-error="profileSaveError"
+      :busy="profileBusy"
+      :require-password="demoMode"
+      :account="account"
       @save="saveProfile"
     />
   </template>
@@ -257,7 +359,7 @@ async function changePassword() {
     >
       <!-- 화면 단계와 관계없이 카드 상단에 공통 로고를 표시합니다. -->
       <AuthBrand />
-      <h1 id="admin-heading" ref="heading" tabindex="-1">{{ TITLES[screen] }}</h1>
+      <h1 id="admin-heading" ref="heading" tabindex="-1">{{ screen === 'pass' && !demoMode ? '관리자 본인인증' : TITLES[screen] }}</h1>
 
       <!-- v-if와 v-else-if로 현재 단계 하나만 표시합니다. submit.prevent는 제출 시 페이지 새로고침을 막습니다. -->
       <template v-if="screen === 'login'">
@@ -333,7 +435,7 @@ async function changePassword() {
         </details>
       </template>
 
-      <!-- 아이디를 입력하고 제출하면 공통 PASS 본인인증 화면을 표시합니다. -->
+      <!-- 아이디를 입력한 뒤 계정에 등록된 정보로 본인인증을 진행합니다. -->
       <template v-else-if="screen === 'reset'">
         <p class="admin-auth__subtitle">계정 발급 시 등록한 정보로 본인인증을 진행합니다.</p>
         <form class="admin-auth__identity" @submit.prevent="openPass">
@@ -389,6 +491,9 @@ async function changePassword() {
           <InlineFeedback :message="message" />
           <button class="admin-auth__action" :disabled="submitting">비밀번호 변경</button>
         </form>
+        <button v-if="!demoMode" class="admin-auth__back" type="button" :disabled="submitting" @click="show('reset')">
+          본인인증 다시 진행
+        </button>
       </template>
 
       <!-- 변경 완료를 확인한 뒤 로그인으로 돌아가 새 비밀번호를 사용할 수 있습니다. -->

@@ -28,6 +28,8 @@ const RECORDS = [
 
 // 화면을 열 때 독립적인 시연 데이터를 만듭니다. 등록 신청은 이 인스턴스의 차량 목록에만 쌓입니다.
 export function createDriverDemoApi() {
+  const travelPlans = new Map()
+  let nextPlanId = 1
   const vehicles = [
     { id: 'demo-vehicle-1', plate: DEMO_PLATE, type: '가축 운반차량', status: '등록 완료' },
   ]
@@ -81,6 +83,13 @@ export function createDriverDemoApi() {
 
   // 화면은 아래 함수로 요청합니다. 공통 경로와 메서드는 여기에서 연결합니다.
   return {
+    listTravelPlans: () => [...travelPlans.values()],
+    startTravelPlan(vehicleId, payload) {
+      const plan = { ...payload, planId: nextPlanId++, vehicleId, startedAt: new Date().toISOString() }
+      travelPlans.set(vehicleId, plan)
+      return plan
+    },
+    finishTravelPlan(vehicleId) { travelPlans.delete(vehicleId) },
     listVehicles: () => request('GET', VEHICLES_PATH),
     checkVehicle: (plateNumber) => request('GET', VEHICLES_PATH, { plateNumber }),
     registerVehicle: (vehicle) => request('POST', VEHICLES_PATH, { vehicle }),

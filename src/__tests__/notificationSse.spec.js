@@ -114,6 +114,23 @@ describe('fetch 기반 SSE 클라이언트', () => {
         secondStream.close();
     });
 
+    it('HTTP 성공 후 스트림이 즉시 종료되면 재시도 간격을 늘린다', async () => {
+        vi.spyOn(client, 'getAccessToken').mockReturnValue('access-1');
+        const fetchImpl = vi.fn(async () => ({
+            ok: true, status: 200, body: streamFromChunks(['event: connected\ndata: {}\n\n']),
+        }));
+        const handle = openSseStream('/notifications/stream', { retryDelays: [100, 200, 400], fetchImpl });
+        await flushPromises();
+        expect(fetchImpl).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(100);
+        expect(fetchImpl).toHaveBeenCalledTimes(2);
+        await vi.advanceTimersByTimeAsync(100);
+        expect(fetchImpl).toHaveBeenCalledTimes(2);
+        await vi.advanceTimersByTimeAsync(100);
+        expect(fetchImpl).toHaveBeenCalledTimes(3);
+        handle.close();
+    });
+
     it('401 만료 응답 시 토큰을 갱신하고 새 Bearer 토큰으로 즉시 재연결한다', async () => {
         let currentToken = 'expired-token';
         vi.spyOn(client, 'getAccessToken').mockImplementation(() => currentToken);
@@ -172,8 +189,7 @@ describe('헤더 알림 실시간 스트림 컴포저블', () => {
     it('신규 알림 수신 시 중복 제거 후 목록·미읽음 건수를 갱신하고 중요도별 알림을 표시한다', async () => {
         vi.spyOn(client, 'getAccessToken').mockReturnValue('admin-token');
         const notifySpy = vi.spyOn(feedback, 'showEventNotification').mockReturnValue({ close: vi.fn() });
-        const warningClose = vi.fn();
-        const warningSpy = vi.spyOn(feedback, 'showConnectionWarning').mockReturnValue({ close: warningClose });
+        const warningSpy = vi.spyOn(feedback, 'showConnectionWarning').mockReturnValue({ close: vi.fn() });
 
         let capturedOptions;
         const streamClose = vi.fn();
@@ -195,9 +211,10 @@ describe('헤더 알림 실시간 스트림 컴포저블', () => {
         };
         const onSelectAlert = vi.fn();
 
+        let connectionMessage;
         const wrapper = mount({
             setup() {
-                useNotificationStream({ enabled: () => true, notifications, onSelectAlert });
+                ({ connectionMessage } = useNotificationStream({ enabled: () => true, notifications, onSelectAlert }));
                 return () => null;
             },
         });
@@ -240,14 +257,17 @@ describe('헤더 알림 실시간 스트림 컴포저블', () => {
             }),
         );
 
-        // 연결 끊김 경고 후 재연결(connected) 시 경고를 닫고 서버 unreadCount로 동기화한다.
+        // 재연결이 반복돼도 팝업 대신 헤더 알림 안의 연결 상태만 갱신한다.
         capturedOptions.onError(new Error('network error'));
-        expect(warningSpy).toHaveBeenCalledTimes(1);
+        capturedOptions.onOpen();
+        capturedOptions.onError(new Error('network error'));
+        expect(warningSpy).not.toHaveBeenCalled();
+        expect(connectionMessage.value).toContain('다시 연결');
         capturedOptions.onEvent({
             event: 'connected',
             data: JSON.stringify({ connectedAt: '2026-12-17T17:30:00+09:00', unreadCount: 5 }),
         });
-        expect(warningClose).toHaveBeenCalledTimes(1);
+        expect(connectionMessage.value).toBe('');
         expect(notifications.data.value.unreadCount).toBe(5);
 
         // resync 이벤트 수신 시 기존 목록 API 재조회를 요청한다.
@@ -296,6 +316,10 @@ describe('헤더 알림 단건·모두 읽음 처리', () => {
         expect(items[0].get('.ops-alerts__state').text()).toBe('안 읽음');
         expect(items[1].classes()).toContain('ops-alerts__item--read');
         expect(items[1].get('.ops-alerts__state').text()).toBe('읽음');
+
+        await screen.setProps({ alertsConnectionMessage: '실시간 알림을 다시 연결하고 있습니다.' });
+        expect(screen.get('.ops-alerts__connection').text()).toContain('다시 연결');
+        expect(screen.get('.ops-header__bell').attributes('title')).toContain('다시 연결');
 
         const readAllButton = screen.get('.ops-alerts__read-all');
         expect(readAllButton.attributes('disabled')).toBeUndefined();
@@ -422,5 +446,26 @@ describe('토스트와 SSE 알림 중복 방지', () => {
         sseNotice?.close?.();
         successToast?.close?.();
         laterWarning?.close?.();
+    });
+
+    it('인식 실패 안내는 별도의 관제 이벤트 전후에도 토스트로 표시한다', () => {
+        vi.advanceTimersByTime(3000);
+        const localToast = feedback.showToast('번호판 글자를 읽지 못했습니다.', 'warning',
+            { dedupeWithEvent: false });
+        expect(localToast).not.toBeNull();
+        const closeSpy = vi.spyOn(localToast, 'close');
+        vi.advanceTimersByTime(100);
+        const notification = feedback.showEventNotification({
+            title: '미등록 차량 감지',
+            message: '차량 등록 여부를 확인해 주세요.',
+            severity: 'WARNING',
+        });
+        expect(closeSpy).not.toHaveBeenCalled();
+        const nextToast = feedback.showToast('인식된 번호를 확인해 주세요.', 'warning',
+            { dedupeWithEvent: false });
+        expect(nextToast).not.toBeNull();
+        localToast.close();
+        nextToast.close();
+        notification.close();
     });
 });

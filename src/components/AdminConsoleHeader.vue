@@ -13,6 +13,7 @@ const props = defineProps({
   serverUnreadCount: { type: Number, default: undefined },
   alertsPending: Boolean,
   alertsError: { type: String, default: '' },
+  alertsConnectionMessage: { type: String, default: '' },
   markingAllRead: Boolean,
   alerts: { type: Array, default: () => [] },
 })
@@ -133,6 +134,7 @@ onUnmounted(() => window.clearInterval(clockTimer))
       ref="bellButton"
       type="button"
       aria-label="알림"
+      :title="alertsConnectionMessage || '알림'"
       class="ops-header__bell"
       :aria-expanded="popover === 'alerts'"
       aria-controls="console-alerts"
@@ -178,6 +180,9 @@ onUnmounted(() => window.clearInterval(clockTimer))
           모두 읽음
         </button>
       </div>
+      <p v-if="alertsConnectionMessage" class="ops-alerts__connection" role="status">
+        {{ alertsConnectionMessage }}
+      </p>
       <ApiQueryStatus
         :pending="popover === 'alerts' && alertsPending"
         :error="alertsError"

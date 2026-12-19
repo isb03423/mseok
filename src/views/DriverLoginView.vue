@@ -8,6 +8,7 @@ import PassIdentityPanel from '../components/PassIdentityPanel.vue'
 import DisinfectionCertificate from '../components/DisinfectionCertificate.vue'
 import { createDriverDemoApi } from '../api/driverDemoApi.js'
 import DriverVehicleCard from '../components/DriverVehicleCard.vue'
+import DriverTravelPlan from '../components/DriverTravelPlan.vue'
 import ApiQueryStatus from '../components/ApiQueryStatus.vue'
 import InlineFeedback from '../components/InlineFeedback.vue';
 import SessionLoading from '../components/SessionLoading.vue'
@@ -27,6 +28,7 @@ const TITLES = {
   certificate: '내 소독필증',
   history: '발급 이력 조회',
   vehicles: '내 차량 관리',
+  travel: '이동경로 사전 등록',
   register: '차량 등록',
   complete: demoMode ? '등록 신청 완료' : '차량 등록 완료',
 }
@@ -149,6 +151,7 @@ function openCertificate(plate = '', back = 'home') {
 function openRequestedService() {
   const { action, back, plate } = target.value
   if (action === 'register') openRegistration(back === 'vehicles')
+  else if (action === 'travel') show('travel')
   else if (action === 'history') openHistory(back, plate)
   else openCertificate(plate, back)
 }
@@ -186,7 +189,8 @@ async function completePass() {
   }
   busy.value = true
   try {
-    const request = await requestDriverIdentity(target.value.action === 'register' ? 'VEHICLE_REGISTER' : 'CERTIFICATE')
+    const serviceTypes = { register: 'VEHICLE_REGISTER', travel: 'TRAVEL_PLAN' }
+    const request = await requestDriverIdentity(serviceTypes[target.value.action] ?? 'CERTIFICATE')
     if (!useMockIdentity) {
       let completed
       try {
@@ -419,6 +423,13 @@ async function registerVehicle() {
           >
             차량 등록 &gt;
           </button>
+          <button
+            class="admin-auth__action admin-auth__action--secondary"
+            :disabled="busy"
+            @click="startService('travel')"
+          >
+            이동경로 사전 등록 &gt;
+          </button>
         </div>
         <button v-if="authenticated" class="admin-auth__back" :disabled="busy" @click="signOutDriver">로그아웃</button>
         <p class="driver-note">회원가입 없이 이용하실 수 있습니다.</p>
@@ -430,6 +441,14 @@ async function registerVehicle() {
         :mock="demoMode || useMockIdentity"
         @complete="completePass"
         @close="show(target.back)"
+      />
+
+      <DriverTravelPlan
+        v-else-if="screen === 'travel'"
+        :vehicles="vehicles"
+        :demo-api="api"
+        @register="startService('register')"
+        @close="show('home')"
       />
 
       <!-- required가 필수 항목 입력을 검사합니다. submit.prevent로 페이지 이동 없이 신청을 처리합니다. -->
@@ -486,7 +505,7 @@ async function registerVehicle() {
           </label>
           <button class="admin-auth__action" :disabled="busy">등록 정보 확인</button>
         </form>
-        <button class="admin-auth__back" :disabled="busy" @click="show(fromVehicles ? 'vehicles' : 'home')">
+        <button class="admin-auth__back" :disabled="busy" @click="show(target.back === 'travel' ? 'travel' : fromVehicles ? 'vehicles' : 'home')">
           뒤로
         </button>
       </template>
@@ -501,6 +520,8 @@ async function registerVehicle() {
           <span>신청 차량번호</span><strong>{{ submittedPlate }}</strong>
         </div>
         <button class="admin-auth__action" @click="show('vehicles')">내 차량 관리</button>
+        <button v-if="target.back === 'travel'" class="admin-auth__action admin-auth__action--secondary"
+          @click="show('travel')">이동경로 등록으로 돌아가기</button>
       </template>
 
       <!-- 차량번호를 각 카드의 고유 key로 사용합니다. 카드가 보낸 이벤트는 이 화면에서 처리합니다. -->

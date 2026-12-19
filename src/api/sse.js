@@ -1,6 +1,7 @@
 import { apiUrl, getAccessToken, refreshAccessToken } from './client.js';
 
 const DEFAULT_RETRY_DELAYS = [1000, 2000, 4000, 8000, 15000, 30000];
+const STABLE_CONNECTION_MS = 30_000;
 
 /**
  * SSE 텍스트 버퍼에서 완전한 이벤트 블록(\n\n 구분)을 파싱하고 미완성 잔여 문자열을 반환한다.
@@ -66,8 +67,10 @@ export function openSseStream(
         }
     }
 
-    function scheduleReconnect(error) {
+    function scheduleReconnect(error, openedAt) {
         if (closed) return;
+        // 응답이 성공해도 직후 종료가 반복되는 연결은 백오프를 유지합니다.
+        if (openedAt != null && Date.now() - openedAt >= STABLE_CONNECTION_MS) attempt = 0;
         onError?.(error);
         const delay = retryDelays[Math.min(attempt, retryDelays.length - 1)];
         attempt += 1;
@@ -93,6 +96,7 @@ export function openSseStream(
             headers['Last-Event-ID'] = lastEventId;
         }
 
+        let openedAt;
         try {
             const response = await fetchImpl(apiUrl(path), {
                 method: 'GET',
@@ -137,7 +141,7 @@ export function openSseStream(
                 return;
             }
 
-            attempt = 0;
+            openedAt = Date.now();
             onOpen?.();
 
             const reader = response.body.getReader();
@@ -161,11 +165,11 @@ export function openSseStream(
             }
 
             if (!closed && !signal.aborted) {
-                scheduleReconnect(new Error('SSE stream ended'));
+                scheduleReconnect(new Error('SSE stream ended'), openedAt);
             }
         } catch (error) {
             if (closed || signal.aborted || error?.name === 'AbortError') return;
-            scheduleReconnect(error);
+            scheduleReconnect(error, openedAt);
         }
     }
 

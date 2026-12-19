@@ -3,13 +3,20 @@
 <script setup>
 import { reactive, ref } from 'vue'
 import AppConfirmDialog from './AppConfirmDialog.vue'
-import { updateAdminPhoneInput } from '../utils/adminPhone.js'
+import { formatAdminPhone, updateAdminPhoneInput } from '../utils/adminPhone.js'
 
-defineProps({
+const props = defineProps({
   saveError: { type: String, default: '' },
+  requirePassword: { type: Boolean, default: true },
+  account: { type: Object, default: null },
+  busy: Boolean,
 })
 const emit = defineEmits(['save'])
-const draft = reactive({ name: '', phone: '', password: '', confirmation: '' })
+const draft = reactive({
+  name: props.requirePassword ? '' : props.account?.name || '',
+  phone: props.requirePassword ? '' : formatAdminPhone(props.account?.phone) || '',
+  password: '', confirmation: '',
+})
 const formError = ref('')
 
 // 마이페이지와 같은 관리자 전화번호 입력 형식을 사용합니다.
@@ -19,13 +26,14 @@ function updatePhone(event) {
 
 // 전화번호와 비밀번호 확인을 검증한 뒤 부모에 저장할 값만 전달합니다.
 function submit() {
+  if (props.busy) return
   formError.value = ''
   const phone = draft.phone.replaceAll('-', '').replaceAll(' ', '')
-  if (!draft.name || !/^010[0-9]{8}$/.test(phone) || !draft.password || !draft.confirmation) {
-    formError.value = '이름, 휴대전화 번호, 비밀번호를 모두 올바르게 입력해 주세요.'
+  if (!draft.name || !/^010[0-9]{8}$/.test(phone) || (props.requirePassword && (!draft.password || !draft.confirmation))) {
+    formError.value = props.requirePassword ? '이름, 휴대전화 번호, 비밀번호를 모두 올바르게 입력해 주세요.' : '이름과 휴대전화 번호를 올바르게 입력해 주세요.'
     return
   }
-  if (draft.password !== draft.confirmation) {
+  if (props.requirePassword && draft.password !== draft.confirmation) {
     formError.value = '비밀번호와 비밀번호 재입력 값이 일치하지 않습니다.'
     return
   }
@@ -40,6 +48,8 @@ function submit() {
     confirm-text="저장"
     :error="formError || saveError"
     :dismissible="false"
+    :busy="busy"
+    busy-label="계정 정보 저장 중"
     @confirm="submit"
   >
     <form class="admin-account-setup flex flex-col gap-3" @submit.prevent="submit">
@@ -59,7 +69,7 @@ function submit() {
           required
         />
       </label>
-      <label class="admin-auth__field">
+      <label v-if="requirePassword" class="admin-auth__field">
         비밀번호
         <input
           v-model="draft.password"
@@ -69,7 +79,7 @@ function submit() {
           required
         />
       </label>
-      <label class="admin-auth__field">
+      <label v-if="requirePassword" class="admin-auth__field">
         비밀번호 재입력
         <input
           v-model="draft.confirmation"

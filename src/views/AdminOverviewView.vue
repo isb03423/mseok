@@ -18,7 +18,7 @@ import {
   WifiOff,
 } from 'lucide-vue-next'
 import { ElTableColumn } from 'element-plus'
-import { displayDateTime, facilityLabel } from '../api/operations.js'
+import { displayDateTime, facilityLabel, timePart } from '../api/operations.js'
 import { mapCoordinate } from '../utils/kakaoMaps.js'
 import AdminOverviewDemoMap from '../components/AdminOverviewDemoMap.vue'
 import AppDataTable from '../components/AppDataTable.vue'
@@ -173,7 +173,7 @@ const sampleMetrics = [
 ]
 // 5등분 눈금이 소수점 없이 떨어지고 최고 막대 위에 라벨 공간이 남도록 Y축 최댓값을 올립니다.
 function niceAxisMax(rawMax) {
-  const safe = Math.max(5, rawMax)
+  const safe = Math.max(5, rawMax * 1.15)
   const roughStep = safe / 5
   const magnitude = 10 ** Math.floor(Math.log10(roughStep))
   const normalized = roughStep / magnitude
@@ -255,14 +255,14 @@ const facilityOption = computed(() => ({
   animation: false,
   series: [{
     type: 'pie',
-    radius: ['73%', '100%'],
+    radius: ['76%', '98%'],
     label: { show: false },
     silent: true,
-    data: facilityStates.value.map(({ name, count, color }) => ({
+    data: facilityTotal.value ? facilityStates.value.map(({ name, count, color }) => ({
       name,
       value: count,
       itemStyle: { color: 'var(--overview-' + color + ')' },
-    })),
+    })) : [{ value: 1, itemStyle: { color: 'var(--overview-line)' } }],
   }],
 }))
 
@@ -277,50 +277,61 @@ const complianceOption = computed(() => ({
   ].map((series) => ({ ...series, barWidth: '100%' })),
 }))
 
-// 시연용 추이는 실제 GPS 집계와 섞이지 않도록 시연 화면에서만 사용합니다.
-const gpsTrend = [[6, 9318], [7.3, 12045], [8.6, 13409], [9.9, 14545], [11.3, 14545], [12.6, 16591], [14, 18421]]
-const gpsOption = {
-  animation: false,
-  textStyle: { ...chartText, fontSize: 14 },
-  grid: { left: 48, right: 24, top: 16, bottom: 24 },
-  xAxis: {
-    type: 'value',
-    min: 6,
-    max: 14,
-    interval: 2,
-    axisTick: { show: false },
-    axisLabel: {
-      formatter: (value) => String(value).padStart(2, '0') + '시',
+// 같은 선, 채움, 눈금과 최신 값 강조를 사용하고, API에서는 서버 측정 시간과 건수로 축을 구성합니다.
+const demoGpsTrend = [[6, 9318], [7.3, 12045], [8.6, 13409], [9.9, 14545], [11.3, 14545], [12.6, 16591], [14, 18421]]
+const liveGpsTrend = computed(() => props.data?.gpsTrend ?? [])
+const gpsOption = computed(() => {
+  const demo = showDemoVisuals.value
+  const values = demo ? demoGpsTrend.map((point) => point[1]) : liveGpsTrend.value.map((point) => point.drivingCount)
+  const yMax = demo ? 25000 : niceAxisMax(Math.max(0, ...values))
+  return {
+    animation: false,
+    textStyle: { ...chartText, fontSize: 14 },
+    grid: { left: 48, right: 24, top: 16, bottom: 24 },
+    xAxis: demo ? {
+      type: 'value',
+      min: 6,
+      max: 14,
+      interval: 2,
+      axisTick: { show: false },
+      axisLabel: { formatter: (value) => String(value).padStart(2, '0') + '시' },
+      splitLine: { show: false },
+    } : {
+      type: 'category',
+      boundaryGap: false,
+      data: liveGpsTrend.value.map((point) => timePart(point.measuredAt)),
+      axisTick: { show: false },
+      axisLabel: { interval: 'auto', hideOverlap: true },
+      splitLine: { show: false },
     },
-    splitLine: { show: false },
-  },
-  yAxis: {
-    type: 'value',
-    max: 25000,
-    interval: 5000,
-    splitLine: valueGrid,
-    axisLabel: { formatter: (value) => value === 0 || value % 10000 === 5000 ? formatNumber(value) : '' },
-  },
-  series: [{
-    type: 'line',
-    symbol: 'emptyCircle',
-    symbolSize: 8,
-    lineStyle: { color: 'var(--chart-4)' },
-    itemStyle: { color: 'var(--chart-4)' },
-    areaStyle: { color: 'var(--info-bg)', opacity: 1 },
-    data: gpsTrend.map((value, index) => ({
-      value,
-      symbol: index === 5 ? 'none' : 'emptyCircle',
-      label: {
-        show: index === gpsTrend.length - 1,
-        position: 'top',
-        color: 'var(--overview-green)',
-        fontWeight: 800,
-        formatter: () => formatNumber(value[1]),
-      },
-    })),
-  }],
-}
+    yAxis: {
+      type: 'value',
+      max: yMax,
+      interval: yMax / 5,
+      splitLine: valueGrid,
+      axisLabel: { formatter: (value, index) => index === 0 || index % 2 === 1 ? formatNumber(value) : '' },
+    },
+    series: [{
+      type: 'line',
+      symbol: 'emptyCircle',
+      symbolSize: 8,
+      lineStyle: { color: 'var(--chart-4)' },
+      itemStyle: { color: 'var(--chart-4)' },
+      areaStyle: { color: 'var(--info-bg)', opacity: 1 },
+      data: values.map((count, index) => ({
+        value: demo ? demoGpsTrend[index] : count,
+        symbol: demo && index === 5 ? 'none' : 'emptyCircle',
+        label: {
+          show: index === values.length - 1,
+          position: 'top',
+          color: 'var(--overview-green)',
+          fontWeight: 800,
+          formatter: () => formatNumber(count),
+        },
+      })),
+    }],
+  }
+})
 </script>
 
 <template>
@@ -352,15 +363,20 @@ const gpsOption = {
             </button>
           </header>
           <div class="overview-facilities">
-            <div class="overview-donut" :aria-label="'전체 시설 ' + facilityTotal + '개소'">
+            <div class="overview-donut" :aria-label="loading ? '시설 집계 대기 중' : '전체 시설 ' + facilityTotal + '개소'">
               <ConsoleChart class="overview-donut__chart" :option="facilityOption" aria-hidden="true" />
-              <div class="overview-donut__center"><span>전체</span><br /><strong>{{ facilityTotal }}</strong> 개소</div>
+              <!-- 좁은 도넛 안에서도 전체 개소가 두 줄로 모여 보이도록 합니다. -->
+              <div class="overview-donut__center">
+                <span>전체</span>
+                <strong>{{ loading ? '—' : facilityTotal }}<small>개소</small></strong>
+              </div>
             </div>
             <ul class="overview-legend">
               <li v-for="state in facilityStates" :key="state.name">
-                <span class="overview-dot" :class="'overview-dot--' + state.color"></span>
-                <span>{{ state.name }}</span>
-                <strong>{{ state.count }}개소 ({{ percent(facilityTotal ? state.count / facilityTotal * 100 : 0) }})</strong>
+                <span class="overview-legend__label">
+                  <span class="overview-dot" :class="'overview-dot--' + state.color"></span>{{ state.name }}
+                </span>
+                <strong>{{ loading ? '—' : state.count }}개소 <small>({{ loading ? '—' : percent(share(state.count, facilityTotal)) }})</small></strong>
               </li>
             </ul>
           </div>
@@ -376,7 +392,7 @@ const gpsOption = {
           <div class="overview-compliance">
             <div class="overview-compliance__bar">
               <ConsoleChart class="overview-compliance__chart" :option="complianceOption" aria-hidden="true" />
-              <span>▸ 방역 이행 {{ percent(complianceRate) }}</span><span>미이행 {{ percent(noncomplianceRate) }}</span>
+              <span>▸ 방역 이행 {{ loading ? '—' : percent(complianceRate) }}</span><span>미이행 {{ loading ? '—' : percent(noncomplianceRate) }}</span>
             </div>
             <dl class="overview-split">
               <div>
@@ -438,12 +454,12 @@ const gpsOption = {
         <div class="overview-gps__chart">
           <h3>실시간 이동 차량 추이</h3>
           <ConsoleChart
-            v-if="showDemoVisuals"
+            v-if="showDemoVisuals || liveGpsTrend.length"
             class="overview-gps__trend"
             :option="gpsOption"
-            aria-label="시간대별 이동 차량 수 시연 그래프"
+            aria-label="최근 시간대별 이동 차량 수 그래프"
           />
-          <p v-else-if="!loading" class="overview-gps__empty">시간대별 GPS 추이 데이터가 없습니다.</p>
+          <p v-else class="overview-gps__empty">{{ loading ? '—' : '시간대별 GPS 추이 데이터가 없습니다.' }}</p>
         </div>
       </section>
     </div>

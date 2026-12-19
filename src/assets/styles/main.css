@@ -660,6 +660,46 @@ button {
   margin-top: 17px;
 }
 
+.driver-travel-plan {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 2px solid var(--auth-border);
+  border-radius: 16px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.driver-travel-plan h2,
+.driver-travel-plan dt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.driver-travel-plan h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.driver-travel-plan dl {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+}
+
+.driver-travel-plan dd {
+  margin: 4px 0 0 32px;
+  font-weight: 600;
+}
+
+.driver-travel-plan p {
+  margin: 0;
+  color: var(--auth-muted);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
 /* 기본 선택 상자는 유지하고, 화살표 위치만 글자의 왼쪽 여백과 맞춥니다. */
 .driver-registration__type {
   position: relative;

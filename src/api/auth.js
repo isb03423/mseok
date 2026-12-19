@@ -1,4 +1,5 @@
-import { api, restoreSession, startSession } from './client.js';
+import { api, apiMessage, restoreSession, startSession } from './client.js';
+import { getData, loadAllPages, postData } from './operations.js';
 
 const publicRequest = { publicRequest: true };
 
@@ -15,8 +16,13 @@ export async function loginAdmin(loginId, password) {
 async function getAdminProfile() {
     // 로그인 복원과 일반 로그인 모두 서버가 확인한 현재 계정 정보로 메뉴를 결정합니다.
     const { data: user } = await api.get('/auth/me');
+    return adminProfile(user);
+}
+
+function adminProfile(user) {
     return {
         id: user.loginId,
+        userId: user.userId,
         role: user.role,
         organization: user.organizationName || user.facilityName,
         name: user.userName,
@@ -25,12 +31,48 @@ async function getAdminProfile() {
     };
 }
 
+export async function updateAdminProfile({ name, phone }) {
+    const { data } = await api.patch('/auth/me', { userName: name, phone });
+    return adminProfile(data);
+}
+
+export const changeAdminPassword = ({ currentPassword, password }) =>
+    api.post('/auth/me/password', { currentPassword, newPassword: password });
+
+export async function listAdminUsers(signal) {
+    const list = await loadAllPages((params, requestSignal) => getData('/admin/users', params, requestSignal), {}, signal);
+    return list.items.map(adminProfile);
+}
+
+export const listAdminHubs = (signal) => getData('/admin/users/hubs', {}, signal);
+
+export async function createAdminUser({ id, name, phone, organization, role, facilityId, password }) {
+    const user = await postData('/admin/users', {
+        loginId: id, userName: name, phone, organizationName: organization, role,
+        facilityId: role === 'HUB_ADMIN' ? facilityId : null, password,
+    });
+    return adminProfile(user);
+}
+
+export async function changeAdminUserRole(userId, role, facilityId) {
+    const { data } = await api.patch('/admin/users/' + userId + '/role', {
+        role, facilityId: role === 'HUB_ADMIN' ? facilityId : null,
+    });
+    return adminProfile(data);
+}
+
+export function accountApiMessage(error, fallback) {
+    const status = error.response?.status;
+    if ([400, 404, 409, 429, 503].includes(status) && error.response.data?.detail) return error.response.data.detail;
+    return apiMessage(error, fallback);
+}
+
 export async function restoreAdminLogin() {
     return (await restoreSession('admin')) ? getAdminProfile() : null;
 }
 
-export const sendSms = (phone, purpose) => postAuth('/sms-verifications', { phone, purpose });
-export const verifyReset = (payload) => postAuth('/admin/password-reset/verify', payload);
+export const requestAdminPasswordIdentity = (loginId) => postAuth('/admin/password-reset/identity/requests', { loginId });
+export const verifyAdminPasswordIdentity = (authRequestId) => postAuth('/admin/password-reset/identity/verify', { authRequestId });
 export const confirmReset = (payload) => api.post('/auth/admin/password-reset/confirm', payload, publicRequest);
 export const requestDriverIdentity = (serviceType) => postAuth('/driver/identity/requests', { serviceType });
 

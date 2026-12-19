@@ -122,6 +122,7 @@ const pageVehicles = computed(() =>
     : (!filteredStates.value.length ? [] : listing.data.value?.items.map((item) => ({
       id: item.vehicleId, plate: item.plateNumber, status: gpsStatus[item.status] ?? 'offline',
       region: item.region, latitude: item.latitude, longitude: item.longitude,
+      routeFrom: item.routeFrom, routeTo: item.routeTo,
     })) ?? []),
 )
 // 새 GPS 수신으로 목록 순서가 바뀌어도 보고 있던 차량이 결과에 있으면 상세 선택을 유지합니다.
@@ -177,6 +178,7 @@ const selected = computed(() => {
     region: result.ownerRegion, latitude: result.latitude, longitude: result.longitude,
     disinfectionSite: result.latestDisinfection?.facilityName, entrySite: result.latestEntry?.facilityName,
     certificate: result.certificateNo, speeds: speedPoints.value.map((point) => point.speedKmh),
+    routeFrom: result.routeFrom, routeTo: result.routeTo, startedAt: displayDateTime(result.startedAt),
   }
 })
 // 선택한 차량의 최신 좌표만 주소로 변환합니다. 차량을 바꾸면 이전 좌표의 응답을 무시합니다.
@@ -199,11 +201,14 @@ const positionText = computed(() => {
   return locationAddress.value ?? (point ? `${point.latitude}, ${point.longitude}` : '기록 없음')
 })
 const speedLabels = computed(() => {
-  if (demoMode) return ['11:30', '12:00', '12:30', '13:00', '13:30', '14:00', '14:30']
-  const points = speedPoints.value
-  if (points.length < 2) return points.map((point) => timePart(point.recordedAt))
-  const indices = [...new Set([0, Math.floor((points.length - 1) / 2), points.length - 1])]
-  return indices.map((index) => timePart(points[index].recordedAt))
+  const labels = demoMode ? ['11:30', '12:00', '12:30', '13:00', '13:30', '14:00', '14:30']
+    : speedPoints.value.map((point) => timePart(point.recordedAt))
+  if (labels.length === 1) return [{ label: labels[0], x: 191 }]
+  const count = Math.min(labels.length, 7)
+  return Array.from({ length: count }, (_, index) => {
+    const pointIndex = Math.round(index * (labels.length - 1) / (count - 1))
+    return { label: labels[pointIndex], x: 40 + pointIndex * 302 / (labels.length - 1) }
+  })
 })
 
 // 필터가 바뀌면 선택 차량이 있는 페이지를 엽니다. 선택이 사라졌다면 첫 번째 결과를 표시합니다.
@@ -285,7 +290,7 @@ const vehicleMarkers = computed(() => mapVehicles.value.map((vehicle) => ({
 
 <template>
   <div class="vehicle-register gps-monitor">
-    <p class="overview-intro">전국 축산관계차량의 실시간 위치와 운행 상태를 모니터링합니다.</p>
+    <p class="overview-intro">이동경로를 사전 등록한 차량의 실시간 위치와 운행 상태를 모니터링합니다.</p>
     <ApiQueryStatus :pending="listing.pending.value" :error="listing.error.value" @retry="listing.retry" />
     <div class="vehicle-register__summary gps-monitor__summary" aria-label="GPS 관제 현황">
       <article
@@ -385,7 +390,7 @@ const vehicleMarkers = computed(() => mapVehicles.value.map((vehicle) => ({
       <section class="vehicle-register__card gps-monitor__list" aria-labelledby="gps-list-title">
         <header class="gps-panel__header">
           <h2 id="gps-list-title" tabindex="-1">
-            <List aria-hidden="true" /> 차량 목록 <small>(전체 {{ demoMode ? '86,247대' : countText(mapCounts.all) }})</small>
+            <List aria-hidden="true" /> 운행 등록 차량 <small>(전체 {{ demoMode ? '86,247대' : countText(mapCounts.all) }})</small>
           </h2>
         </header>
         <div class="gps-list__search">
@@ -504,6 +509,11 @@ const vehicleMarkers = computed(() => mapVehicles.value.map((vehicle) => ({
 
           <!-- 차량 기본 제원, 현재 위치, 최근 소독·출입 이력을 의미 단위로 묶어 한눈에 비교할 수 있게 합니다. -->
           <div class="gps-detail__sections">
+            <dl class="gps-detail__history">
+              <div><dt>등록 출발지</dt><dd>{{ selected.routeFrom || '기록 없음' }}</dd></div>
+              <div><dt>등록 목적지</dt><dd>{{ selected.routeTo || '기록 없음' }}</dd></div>
+              <div><dt>관제 시작</dt><dd>{{ selected.startedAt || '기록 없음' }}</dd></div>
+            </dl>
             <dl class="gps-detail__specs">
               <div>
                 <dt>차량 용도</dt>
@@ -597,9 +607,9 @@ const vehicleMarkers = computed(() => mapVehicles.value.map((vehicle) => ({
                   {{ tick }}
                 </text>
                 <text
-                  v-for="(label, index) in speedLabels"
+                  v-for="({ label, x }, index) in speedLabels"
                   :key="index"
-                  :x="40 + (index * 302) / Math.max(1, speedLabels.length - 1)"
+                  :x="x"
                   y="160"
                   text-anchor="middle"
                 >
@@ -625,7 +635,7 @@ const vehicleMarkers = computed(() => mapVehicles.value.map((vehicle) => ({
         <div v-else-if="!detail.pending.value && !detail.error.value" class="gps-detail__empty">
           <span class="gps-detail__empty-icon" aria-hidden="true"><Truck /></span>
           <p class="gps-detail__empty-title">표시할 차량이 없습니다.</p>
-          <p class="gps-detail__empty-desc">목록이나 지도에서 차량을 선택하거나 검색 조건을 조정해 주세요.</p>
+          <p class="gps-detail__empty-desc">이동경로를 등록한 차량이 목록과 지도에 표시됩니다.</p>
         </div>
       </section>
     </div>

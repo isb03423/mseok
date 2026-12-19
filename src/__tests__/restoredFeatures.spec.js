@@ -18,6 +18,7 @@ import ConsoleChart from '../components/ConsoleChart.vue';
 import HubCameraStream from '../components/HubCameraStream.vue';
 import KakaoMap from '../components/KakaoMap.vue'
 import AdminConsole from '../layouts/AdminConsole.vue'
+import AdminBiosecurityStatsView from '../views/AdminBiosecurityStatsView.vue'
 import AdminCheckpointsView from '../views/AdminCheckpointsView.vue'
 import AdminDisinfectionFacilitiesView from '../views/AdminDisinfectionFacilitiesView.vue'
 import AdminGpsMonitoring from '../views/AdminGpsMonitoring.vue'
@@ -39,6 +40,114 @@ afterEach(() => {
 })
 
 describe('API 연동 화면의 기존 조작', () => {
+    it('거점 종합현황의 24시간 추이와 실제 필증 정보를 시연 화면과 같은 표 및 배지로 표시한다', async () => {
+        vi.spyOn(operations, 'loadDashboard').mockResolvedValue({
+            kpi: { todayEntries: 12, entriesDiff: 2, todayCertificates: 10, certificatesDiff: 1,
+                complianceRate: 90, complianceRateDiff: 2, suspectedCount: 2, suspectedDiff: 1 },
+            dailyProcessingBreakdown: { fulfilledCount: 10, needsCheckCount: 1, unfulfilledCount: 1 },
+            hourlyTrend: Array.from({ length: 24 }, (_, hour) => ({ hour, entryCount: hour === 8 ? 12 : 0 })),
+            recentDisinfections: [
+                { disinfectionId: 1, plateNumber: '합성 차량 A', vehicleType: 'VT01',
+                    completedAt: '2026-12-18T08:30:00+09:00', certificateNo: 'TEST-CERTIFICATE-20261218-00001' },
+                { disinfectionId: 2, plateNumber: '합성 차량 B', vehicleType: 'VT01',
+                    completedAt: '2026-12-18T08:00:00+09:00', certificateNo: null },
+            ],
+            recentViolations: [
+                { violationId: 1, plateNumber: '합성 차량 C', detectedAt: '2026-12-18T08:30:00+09:00',
+                    violationType: 'NO_RECORD', reviewStatus: 'PENDING' },
+            ],
+        })
+        vi.spyOn(operations, 'loadNotifications').mockResolvedValue({ items: [], unreadCount: 0 })
+        const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: { template: '<div />' } }] })
+        await router.push('/')
+        sessionStorage.removeItem(CONSOLE_MENU_KEY)
+        const screen = mount(AdminConsole, {
+            props: { account: { name: '합성 거점 관리자', role: 'HUB_ADMIN' } },
+            global: { plugins: [router], stubs: { ConsoleChart: true }, provide: { 'app-theme': { isDark: false } } },
+        })
+        await flushPromises()
+        await vi.dynamicImportSettled()
+        const overview = screen.get('.hub-overview')
+        expect(overview.findAll('.hub-overview__grid > .overview-card')).toHaveLength(4)
+        expect(overview.get('.hub-hourly').attributes('aria-label')).toContain('08시 12대')
+        expect(overview.get('.hub-hourly').attributes('aria-label')).toContain('23시 0대')
+        const rows = overview.findAll('[aria-label="최근 차량 소독 이력"] tbody tr')
+        expect(rows[0].text()).toContain('발급완료')
+        expect(rows[0].get('[title="TEST-CERTIFICATE-20261218-00001"]').exists()).toBe(true)
+        expect(rows[1].get('.hub-tone--failed').text()).toBe('미발급')
+        expect(overview.get('[aria-label="최근 방역 미이행 의심 차량"] .hub-tone--failed').text()).toBe('확인 필요')
+        screen.unmount()
+    })
+
+    it('API 방역통계도 일·주별 7개와 월별 12개 구간을 요청하고 빈 데이터에서도 카드를 유지한다', async () => {
+        vi.setSystemTime(new Date('2026-12-18T03:00:00Z'))
+        const request = vi.spyOn(operations, 'getData').mockResolvedValue({
+            kpi: { entryCount: 0, certificateCount: 0, complianceRate: 0, suspectedCount: 0 },
+            periodTrend: [], regionStats: [],
+            complianceBreakdown: { fulfilledCount: 0, needsCheckCount: 0, unfulfilledCount: 0 },
+        })
+        const screen = mount(AdminBiosecurityStatsView, { global: { stubs: { ConsoleChart: true } } })
+        await flushPromises()
+        expect(request).toHaveBeenCalledWith('/admin/biosecurity-statistics', expect.objectContaining({
+            granularity: 'MONTHLY', fromDate: '2026-01-01', toDate: '2026-12-18',
+        }), expect.any(AbortSignal))
+        expect(screen.findAll('.biosecurity-stats__kpis .overview-kpi')).toHaveLength(4)
+        expect(screen.findAll('.biosecurity-stats__row .overview-card')).toHaveLength(4)
+        expect(screen.get('.biosecurity-stats__empty').text()).toContain('데이터가 없습니다.')
+        expect(screen.findAll('.biosecurity-stats__table tbody tr')).toHaveLength(17)
+        await screen.findAll('.biosecurity-stats__periods button')[1].trigger('click')
+        await flushPromises()
+        expect(request).toHaveBeenLastCalledWith('/admin/biosecurity-statistics', expect.objectContaining({
+            granularity: 'WEEKLY', fromDate: '2026-11-02', toDate: '2026-12-18',
+        }), expect.any(AbortSignal))
+        await screen.findAll('.biosecurity-stats__periods button')[0].trigger('click')
+        await flushPromises()
+        expect(request).toHaveBeenLastCalledWith('/admin/biosecurity-statistics', expect.objectContaining({
+            granularity: 'DAILY', fromDate: '2026-12-12', toDate: '2026-12-18',
+        }), expect.any(AbortSignal))
+        screen.unmount()
+    })
+
+    it('통합 관리자만 필증을 해제하고 다른 출입 건을 선택하면 다시 마스킹한다', async () => {
+        const request = vi.spyOn(api, 'get').mockImplementation(async (path) => ({
+            code: 'SUCCESS',
+            data: path.endsWith('/visits') ? {
+                items: [72, 73].map((certificateId) => ({
+                    entryId: certificateId, plateNumber: '00가0000', certificateId,
+                    enteredAt: '2026-12-10T12:00:00+09:00', disinfectionStatus: 'CONFIRMED',
+                })),
+                pageInfo: { totalElements: 2, totalPages: 1 },
+            } : path.endsWith('/personal-information') ? {
+                driverName: '합성운전자', driverPhone: '01000000000',
+            } : {
+                certificateNo: 'TEST-' + path.split('/').at(-1), status: 'VALID',
+                maskedDriverName: '합***자', maskedDriverPhone: '010-****-0000',
+            },
+        }));
+        const screen = mount(AdminVehicleVisits, { props: { showSummary: true } });
+        await flushPromises();
+        const rows = screen.findAll('tbody tr');
+        await rows[0].get('td').trigger('click');
+        await flushPromises();
+        const button = (label) => screen.findAll('button').find((item) => item.text().includes(label));
+        const certificate = () => screen.get('[aria-label="소독필증 상세"]').text();
+        expect(certificate()).toContain('합***자');
+        await button('개인정보 마스킹 해제').trigger('click');
+        await flushPromises();
+        expect(request).toHaveBeenLastCalledWith('/admin/disinfection-certificates/72/personal-information',
+            expect.objectContaining({ signal: expect.any(AbortSignal) }));
+        expect(certificate()).toContain('합성운전자');
+        await button('개인정보 다시 가리기').trigger('click');
+        expect(certificate()).toContain('합***자');
+        await button('개인정보 마스킹 해제').trigger('click');
+        await flushPromises();
+        await rows[1].get('td').trigger('click');
+        await flushPromises();
+        expect(certificate()).toContain('합***자');
+        expect(certificate()).not.toContain('합성운전자');
+        screen.unmount();
+    });
+
     // 같은 차량이 여러 번 방문해도 선택한 출입 건의 ID와 역할별 상세 경로를 사용합니다.
     it.each(['admin', 'hub'])('%s 출입 이력에서 선택한 필증을 조회한다', async (role) => {
         const request = vi.spyOn(api, 'get').mockImplementation(async (path) => ({
@@ -65,6 +174,8 @@ describe('API 연동 화면의 기존 조작', () => {
         expect(screen.get('.vehicle-visits__preview-heading [role="status"]').text()).toBe('만료');
         expect(screen.findAll('tbody tr')[1].get('.vehicle-visits__status').text()).toBe('미확인');
         expect(screen.get('[aria-label="소독필증 상세"]').text()).toContain('TEST-72');
+        expect(screen.findAll('button').some((item) => item.text().includes('개인정보 마스킹 해제')))
+            .toBe(role === 'admin');
         // 같은 차량이라도 선택한 출입 건의 필증이 유효하면 상태 배지가 바뀝니다.
         await screen.findAll('tbody tr')[2].get('td').trigger('click');
         await flushPromises();
@@ -774,6 +885,14 @@ describe('API 연동 화면의 기존 조작', () => {
         // 실제 GPS 응답에 시간대별 수치가 없으면 시연 그래프를 표시하지 않습니다.
         expect(screen.get('.overview-gps__empty').text()).toContain('시간대별 GPS 추이 데이터가 없습니다.')
         expect(screen.find('.overview-gps__trend').exists()).toBe(false)
+        await screen.setProps({ data: { ...screen.props('data'), gpsTrend: [
+            { measuredAt: '2026-12-18T13:00:00+09:00', drivingCount: 2 },
+            { measuredAt: '2026-12-18T14:00:00+09:00', drivingCount: 5 },
+        ] } })
+        await vi.dynamicImportSettled()
+        expect(screen.find('.overview-gps__trend').exists()).toBe(true)
+        expect(screen.find('.overview-gps__empty').exists()).toBe(false)
+
         expect(screen.get('.overview-compliance__bar').text()).toContain('미이행 20.0%')
         expect(screen.get('.overview-kpi:has(.overview-kpi__neutral) strong').text()).toBe('2')
         expect(screen.get('.overview-kpis').text()).toContain('전체 3개소 (가동률 66.7%)')

@@ -48,6 +48,7 @@ const SHOW_HUB_OVERVIEW_EQUIPMENT = false
 const props = defineProps({
   account: { type: Object, required: true },
   profileSaveError: { type: String, default: '' },
+  profileBusy: Boolean,
   userManagement: { type: Object, default: null },
 })
 const emit = defineEmits(['logout', 'save-profile', 'change-profile-password', 'clear-profile-error'])
@@ -73,7 +74,7 @@ const dashboard = useApiQuery(() => !demoMode && showOverview.value, (_, signal)
   loadDashboard(isHub.value, {}, signal),
 )
 const notifications = useApiQuery(() => !demoMode, (_, signal) => loadNotifications({ size: 10 }, signal))
-const { stop: stopNotificationStream } = useNotificationStream({
+const { stop: stopNotificationStream, connectionMessage: alertsConnectionMessage } = useNotificationStream({
   enabled: () => !demoMode,
   notifications,
   onSelectAlert: openAlertTarget,
@@ -120,7 +121,7 @@ const hubDashboard = computed(() => {
       { label: '확인 필요', count: counts.needsCheckCount, color: 'retry' },
       { label: '소독 미이행', count: counts.unfulfilledCount, color: 'failed' },
     ],
-    hourly: hourlyTrend.map(({ hour, entryCount }) => ({ hour: hour + '시', count: entryCount })),
+    hourly: hourlyTrend.map(({ hour, entryCount }) => ({ hour: String(hour).padStart(2, '0') + '시', count: entryCount })),
     equipment: equipment.data.value?.equipments.map((item) => ({
       id: item.equipmentId,
       name: item.name,
@@ -135,13 +136,15 @@ const hubDashboard = computed(() => {
     })) ?? [],
     recent: recentDisinfections.map((item) => ({
       id: item.disinfectionId, plate: item.plateNumber, time: displayDateTime(item.completedAt),
-      kind: vehicleTypes[item.vehicleType] ?? item.vehicleType ?? '—', status: '소독 완료',
-      certificate: item.certificateNo ?? '미발급',
+      kind: vehicleTypes[item.vehicleType] ?? item.vehicleType ?? '—', status: '완료',
+      certificate: item.certificateNo ? '발급완료' : '미발급',
+      certificateNo: item.certificateNo,
     })),
     suspects: recentViolations.map((item) => ({
       id: item.violationId, plate: item.plateNumber ?? '—', time: displayDateTime(item.detectedAt),
       reason: violationLabels[item.violationType] ?? item.violationType ?? '—',
-      status: reviewLabels[item.reviewStatus] ?? '확인 필요', tone: item.reviewStatus === 'DONE' ? 'normal' : 'retry',
+      status: reviewLabels[item.reviewStatus] ?? '확인 필요',
+      tone: ({ PENDING: 'failed', IN_PROGRESS: 'retry', DONE: 'normal' })[item.reviewStatus] ?? 'failed',
     })),
   }
 })
@@ -182,7 +185,7 @@ const showUserManagement = computed(() => !isHub.value && selected.value.label =
 
 // 번호판 인식은 담당 시설의 인식 기록을 보는 거점 관리자 업무 화면입니다.
 const showHubPlateRecognition = computed(
-  () => isHub.value && selected.value.api === 'GET /api/hub/plate-recognitions',
+  () => isHub.value && selected.value.api === 'GET /api/hub/plate-events',
 )
 
 // 같은 방역 미이행 조회 경로라도 거점 계정에는 시설 관제와 조치 화면을 보여 줍니다.
@@ -421,6 +424,7 @@ function togglePopover(name) {
         :server-unread-count="notifications.data.value?.unreadCount"
         :alerts-pending="notifications.pending.value"
         :alerts-error="notifications.error.value"
+        :alerts-connection-message="alertsConnectionMessage"
         :marking-all-read="markingAllRead"
         @retry-alerts="notifications.retry"
         @select-alert="openAlertTarget"
@@ -469,7 +473,7 @@ function togglePopover(name) {
           @retry="dashboard.retry"
         />
         <HubOverviewView
-          v-if="showHubOverview && (demoMode || dashboard.data.value || dashboard.pending.value)"
+          v-if="showHubOverview"
           :data="hubDashboard"
           :loading="!demoMode && !dashboard.data.value"
           :show-equipment-status="SHOW_HUB_OVERVIEW_EQUIPMENT"
@@ -477,7 +481,7 @@ function togglePopover(name) {
           @open-section="openOverviewSection"
         />
         <AdminOverviewView
-          v-else-if="showOverview && (demoMode || dashboard.data.value || dashboard.pending.value)"
+          v-else-if="showOverview"
           :data="dashboard.data.value"
           :loading="!demoMode && !dashboard.data.value"
           @open-section="openOverviewSection"
@@ -501,6 +505,7 @@ function togglePopover(name) {
           :account="account"
           :role-label="roleLabel"
           :save-error="profileSaveError"
+          :busy="profileBusy"
           @save="emit('save-profile', $event)"
           @change-password="emit('change-profile-password', $event)"
           @clear-error="emit('clear-profile-error')"

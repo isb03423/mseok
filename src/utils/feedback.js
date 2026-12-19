@@ -21,9 +21,10 @@ function notificationOffset() {
     return bottom > 0 ? Math.ceil(bottom + 12) : 16;
 }
 
-export function showToast(message, type = 'success') {
+export function showToast(message, type = 'success', { dedupeWithEvent = true } = {}) {
     const now = Date.now();
-    if (type === 'warning' && now - lastEventNotificationAt < SSE_TOAST_DEDUPE_MS) {
+    const shouldDedupe = type === 'warning' && dedupeWithEvent;
+    if (shouldDedupe && now - lastEventNotificationAt < SSE_TOAST_DEDUPE_MS) {
         return null;
     }
 
@@ -39,7 +40,7 @@ export function showToast(message, type = 'success') {
         },
     });
     entry.handle = handle;
-    if (type === 'warning') {
+    if (shouldDedupe) {
         recentWarningToasts.add(entry);
     }
     return handle;

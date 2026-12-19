@@ -74,6 +74,5 @@ export const HUB_OVERVIEW = {
 // 거점 관리자에게 보여 줄 알림만 별도로 둡니다.
 export const HUB_OVERVIEW_ALERTS = [
   { text: '고압분무펌프 성능 저하 의심', time: '14:25', severity: 'warning', unread: true },
-  { text: '소독필증 미발급 차량 확인 필요', time: '14:20', severity: 'urgent', unread: true },
-  { text: '소독 이력 불일치 차량 확인 중', time: '13:42', severity: 'warning', unread: true },
+  { text: '미등록 차량 감지', time: '14:20', severity: 'warning', unread: true },
 ]

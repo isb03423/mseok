@@ -44,6 +44,6 @@ export const ADMIN_MENUS = [
 // 거점소독시설 계정용 메뉴입니다. api 필드는 명세에서 확인한 HTTP 메서드와 경로를 기록합니다.
 export const HUB_MENUS = [
   { label: '차량 출입 이력 조회', icon: 'truck', api: 'GET /api/hub/visits' },
-  { label: '번호판 인식·필증 작성', icon: 'scan', api: 'GET /api/hub/plate-recognitions' },
+  { label: '번호판 인식·필증 작성', icon: 'scan', api: 'GET /api/hub/plate-events' },
   { label: '방역 미이행 탐지', icon: 'shield', api: 'GET /api/biosecurity-violations' },
 ]

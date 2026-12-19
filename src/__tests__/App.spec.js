@@ -369,6 +369,26 @@ describe('화면 모드', () => {
 })
 
 describe('운전자 서비스', () => {
+  it('운행할 차량의 출발지와 목적지를 등록하고 다시 조회하거나 종료한다', async () => {
+    const wrapper = await mountLogin('/driver')
+    await button(wrapper, '이동경로 사전 등록 >').trigger('click')
+    await button(wrapper, '인증 완료').trigger('click')
+    await wrapper.get('#travel-from').setValue('합성 출발지')
+    await wrapper.get('#travel-to').setValue('합성 목적지')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('.driver-travel-plan').text()).toContain('합성 목적지')
+    await button(wrapper, '운전자 서비스로').trigger('click')
+    await button(wrapper, '이동경로 사전 등록 >').trigger('click')
+    await button(wrapper, '인증 완료').trigger('click')
+    expect(wrapper.get('.driver-travel-plan').text()).toContain('합성 출발지')
+    await button(wrapper, '운행 종료').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.driver-travel-plan').exists()).toBe(false)
+    expect(wrapper.find('#travel-from').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   // 인증 닫기, 기간 필터, 필증 상세에서 돌아왔을 때의 필터 유지까지 확인합니다.
   it('모의 인증 후 소독필증을 열고 발급 이력을 월별로 조회한다', async () => {
     const wrapper = await mountLogin('/driver')
@@ -906,6 +926,108 @@ describe('관리자 방역통계', () => {
     expect(bars.props('option').series[0].data.at(-1)).toBeLessThan(18_421)
     await view.get('[aria-label="전체 시·도로 초기화"]').trigger('click')
     expect(view.findAll('tbody tr')).toHaveLength(17)
+    wrapper.unmount()
+  })
+})
+
+describe('관리자 계정 실제 API 모드', () => {
+  afterEach(() => {
+    sessionStorage.clear()
+    vi.restoreAllMocks()
+    vi.unstubAllEnvs()
+  })
+
+  it('사용자 목록을 서버에서 읽고 시설 ID로 추가 및 권한 변경을 요청한다', async () => {
+    sessionStorage.setItem('mseok.browser-tab.admin', '12345678-1234-4234-a234-123456789abc')
+    sessionStorage.setItem('mseok.console.menu', '사용자 관리')
+    const actor = { id: 'test-admin', userId: 1, name: '통합 테스트', phone: '01000000001', role: 'CONTROL_ADMIN' }
+    const created = { userId: 2, loginId: 'test-hub', userName: '거점 테스트', phone: '01000000002',
+      role: 'HUB_ADMIN', facilityId: 10, facilityName: '테스트 거점', organizationName: '테스트 거점' }
+    vi.spyOn(adminSession, 'restoreAdminLogin').mockResolvedValue(actor)
+    const users = [{ userId: 1, loginId: actor.id, userName: actor.name, phone: actor.phone, role: actor.role }]
+    const get = vi.spyOn(browserSession.api, 'get').mockImplementation(async (path) => {
+      if (path === '/admin/users') return { code: 'SUCCESS', data: { items: [...users], pageInfo: { totalPages: 1 } } }
+      if (path === '/admin/users/hubs') return { code: 'SUCCESS', data: [{ facilityId: 10, facilityName: '테스트 거점' }] }
+      return { code: 'SUCCESS', data: { items: [], unreadCount: 0 } }
+    })
+    const post = vi.spyOn(browserSession.api, 'post').mockImplementation(async () => {
+      users.push(created)
+      return { data: created }
+    })
+    const patch = vi.spyOn(browserSession.api, 'patch').mockImplementation(async () => {
+      users[1] = { ...created, role: 'CONTROL_ADMIN', facilityId: null }
+      return { data: users[1] }
+    })
+    const wrapper = await mountLogin('/', { mode: 'api', stubs: { AdminOverviewView: true } })
+    await flushPromises()
+    const view = wrapper.get('.admin-user-management')
+    expect(get).toHaveBeenCalledWith('/admin/users', expect.objectContaining({ params: { page: 0, size: 100 } }))
+    expect(tableRow(view, 'test-admin').text()).toContain('현재 계정')
+    await button(view, '사용자 추가').trigger('click')
+    await flushPromises()
+    const form = wrapper.get('.admin-user-management form.admin-account-setup')
+    const [id, name, phone, password, confirmation] = form.findAll('input')
+    await id.setValue('test-hub')
+    await name.setValue('거점 테스트')
+    await phone.setValue('01000000002')
+    await password.setValue('test-password')
+    await confirmation.setValue('test-password')
+    await form.get('select').setValue('HUB_ADMIN')
+    await form.findAll('select')[1].setValue('10')
+    await form.trigger('submit')
+    await flushPromises()
+    expect(post).toHaveBeenCalledWith('/admin/users', expect.objectContaining({ facilityId: 10, role: 'HUB_ADMIN' }))
+    const row = tableRow(view, 'test-hub')
+    expect(row.text()).toContain('테스트 거점')
+    await button(row, '권한 변경').trigger('click')
+    await flushPromises()
+    const roleForm = wrapper.get('.admin-user-management form.admin-account-setup')
+    await roleForm.get('select').setValue('CONTROL_ADMIN')
+    await roleForm.trigger('submit')
+    await flushPromises()
+    expect(patch).toHaveBeenCalledWith('/admin/users/2/role', { role: 'CONTROL_ADMIN', facilityId: null })
+    expect(tableRow(view, 'test-hub').text()).toContain('관리자')
+    wrapper.unmount()
+  })
+
+  it('내 정보 저장과 현재 비밀번호 확인을 실제 API에 요청하고 오류 후 재시도한다', async () => {
+    sessionStorage.setItem('mseok.browser-tab.admin', '12345678-1234-4234-a234-123456789abc')
+    sessionStorage.setItem('mseok.console.menu', '마이페이지')
+    const actor = { id: 'test-admin', userId: 1, name: '테스트 관리자', phone: '01000000001', role: 'CONTROL_ADMIN' }
+    vi.spyOn(adminSession, 'restoreAdminLogin').mockResolvedValue(actor)
+    vi.spyOn(browserSession.api, 'get').mockResolvedValue({ code: 'SUCCESS', data: { items: [], unreadCount: 0 } })
+    const patch = vi.spyOn(browserSession.api, 'patch').mockResolvedValue({
+      data: { userId: 1, loginId: actor.id, userName: '수정 관리자', phone: '01000000002', role: actor.role },
+    })
+    const post = vi.spyOn(browserSession.api, 'post').mockRejectedValueOnce({
+      response: { status: 400, data: { detail: '현재 비밀번호가 올바르지 않습니다.' } },
+    }).mockResolvedValue(undefined)
+    vi.spyOn(browserSession, 'logout').mockResolvedValue(undefined)
+    const wrapper = await mountLogin('/', { mode: 'api', stubs: { AdminOverviewView: true } })
+    await flushPromises()
+    const page = wrapper.get('.admin-profile')
+    expect(page.text()).toContain('010-0000-0001')
+    await button(page, '정보 수정').trigger('click')
+    await page.get('[autocomplete="name"]').setValue('수정 관리자')
+    await page.get('[autocomplete="tel-national"]').setValue('01000000002')
+    await page.get('form').trigger('submit')
+    await flushPromises()
+    expect(patch).toHaveBeenCalledWith('/auth/me', { userName: '수정 관리자', phone: '01000000002' })
+    expect(wrapper.get('.ops-header__profile').text()).toContain('수정 관리자')
+    await button(page, '비밀번호 변경').trigger('click')
+    const form = wrapper.get('.admin-profile--password form')
+    await form.get('[autocomplete="current-password"]').setValue('wrong-password')
+    for (const input of form.findAll('[autocomplete="new-password"]')) await input.setValue('test-new-password')
+    await form.trigger('submit')
+    await flushPromises()
+    expect(form.text()).toContain('현재 비밀번호가 올바르지 않습니다')
+    await form.get('[autocomplete="current-password"]').setValue('test-password')
+    await form.trigger('submit')
+    await flushPromises()
+    expect(post).toHaveBeenLastCalledWith('/auth/me/password', {
+      currentPassword: 'test-password', newPassword: 'test-new-password',
+    })
+    expect(wrapper.get('h1').text()).toBe('로그인')
     wrapper.unmount()
   })
 })
