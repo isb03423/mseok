@@ -60,7 +60,9 @@ public class GpsTrackIngestService {
             }
             return reading;
         }
-        events.publishEvent(new GpsUpdated(reading.vehicleId()));
+        if (gpsTracks.hasActivePlan(reading.vehicleId(), recordedAt)) {
+            events.publishEvent(new GpsUpdated(reading.vehicleId()));
+        }
         return reading;
     }
 }

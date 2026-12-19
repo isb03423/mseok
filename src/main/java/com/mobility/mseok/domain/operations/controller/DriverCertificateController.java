@@ -42,16 +42,10 @@ public class DriverCertificateController {
                 toDate, page, size));
     }
 
-    @Operation(summary = "내 차량의 최근 소독필증 조회 (DRV-04)", description = "선택한 본인 차량의 가장 최근 소독필증을 조회합니다.")
-    @GetMapping("/latest")
-    public ApiResponse<Map<String, Object>> latest(@AuthenticationPrincipal Jwt jwt, @RequestParam long vehicleId) {
-        return ApiResponse.success(certificates.driverDetail(JwtTokenProvider.extractUserId(jwt), vehicleId, true));
-    }
-
     @Operation(summary = "내 소독필증 상세 조회 (DRV-05)", description = "본인 차량의 개별 필증과 소독 시각, 유효기간을 조회합니다.")
     @GetMapping("/{certificateId}")
     public ApiResponse<Map<String, Object>> detail(@AuthenticationPrincipal Jwt jwt, @PathVariable long certificateId) {
         return ApiResponse
-                .success(certificates.driverDetail(JwtTokenProvider.extractUserId(jwt), certificateId, false));
+                .success(certificates.driverDetail(JwtTokenProvider.extractUserId(jwt), certificateId));
     }
 }

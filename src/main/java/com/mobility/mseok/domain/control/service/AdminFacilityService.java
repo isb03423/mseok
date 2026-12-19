@@ -8,7 +8,6 @@ import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.mobility.mseok.domain.control.dto.AdminFacilityDetailResponse;
 import com.mobility.mseok.domain.control.dto.AdminFacilityListResponse;
 import com.mobility.mseok.domain.control.dto.MafraFacilityRecord;
 import com.mobility.mseok.domain.control.repository.AdminFacilityRepository;
@@ -22,7 +21,7 @@ import com.mobility.mseok.global.response.PageInfo;
 import lombok.RequiredArgsConstructor;
 
 /**
- * 방역시설 현황 및 상세 조회 서비스(ADM-09, ADM-10).
+ * 방역시설 현황 조회 서비스(ADM-09).
  */
 @Service
 @RequiredArgsConstructor
@@ -89,14 +88,6 @@ public class AdminFacilityService {
         OffsetDateTime syncedAt = clock.now();
         facilityRepository.replaceMafraCatalog(type, facilities, syncedAt);
         return new SyncResult(facilities.size(), syncedAt);
-    }
-
-    @Transactional(readOnly = true)
-    public AdminFacilityDetailResponse getFacilityDetail(long facilityId) {
-        LocalDate today = clock.today();
-        return facilityRepository.findFacilityDetail(
-                facilityId, clock.startOfDay(today), clock.startOfDay(today.plusDays(1)))
-                .orElseThrow(() -> ControlSupport.notFound("시설을 찾을 수 없습니다."));
     }
 
     public record SyncResult(int facilityCount, OffsetDateTime syncedAt) {

@@ -26,7 +26,7 @@ public class AdminVisitController {
     private final FacilityAccess facilityAccess;
     private final VisitService visitService;
 
-    @Operation(summary = "전국·관할 차량 출입 이력 목록 및 KPI 조회(ADM-05)")
+    @Operation(summary = "전국·관할 차량 출입 이력 목록 및 KPI 조회(ADM-05)", description = "미인식 기록은 제외하며 정정된 번호판을 우선 표시합니다.")
     @PreAuthorize("hasRole('CONTROL_ADMIN')")
     @GetMapping
     public ApiResponse<AdminVisitListResponse> getAdminVisits(

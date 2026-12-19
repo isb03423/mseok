@@ -89,8 +89,8 @@ public class AdminGpsService {
         OffsetDateTime freshThreshold = now.minusMinutes(NO_SIGNAL_THRESHOLD_MINUTES);
 
         AdminGpsRepository.VehicleRealtimeRow state = gpsRepository
-                .findVehicleRealtimeState(vehicleId, freshThreshold)
-                .orElseThrow(() -> ControlSupport.notFound("차량을 찾을 수 없습니다."));
+                .findVehicleRealtimeState(vehicleId, freshThreshold, true)
+                .orElseThrow(() -> ControlSupport.notFound("운행 중인 차량을 찾을 수 없습니다."));
 
         AdminVehicleDetailResponse.RecentDisinfection latestDisinfection = vehicleRepository
                 .findRecentDisinfection(vehicleId, null)
@@ -98,8 +98,12 @@ public class AdminGpsService {
         AdminVehicleDetailResponse.RecentEntry latestEntry = vehicleRepository
                 .findRecentEntry(vehicleId, null)
                 .orElse(null);
+        OffsetDateTime trendStart = now.minusHours(hours);
+        if (state.startedAt().isAfter(trendStart)) {
+            trendStart = state.startedAt();
+        }
         List<AdminGpsVehicleDetailResponse.SpeedPoint> speedTrend = gpsRepository.findSpeedTrend(
-                vehicleId, now.minusHours(hours), now);
+                vehicleId, trendStart, now);
 
         return new AdminGpsVehicleDetailResponse(
                 state.vehicleId(),
@@ -115,13 +119,13 @@ public class AdminGpsService {
                 latestDisinfection,
                 latestEntry,
                 latestDisinfection == null ? null : latestDisinfection.certificateNo(),
-                speedTrend);
+                speedTrend, state.routeFrom(), state.routeTo(), state.startedAt());
     }
 
     @Transactional(readOnly = true)
     public AdminVehicleGpsTracksResponse getVehicleGpsTracks(long vehicleId, String from, String to, String region) {
         AdminGpsRepository.VehicleRealtimeRow state = gpsRepository
-                .findVehicleRealtimeState(vehicleId, clock.now().minusMinutes(NO_SIGNAL_THRESHOLD_MINUTES))
+                .findVehicleRealtimeState(vehicleId, clock.now().minusMinutes(NO_SIGNAL_THRESHOLD_MINUTES), false)
                 .orElseThrow(() -> ControlSupport.notFound("차량을 찾을 수 없습니다."));
 
         ControlSupport.TimeRange timeRange = ControlSupport.parseFlexibleTimeRange(from, to);

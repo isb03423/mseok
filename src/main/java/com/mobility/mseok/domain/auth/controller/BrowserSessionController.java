@@ -15,14 +15,14 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.mobility.mseok.domain.auth.dto.AdminLoginRequest;
-import com.mobility.mseok.domain.auth.dto.DriverIdentityVerifyRequest;
-import com.mobility.mseok.domain.auth.dto.TokenRefreshRequest;
 import com.mobility.mseok.domain.auth.service.AuthService;
 import com.mobility.mseok.domain.auth.service.DriverIdentityAuthService;
 import com.mobility.mseok.global.exception.BusinessException;
 import com.mobility.mseok.global.exception.ErrorCode;
 import com.mobility.mseok.global.response.ApiResponse;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -32,6 +32,7 @@ import lombok.RequiredArgsConstructor;
  * 브라우저의 탭 단위 로그인에 필요한 토큰 재발급 쿠키를 관리한다.
  * 전용 요청 헤더를 요구해 허용된 웹 출처의 JavaScript만 쿠키를 포함해 요청할 수 있게 한다.
  */
+@Tag(name = "브라우저 인증", description = "탭 단위 로그인 및 토큰 재발급 쿠키 관리")
 @RestController
 @RequiredArgsConstructor
 @RequestMapping(path = BrowserSessionController.BASE_PATH + "/{tabId}", headers = "X-Mseok-Browser=1")
@@ -43,6 +44,7 @@ public class BrowserSessionController {
     private final AuthService authService;
     private final DriverIdentityAuthService driverIdentityAuthService;
 
+    @Operation(summary = "관리자 로그인(AUTH-01)")
     @PostMapping("/admin-login")
     public ResponseEntity<ApiResponse<BrowserToken>> login(@PathVariable UUID tabId,
             @Valid @RequestBody AdminLoginRequest request) {
@@ -50,25 +52,27 @@ public class BrowserSessionController {
         return tokenResponse(tabId, result.accessToken(), result.expiresIn(), result.refreshToken());
     }
 
+    @Operation(summary = "운전자 본인인증 확인 및 토큰 발급(AUTH-10)")
     @PostMapping("/driver-verify")
     public ResponseEntity<ApiResponse<BrowserToken>> verifyDriver(@PathVariable UUID tabId,
             @Valid @RequestBody BrowserIdentityRequest request) {
         // 브라우저는 요청 단계에서 발급받은 ID로 포트원 인증과 서버 검증을 모두 진행한다.
-        var result = driverIdentityAuthService.verifyIdentityRequest(
-                new DriverIdentityVerifyRequest(request.authRequestId(), null, null, null));
+        var result = driverIdentityAuthService.verifyIdentityRequest(request.authRequestId());
         return tokenResponse(tabId, result.accessToken(), result.expiresIn(), result.refreshToken());
     }
 
+    @Operation(summary = "액세스 토큰 재발급(AUTH-02)")
     @PostMapping("/refresh")
     public ResponseEntity<ApiResponse<BrowserToken>> refresh(@PathVariable UUID tabId,
             @CookieValue(name = COOKIE_NAME, required = false) String refreshToken) {
         if (refreshToken == null || refreshToken.isBlank()) {
             throw new BusinessException(ErrorCode.INVALID_TOKEN);
         }
-        var result = authService.refreshToken(new TokenRefreshRequest(refreshToken));
+        var result = authService.refreshToken(refreshToken);
         return tokenResponse(tabId, result.accessToken(), result.expiresIn(), result.refreshToken());
     }
 
+    @Operation(summary = "로그아웃(AUTH-03)")
     @PostMapping("/logout")
     public ResponseEntity<Void> logout(@PathVariable UUID tabId,
             @CookieValue(name = COOKIE_NAME, required = false) String refreshToken) {

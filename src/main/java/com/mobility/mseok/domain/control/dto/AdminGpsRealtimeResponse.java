@@ -43,6 +43,9 @@ public record AdminGpsRealtimeResponse(
             BigDecimal latitude,
             BigDecimal longitude,
             BigDecimal currentSpeedKmh,
-            OffsetDateTime lastReceivedAt) {
+            OffsetDateTime lastReceivedAt,
+            String routeFrom,
+            String routeTo,
+            OffsetDateTime startedAt) {
     }
 }

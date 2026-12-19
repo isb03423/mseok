@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
+import java.time.OffsetDateTime;
 import java.util.Map;
 import java.util.Optional;
 
@@ -25,6 +26,13 @@ public class GpsTrackIngestRepository {
         return jdbc.sql("SELECT status FROM vehicle WHERE vehicle_id = :vehicleId FOR UPDATE")
                 .param("vehicleId", vehicleId).query(String.class).optional()
                 .orElseThrow(() -> ControlSupport.notFound("차량을 찾을 수 없습니다."));
+    }
+
+    public boolean hasActivePlan(long vehicleId, OffsetDateTime recordedAt) {
+        return jdbc.sql("""
+                SELECT EXISTS(SELECT 1 FROM driver_travel_plan WHERE vehicle_id = :vehicleId
+                    AND ended_at IS NULL AND started_at <= :recordedAt)
+                """).param("vehicleId", vehicleId).param("recordedAt", recordedAt).query(Boolean.class).single();
     }
 
     public Optional<GpsTrackIngestResponse> findSameReading(Map<String, Object> params) {

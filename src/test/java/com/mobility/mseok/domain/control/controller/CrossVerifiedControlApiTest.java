@@ -138,8 +138,6 @@ class CrossVerifiedControlApiTest {
             ADM-07, GET, /api/admin/gps/realtime/1, CONTROL_ADMIN
             ADM-08, GET, /api/admin/vehicles/1/gps-tracks, CONTROL_ADMIN
             ADM-09, GET, /api/admin/facilities, CONTROL_ADMIN
-            ADM-10, GET, /api/admin/facilities/1, CONTROL_ADMIN
-            ADM-11, GET, /api/admin/disinfection-certificates, CONTROL_ADMIN
             ADM-12, GET, /api/admin/disinfection-certificates/1, CONTROL_ADMIN
             ADM-13, GET, /api/admin/biosecurity-violations/summary, CONTROL_ADMIN
             ADM-14, GET, /api/admin/biosecurity-statistics, CONTROL_ADMIN
@@ -175,7 +173,8 @@ class CrossVerifiedControlApiTest {
         AdminDashboardResponse.Kpi kpi = new AdminDashboardResponse.Kpi(4, 3, 0, 1, 0, 80, 0, 1, 0);
         when(analytics.getAdminDashboard(null, "7D", "ENTRIES"))
                 .thenReturn(
-                        new AdminDashboardResponse(kpi, null, List.of(), null, null, List.of(), List.of(), List.of()));
+                        new AdminDashboardResponse(kpi, null, List.of(), null, List.of(), null, List.of(), List.of(),
+                                List.of()));
 
         mvc.perform(get("/api/admin/dashboard").header(HttpHeaders.AUTHORIZATION, bearer(UserRole.CONTROL_ADMIN)))
                 .andExpect(status().isOk())

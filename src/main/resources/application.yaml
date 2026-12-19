@@ -39,9 +39,8 @@ app:
   gps:
     api-key: ${GPS_API_KEY:}
   auth:
-    # 1단계 외부 본인인증·SMS 미연동 로컬/개발 환경 모의 검증 허용 여부
+    # 1단계 외부 본인인증 미연동 로컬/개발 환경 모의 검증 허용 여부
     mock-identity-enabled: ${AUTH_MOCK_IDENTITY_ENABLED:false}
-    mock-sms-enabled: ${AUTH_MOCK_SMS_ENABLED:false}
   portone:
     api-base-url: ${PORTONE_API_BASE_URL:https://api.portone.io}
     api-secret: ${PORTONE_API_SECRET:}

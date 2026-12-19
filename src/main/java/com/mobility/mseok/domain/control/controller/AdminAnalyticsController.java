@@ -22,7 +22,8 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 
-@Tag(name = "통합관제 현황 및 통계", description = "통합관제 대시보드·방역 미이행 요약·통계 조회(ADM-01, ADM-13, ADM-14)")
+@Tag(name = "통합관제 현황 및 통계", description = "통합관제 대시보드·방역 미이행 요약·통계 조회(ADM-01, ADM-13, ADM-14). "
+        + "미인식 기록은 목록과 출입 집계에서 제외하며 정정된 번호판을 우선 표시합니다.")
 @RestController
 @RequestMapping("/api/admin")
 @RequiredArgsConstructor

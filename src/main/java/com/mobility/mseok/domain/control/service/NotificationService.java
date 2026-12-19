@@ -57,10 +57,8 @@ public class NotificationService {
     public void markAsRead(FacilityAccess.Scope scope, long notificationId) {
         NotificationRepository.NotificationTarget target = notificationRepository.findNotificationTarget(notificationId)
                 .orElseThrow(() -> ControlSupport.notFound("알림을 찾을 수 없습니다."));
-        if (scope.facilityId() != null) {
-            if (target.facilityId() == null || !scope.facilityId().equals(target.facilityId())) {
-                throw new BusinessException(ErrorCode.ACCESS_DENIED);
-            }
+        if (!target.audience().includes(target.facilityId(), scope.facilityId())) {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED);
         }
         notificationRepository.markAsReadIdempotent(notificationId, scope.userId(), clock.now());
     }

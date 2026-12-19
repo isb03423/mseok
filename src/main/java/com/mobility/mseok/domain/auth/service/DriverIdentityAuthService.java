@@ -13,8 +13,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import com.mobility.mseok.domain.auth.dto.DriverIdentityRequestCreate;
 import com.mobility.mseok.domain.auth.dto.DriverIdentityRequestResponse;
-import com.mobility.mseok.domain.auth.dto.DriverIdentityVerifyRequest;
-import com.mobility.mseok.domain.auth.dto.DriverIdentityVerifyResponse;
 import com.mobility.mseok.domain.auth.dto.TokenResponse;
 import com.mobility.mseok.domain.auth.entity.DriverIdentityRequest;
 import com.mobility.mseok.domain.auth.entity.UserAccount;
@@ -74,13 +72,13 @@ public class DriverIdentityAuthService {
                 identityRequest.getExpiresAt());
     }
 
-    public DriverIdentityVerifyResponse verifyIdentityRequest(DriverIdentityVerifyRequest request) {
-        ensurePendingNotExpired(request.authRequestId());
+    public TokenResponse verifyIdentityRequest(String authRequestId) {
+        ensurePendingNotExpired(authRequestId);
 
-        PortOneIdentityClient.VerifiedIdentity identity = resolveIdentity(request);
+        PortOneIdentityClient.VerifiedIdentity identity = resolveIdentity(authRequestId);
 
-        DriverIdentityVerifyResponse response = transactionTemplate
-                .execute(status -> completeVerification(request.authRequestId(), identity));
+        TokenResponse response = transactionTemplate
+                .execute(status -> completeVerification(authRequestId, identity));
         if (response == null) {
             throw new BusinessException(ErrorCode.IDENTITY_VERIFICATION_EXPIRED);
         }
@@ -102,23 +100,15 @@ public class DriverIdentityAuthService {
         }
     }
 
-    private PortOneIdentityClient.VerifiedIdentity resolveIdentity(DriverIdentityVerifyRequest request) {
+    private PortOneIdentityClient.VerifiedIdentity resolveIdentity(String authRequestId) {
         if (!mockIdentityEnabled || portOneIdentityClient.isConfigured()) {
-            if (hasText(request.identityVerificationId())
-                    && !request.authRequestId().equals(request.identityVerificationId().trim())) {
-                throw new BusinessException(ErrorCode.IDENTITY_VERIFICATION_FAILED);
-            }
-            return portOneIdentityClient.fetchVerifiedIdentity(request.authRequestId());
+            return portOneIdentityClient.fetchVerifiedIdentity(authRequestId);
         }
-        // shortcut: 포트원 키 미설정 로컬/테스트 환경에서만 모의 검증을 사용한다.
-        String driverName = hasText(request.driverName()) ? request.driverName().trim() : DEFAULT_MOCK_DRIVER_NAME;
-        String normalizedPhone = hasText(request.phone())
-                ? AuthCryptoSupport.normalizePhone(request.phone())
-                : DEFAULT_MOCK_DRIVER_PHONE;
-        return new PortOneIdentityClient.VerifiedIdentity(driverName, normalizedPhone);
+        // 포트원 키가 없는 모의 인증 환경에서는 기본 테스트 운전자 계정을 사용한다.
+        return new PortOneIdentityClient.VerifiedIdentity(DEFAULT_MOCK_DRIVER_NAME, DEFAULT_MOCK_DRIVER_PHONE);
     }
 
-    private DriverIdentityVerifyResponse completeVerification(String authRequestId,
+    private TokenResponse completeVerification(String authRequestId,
             PortOneIdentityClient.VerifiedIdentity identity) {
         OffsetDateTime now = OffsetDateTime.now(clock);
         DriverIdentityRequest identityRequest = loadPendingRequestOrThrow(authRequestId);
@@ -134,11 +124,7 @@ public class DriverIdentityAuthService {
 
         identityRequest.markVerified(now);
         driver.recordLogin(now);
-        TokenResponse tokens = authService.issueAndPersistTokens(driver, now);
-
-        return new DriverIdentityVerifyResponse(tokens.accessToken(), tokens.refreshToken(), tokens.expiresIn(),
-                new DriverIdentityVerifyResponse.DriverProfile(driver.getUserId(), driver.getUserName(),
-                        AuthCryptoSupport.maskPhone(driver.getPhone())));
+        return authService.issueAndPersistTokens(driver, now);
     }
 
     private DriverIdentityRequest loadPendingRequestOrThrow(String authRequestId) {
@@ -148,10 +134,6 @@ public class DriverIdentityAuthService {
             throw new BusinessException(ErrorCode.IDENTITY_VERIFICATION_EXPIRED);
         }
         return identityRequest;
-    }
-
-    private boolean hasText(String value) {
-        return value != null && !value.isBlank();
     }
 
     private UserAccount findOrCreateDriver(String driverName, String normalizedPhone) {

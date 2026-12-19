@@ -8,10 +8,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.mobility.mseok.domain.auth.dto.AdminLoginRequest;
-import com.mobility.mseok.domain.auth.dto.AdminLoginResponse;
 import com.mobility.mseok.domain.auth.dto.AuthUserResponse;
-import com.mobility.mseok.domain.auth.dto.LogoutRequest;
-import com.mobility.mseok.domain.auth.dto.TokenRefreshRequest;
 import com.mobility.mseok.domain.auth.dto.TokenResponse;
 import com.mobility.mseok.domain.auth.entity.RefreshToken;
 import com.mobility.mseok.domain.auth.entity.UserAccount;
@@ -38,9 +35,9 @@ public class AuthService {
     private final Clock clock;
 
     @Transactional
-    public AdminLoginResponse loginAdmin(AdminLoginRequest request) {
+    public TokenResponse loginAdmin(AdminLoginRequest request) {
         String loginId = request.loginId().trim();
-        UserAccount user = userAccountRepository.findWithFacilityByLoginId(loginId)
+        UserAccount user = userAccountRepository.findLockedByLoginId(loginId)
                 .filter(UserAccount::isAdmin)
                 .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_CREDENTIALS));
 
@@ -53,41 +50,26 @@ public class AuthService {
 
         OffsetDateTime now = OffsetDateTime.now(clock);
         user.recordLogin(now);
-        TokenResponse tokens = issueAndPersistTokens(user, now);
-        return new AdminLoginResponse(tokens.accessToken(), tokens.refreshToken(), tokens.expiresIn(),
-                toUserResponse(user));
+        return issueAndPersistTokens(user, now);
     }
 
     @Transactional
-    public TokenResponse refreshToken(TokenRefreshRequest request) {
-        Long userId = jwtTokenProvider.parseRefreshToken(request.refreshToken());
+    public TokenResponse refreshToken(String refreshToken) {
+        Long userId = jwtTokenProvider.parseRefreshToken(refreshToken);
         OffsetDateTime now = OffsetDateTime.now(clock);
 
-        String tokenHash = AuthCryptoSupport.sha256Hex(request.refreshToken());
-        RefreshToken stored = refreshTokenRepository.findByTokenHash(tokenHash)
-                .filter(token -> token.getUserId().equals(userId) && token.isUsable(now))
+        UserAccount user = userAccountRepository.findLockedByUserId(userId)
+                .filter(UserAccount::isActive)
                 .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_TOKEN));
 
-        UserAccount user = userAccountRepository.findById(userId)
-                .filter(UserAccount::isActive)
+        String tokenHash = AuthCryptoSupport.sha256Hex(refreshToken);
+        RefreshToken stored = refreshTokenRepository.findByTokenHash(tokenHash)
+                .filter(token -> token.getUserId().equals(userId) && token.isUsable(now))
                 .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_TOKEN));
 
         // 토큰 회전: 사용한 Refresh 토큰은 즉시 폐기하고 새 쌍을 발급한다.
         stored.revoke(now);
         return issueAndPersistTokens(user, now);
-    }
-
-    @Transactional
-    public void logout(Long userId, LogoutRequest request) {
-        OffsetDateTime now = OffsetDateTime.now(clock);
-        if (request != null && request.refreshToken() != null && !request.refreshToken().isBlank()) {
-            String tokenHash = AuthCryptoSupport.sha256Hex(request.refreshToken());
-            refreshTokenRepository.findByTokenHash(tokenHash)
-                    .filter(token -> token.getUserId().equals(userId))
-                    .ifPresent(token -> token.revoke(now));
-            return;
-        }
-        refreshTokenRepository.revokeAllActiveByUserId(userId, now);
     }
 
     @Transactional
@@ -118,12 +100,12 @@ public class AuthService {
         return new TokenResponse(accessToken, refreshToken, jwtTokenProvider.accessTokenExpirationSeconds());
     }
 
-    private AuthUserResponse toUserResponse(UserAccount user) {
+    static AuthUserResponse toUserResponse(UserAccount user) {
         Facility facility = user.getFacility();
         Long facilityId = facility != null ? facility.getFacilityId() : null;
         String facilityName = facility != null ? facility.getFacilityName() : null;
         String organizationName = user.getOrganizationName() != null ? user.getOrganizationName() : facilityName;
         return new AuthUserResponse(user.getUserId(), user.getLoginId(), user.getUserName(), user.getRole(), facilityId,
-                facilityName, organizationName);
+                facilityName, organizationName, user.getPhone());
     }
 }

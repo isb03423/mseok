@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.mobility.mseok.domain.control.dto.NotificationListResponse;
 import com.mobility.mseok.domain.control.service.NotificationCreatedEvent;
 import com.mobility.mseok.domain.control.support.ControlClock;
+import com.mobility.mseok.domain.control.support.NotificationAudience;
 import com.mobility.mseok.domain.operations.dto.OperationRequests.GateResult;
 import com.mobility.mseok.domain.operations.dto.OperationRequests.PlateEvent;
 import com.mobility.mseok.domain.operations.dto.OperationRequests.VisitCreate;
@@ -158,9 +159,12 @@ public class VisitCommandService {
                 entry = existing;
             }
         }
+        PlannedRoute plan = plannedRouteAtVisit(entry);
         Map<String, Object> params = fields(entry, request.driverName(), request.driverPhone(),
                 request.speciesOrCargo(),
-                request.routeFrom(), request.routeTo(), request.disinfectionNote(), request.disinfectionZoneType(),
+                request.routeFrom() == null ? plan.from() : request.routeFrom(),
+                request.routeTo() == null ? plan.to() : request.routeTo(),
+                request.disinfectionNote(), request.disinfectionZoneType(),
                 request.regionName());
         params.put("disinfectedAt", request.disinfectedAt());
         params.put("vehicleType", request.vehicleType() == null ? null : request.vehicleType().name());
@@ -192,8 +196,11 @@ public class VisitCommandService {
             plateChanged = !normalizedPlate.equals(state.get("plate_no"));
             applyCorrection(state, actor, normalizedPlate);
         }
+        PlannedRoute plan = plateChanged ? plannedRouteAtVisit(id) : new PlannedRoute(null, null);
         Map<String, Object> params = fields(id, request.driverName(), request.driverPhone(), request.speciesOrCargo(),
-                request.routeFrom(), request.routeTo(), request.disinfectionNote(), request.disinfectionZoneType(),
+                request.routeFrom() == null ? plan.from() : request.routeFrom(),
+                request.routeTo() == null ? plan.to() : request.routeTo(),
+                request.disinfectionNote(), request.disinfectionZoneType(),
                 request.regionName());
         params.put("plateChanged", plateChanged);
         db.update(
@@ -205,7 +212,9 @@ public class VisitCommandService {
                                 LEFT JOIN vehicle v USING (vehicle_id) WHERE e.entry_id = :id)
                                 ELSE vehicle_type END,
                             species_or_cargo = coalesce(:species, species_or_cargo),
-                            route_from = coalesce(:routeFrom, route_from), route_to = coalesce(:routeTo, route_to),
+                            route_from = CASE WHEN :plateChanged THEN :routeFrom
+                                ELSE coalesce(:routeFrom, route_from) END,
+                            route_to = CASE WHEN :plateChanged THEN :routeTo ELSE coalesce(:routeTo, route_to) END,
                             disinfection_note = coalesce(:note, disinfection_note),
                             disinfection_zone_type = coalesce(:zone, disinfection_zone_type), region_name =
                                 coalesce(:region, region_name)
@@ -213,18 +222,6 @@ public class VisitCommandService {
                         """,
                 params);
         return visitResponse(id);
-    }
-
-    @Transactional(readOnly = true)
-    public Map<String, Object> decision(Scope actor, long id) {
-        Map<String, Object> params = new HashMap<>();
-        params.put("id", id);
-        params.put("facility", actor.facilityId());
-        return db.one("""
-                SELECT judgment, judgment_reason AS "judgmentReason", gate_command AS "gateCommand",
-                    policy_id AS "policyId" FROM vehicle_entry
-                WHERE entry_id = :id AND facility_id = coalesce(:facility, facility_id)
-                """, params);
     }
 
     public Map<String, Object> lockVisit(Scope actor, long id) {
@@ -284,7 +281,8 @@ public class VisitCommandService {
     }
 
     private long insertEntry(long recognition, long facility, String plate, OffsetDateTime at, Policy policy) {
-        Map<String, Object> params = judgmentParams(plate, at, policy);
+        String facilityType = facilityType(facility);
+        Map<String, Object> params = judgmentParams(facility, facilityType, plate, at, policy);
         params.put("recognition", recognition);
         params.put("facility", facility);
         params.put("at", at);
@@ -296,33 +294,70 @@ public class VisitCommandService {
                     :disinfection, :judgedAt, :policy, :command, :reviewStatus)
                 RETURNING entry_id
                 """, params).get("entry_id");
-        if ("PENDING".equals(params.get("reviewStatus"))) {
-            notifyViolation(id, facility);
-        }
+        notifyViolation(id, facility, facilityType, (String) params.get("reason"));
         return id;
     }
 
-    private void notifyViolation(long id, long facility) {
+    private String facilityType(long facility) {
+        return (String) db.one("SELECT facility_type FROM facility WHERE facility_id = :id",
+                Map.of("id", facility)).get("facility_type");
+    }
+
+    private void notifyViolation(long id, long facility, String facilityType, String reason) {
+        NotificationAudience audience;
+        String title;
+        String message;
+        if ("UNREGISTERED".equals(reason)) {
+            audience = NotificationAudience.FACILITY;
+            title = "미등록 차량 감지";
+            message = "차량 등록 여부를 확인해 주세요.";
+        } else if (isCheckpoint(facilityType)) {
+            audience = NotificationAudience.CONTROL;
+            switch (reason) {
+                case "NO_RECORD" -> {
+                    title = "소독 이력 없음";
+                    message = "통제시설에서 소독 이력이 없는 차량이 확인되었습니다.";
+                }
+                case "EXPIRED" -> {
+                    title = "소독필증 유효기간 만료";
+                    message = "통제시설에서 소독필증이 만료된 차량이 확인되었습니다.";
+                }
+                case "NO_REDISINFECT_AFTER_RISK" -> {
+                    title = "위험시설 방문 후 재소독 미이행";
+                    message = "재소독 이력 없이 다른 통제시설을 방문한 차량을 확인해 주세요.";
+                }
+                default -> {
+                    return;
+                }
+            }
+        } else {
+            return;
+        }
         OffsetDateTime now = OffsetDateTime.now(clock).withOffsetSameInstant(ControlClock.KST_OFFSET);
-        String title = "방역 이행 확인 요청";
-        String message = "출입 건의 방역 판정을 확인해 주세요.";
         long notificationId = ((Number) db.one(
                 """
                         INSERT INTO notification (facility_id, category, severity, title, message,
-                            target_type, target_id, created_at)
+                            target_type, target_id, created_at, audience)
                         VALUES (:facility, 'VIOLATION', 'WARNING', :title, :message,
-                            'VIOLATION', :id, :now)
+                            'VIOLATION', :id, :now, :audience)
                         RETURNING notification_id
                         """,
-                Map.of("facility", facility, "title", title, "message", message, "id", id, "now", now))
+                Map.of("facility", facility, "title", title, "message", message, "id", id, "now", now,
+                        "audience", audience.name()))
                 .get("notification_id")).longValue();
         eventPublisher.publishEvent(new NotificationCreatedEvent(
                 facility,
                 new NotificationListResponse.Item(
-                        notificationId, "VIOLATION", "WARNING", title, message, "VIOLATION", id, false, now)));
+                        notificationId, "VIOLATION", "WARNING", title, message, "VIOLATION", id, false, now),
+                audience));
     }
 
-    private Map<String, Object> judgmentParams(String plate, OffsetDateTime at, Policy policy) {
+    private boolean isCheckpoint(String facilityType) {
+        return "CHECKPOINT".equals(facilityType) || "LIVESTOCK_FACILITY".equals(facilityType);
+    }
+
+    private Map<String, Object> judgmentParams(long facility, String facilityType, String plate, OffsetDateTime at,
+            Policy policy) {
         Long vehicle = plate == null ? null : db.optional("""
                 SELECT vehicle_id FROM vehicle WHERE plate_no = :plate AND status = 'ACTIVE' AND registered_at <= :at
                 """, Map.of("plate", plate, "at", at), (rs, i) -> rs.getLong(1));
@@ -338,13 +373,18 @@ public class VisitCommandService {
                 ? null
                 : db.optional(
                         """
-                                SELECT entry_id, attempted_at FROM vehicle_entry e JOIN facility f USING (facility_id)
+                                SELECT entry_id, entry_result_at
+                                FROM vehicle_entry e JOIN facility f USING (facility_id)
                                 WHERE e.vehicle_id = :vehicle AND e.entry_result = 'ENTERED' AND
-                                    e.entry_result_at <= :at AND f.is_high_risk
-                                    AND e.attempted_at >= :from AND e.attempted_at < :at
-                                ORDER BY e.attempted_at DESC, e.entry_id DESC LIMIT 1
+                                    e.entry_result_at <= :at
+                                    AND ((:checkpoint AND e.facility_id <> :facility
+                                        AND f.facility_type IN ('CHECKPOINT', 'LIVESTOCK_FACILITY'))
+                                        OR (NOT :checkpoint AND f.is_high_risk))
+                                    AND e.entry_result_at >= :from AND e.attempted_at < :at
+                                ORDER BY e.entry_result_at DESC, e.entry_id DESC LIMIT 1
                                 """,
-                        Map.of("vehicle", vehicle, "at", at, "from", at.minusHours(policy.riskHours())),
+                        Map.of("vehicle", vehicle, "at", at, "from", at.minusHours(policy.riskHours()),
+                                "facility", facility, "checkpoint", isCheckpoint(facilityType)),
                         (rs, i) -> new Risk(rs.getLong(1), rs.getObject(2, OffsetDateTime.class)));
         Long riskId = risk != null && (last == null || !last.completedAt().isAfter(risk.at())) ? risk.id() : null;
         EntryJudgment judgment = EntryJudgment.evaluate(plate, vehicle, at, last, riskId, risk != null);
@@ -372,7 +412,9 @@ public class VisitCommandService {
         }
         OffsetDateTime at = (OffsetDateTime) state.get("attempted_at");
         long id = (Long) state.get("entry_id");
-        Map<String, Object> params = judgmentParams(plate, at, policyAt(at));
+        long facility = (Long) state.get("facility_id");
+        String facilityType = facilityType(facility);
+        Map<String, Object> params = judgmentParams(facility, facilityType, plate, at, policyAt(at));
         params.put("id", id);
         correctRecognition((Long) state.get("recognition_id"), actor.userId(), plate, OffsetDateTime.now(clock));
         db.update("""
@@ -381,8 +423,8 @@ public class VisitCommandService {
                     judged_at = :judgedAt, policy_id = :policy, gate_command = :command, review_status = :reviewStatus
                 WHERE entry_id = :id
                 """, params);
-        if ("NONE".equals(state.get("review_status")) && "PENDING".equals(params.get("reviewStatus"))) {
-            notifyViolation(id, (Long) state.get("facility_id"));
+        if (!params.get("reason").equals(state.get("judgment_reason"))) {
+            notifyViolation(id, facility, facilityType, (String) params.get("reason"));
         }
     }
 
@@ -395,6 +437,19 @@ public class VisitCommandService {
                 UPDATE plate_recognition SET corrected_plate = NULL, corrected_by = NULL, corrected_at = NULL
                 WHERE recognition_id = :id AND recognized_plate = :plate AND corrected_plate IS NOT NULL
                 """, Map.of("id", id, "plate", plate));
+    }
+
+    private PlannedRoute plannedRouteAtVisit(long id) {
+        PlannedRoute plan = db.optional("""
+                SELECT p.route_from, p.route_to FROM vehicle_entry e JOIN driver_travel_plan p USING (vehicle_id)
+                WHERE e.entry_id = :id AND p.started_at <= e.attempted_at
+                    AND (p.ended_at IS NULL OR p.ended_at > e.attempted_at)
+                ORDER BY p.started_at DESC LIMIT 1
+                """, Map.of("id", id), (rs, index) -> new PlannedRoute(rs.getString(1), rs.getString(2)));
+        return plan == null ? new PlannedRoute(null, null) : plan;
+    }
+
+    private record PlannedRoute(String from, String to) {
     }
 
     private Map<String, Object> visitResponse(long id) {

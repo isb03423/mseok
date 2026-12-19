@@ -28,7 +28,7 @@ public class ViolationRepository {
             String reviewStatus, String plateNumber) {
         MapSqlParameterSource params = new MapSqlParameterSource();
         String where = buildViolationWhere(params, facilityId, timeRange, violationType, reviewStatus, plateNumber);
-        String sql = "SELECT COUNT(*) FROM vehicle_entry ve " + where;
+        String sql = "SELECT COUNT(*) FROM vehicle_entry ve " + VisitRepository.RECOGNIZED_PLATE_JOIN + where;
         Long count = jdbc.queryForObject(sql, params, Long.class);
         return count == null ? 0L : count;
     }
@@ -43,13 +43,14 @@ public class ViolationRepository {
         String sql = """
                 SELECT ve.entry_id,
                        ve.attempted_at,
-                       ve.plate_no,
+                       COALESCE(pr.corrected_plate, ve.plate_no, pr.recognized_plate) AS plate_no,
                        COALESCE(v.vehicle_type, vdd.vehicle_type) AS vehicle_type,
                        ve.judgment_reason,
                        ve.judgment,
                        ve.review_status,
                        ve.review_result
                 FROM vehicle_entry ve
+                """ + VisitRepository.RECOGNIZED_PLATE_JOIN + """
                 LEFT JOIN vehicle v ON v.vehicle_id = ve.vehicle_id
                 LEFT JOIN visit_disinfection_draft vdd ON vdd.entry_id = ve.entry_id
                 """ + where + """
@@ -76,6 +77,7 @@ public class ViolationRepository {
                        f.facility_type,
                        ve.vehicle_id,
                        ve.plate_no,
+                       COALESCE(pr.corrected_plate, ve.plate_no, pr.recognized_plate) AS display_plate_no,
                        ve.attempted_at,
                        ve.judgment,
                        ve.judgment_reason,
@@ -88,6 +90,7 @@ public class ViolationRepository {
                        v.vehicle_class,
                        (v.vehicle_id IS NOT NULL AND v.status = 'ACTIVE') AS is_registered
                 FROM vehicle_entry ve
+                JOIN plate_recognition pr ON pr.recognition_id = ve.recognition_id
                 JOIN facility f ON f.facility_id = ve.facility_id
                 LEFT JOIN vehicle v ON v.vehicle_id = ve.vehicle_id
                 LEFT JOIN visit_disinfection_draft vdd ON vdd.entry_id = ve.entry_id
@@ -103,6 +106,7 @@ public class ViolationRepository {
                         rs.getString("facility_type"),
                         ControlSupport.getNullableLong(rs, "vehicle_id"),
                         rs.getString("plate_no"),
+                        rs.getString("display_plate_no"),
                         ControlSupport.toKst(rs, "attempted_at"),
                         rs.getString("judgment"),
                         rs.getString("judgment_reason"),
@@ -310,7 +314,8 @@ public class ViolationRepository {
             params.addValue("reviewStatus", reviewStatus);
         }
         if (plateNumber != null) {
-            where.append(" AND ve.plate_no ILIKE :platePattern ESCAPE '\\'");
+            where.append(" AND COALESCE(pr.corrected_plate, ve.plate_no, pr.recognized_plate)"
+                    + " ILIKE :platePattern ESCAPE '\\'");
             params.addValue("platePattern", "%" + ControlSupport.escapeLike(plateNumber) + "%");
         }
         return where.toString();
@@ -323,6 +328,7 @@ public class ViolationRepository {
             String facilityType,
             Long vehicleId,
             String plateNo,
+            String displayPlateNo,
             OffsetDateTime attemptedAt,
             String judgment,
             String judgmentReason,

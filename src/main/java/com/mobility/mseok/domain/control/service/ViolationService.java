@@ -103,7 +103,7 @@ public class ViolationService {
 
         return new ViolationDetailResponse(
                 header.entryId(),
-                header.plateNo(),
+                header.displayPlateNo(),
                 header.judgment(),
                 header.vehicleClass(),
                 header.vehicleType(),
