@@ -13,6 +13,7 @@ const props = defineProps({
   serverUnreadCount: { type: Number, default: undefined },
   alertsPending: Boolean,
   alertsError: { type: String, default: '' },
+  alertsConnectionMessage: { type: String, default: '' },
   markingAllRead: Boolean,
   alerts: { type: Array, default: () => [] },
 })
@@ -21,6 +22,7 @@ const emit = defineEmits([
   'toggle-popover',
   'close-popover',
   'logout',
+  'open-my-page',
   'retry-alerts',
   'select-alert',
   'read-all-alerts',
@@ -132,6 +134,7 @@ onUnmounted(() => window.clearInterval(clockTimer))
       ref="bellButton"
       type="button"
       aria-label="알림"
+      :title="alertsConnectionMessage || '알림'"
       class="ops-header__bell"
       :aria-expanded="popover === 'alerts'"
       aria-controls="console-alerts"
@@ -177,6 +180,9 @@ onUnmounted(() => window.clearInterval(clockTimer))
           모두 읽음
         </button>
       </div>
+      <p v-if="alertsConnectionMessage" class="ops-alerts__connection" role="status">
+        {{ alertsConnectionMessage }}
+      </p>
       <ApiQueryStatus
         :pending="popover === 'alerts' && alertsPending"
         :error="alertsError"
@@ -217,7 +223,11 @@ onUnmounted(() => window.clearInterval(clockTimer))
     >
       <strong>{{ roleLabel }}</strong>
       <p>{{ account.organization }}</p>
-      <button type="button" @click="emit('logout')">로그아웃</button>
+      <!-- 계정 메뉴의 두 작업을 같은 줄에 놓고 마이페이지 이동은 부모에게 전달합니다. -->
+      <div class="flex items-center justify-between gap-4">
+        <button type="button" @click="emit('logout')">로그아웃</button>
+        <button type="button" @click="emit('open-my-page')">마이페이지</button>
+      </div>
     </div>
   </header>
 </template>

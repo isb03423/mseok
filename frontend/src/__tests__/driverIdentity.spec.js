@@ -46,6 +46,34 @@ async function startFrom(action) {
 }
 
 describe('운전자 PortOne 본인인증', () => {
+    it('이동경로를 선택하면 본인인증 뒤 본인 차량의 운행 경로를 등록하고 종료한다', async () => {
+        const registered = { planId: 7, vehicleId: 2, routeFrom: '합성 출발지', routeTo: '합성 목적지',
+            startedAt: '2026-12-18T12:00:00+09:00' };
+        transport.mockImplementation(async ({ url }) => {
+            if (url === '/auth/driver/identity/requests') return success({ authRequestId });
+            if (url.endsWith('/driver-verify')) return success({ accessToken: 'test-driver-token' });
+            if (url === '/me/vehicles') return success({ vehicles: [{ vehicleId: 2, plateNumber: '00가0000',
+                vehicleType: 'VT01', status: 'ACTIVE' }] });
+            if (url === '/me/travel-plans') return success([]);
+            if (url === '/me/vehicles/2/travel-plan') return success(registered);
+            if (url === '/me/vehicles/2/travel-plan/7/finish') return success(registered);
+            throw new Error(`Unexpected API call: ${url}`);
+        });
+        requestVerification.mockResolvedValue({ identityVerificationId: authRequestId });
+        await startFrom(2);
+        expect(JSON.parse(transport.mock.calls[0][0].data)).toEqual({ serviceType: 'TRAVEL_PLAN' });
+        await view.get('#travel-from').setValue('합성 출발지');
+        await view.get('#travel-to').setValue('합성 목적지');
+        await view.get('form').trigger('submit');
+        await flushPromises();
+        expect(transport.mock.calls.at(-1)[0].url).toBe('/me/vehicles/2/travel-plan');
+        expect(view.get('.driver-travel-plan').text()).toContain('합성 목적지');
+        await view.findAll('button').find((button) => button.text() === '운행 종료').trigger('click');
+        await flushPromises();
+        expect(transport.mock.calls.at(-1)[0].url).toBe('/me/vehicles/2/travel-plan/7/finish');
+        expect(view.find('.driver-travel-plan').exists()).toBe(false);
+    });
+
     it('백엔드가 발급한 요청 ID로 팝업을 열고 브라우저 로그인 후 조회 화면을 연다', async () => {
         requestVerification.mockResolvedValue({ identityVerificationId: authRequestId });
         await startFrom(0);

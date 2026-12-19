@@ -10,7 +10,7 @@ import {
 } from '../api/adminBiosecurityStatsDemo.js'
 import { DISTRICTS_BY_PROVINCE, shortProvinceName } from '../constants/koreanDistricts.js'
 import { isDemoMode } from '../api/client.js'
-import { getData } from '../api/operations.js'
+import { datePart, getData } from '../api/operations.js'
 import { useApiQuery } from '../composables/useApiQuery.js'
 import ApiQueryStatus from '../components/ApiQueryStatus.vue'
 import ConsoleChart from '../components/ConsoleChart.vue'
@@ -28,9 +28,25 @@ const fmtRate = (value) => value.toFixed(1) + '%'
 const periodLabel = computed(
   () => BIOSECURITY_PERIODS.find((item) => item.id === period.value).label,
 )
-// 기간별 이행률은 백엔드에서 계산한 비율을 사용합니다. 집계 건수에서 비율을 역산하지 않습니다.
+// 시연처럼 일·주별 7개 구간, 월별 12개 구간을 실제 KST 조회 기간으로 요청합니다.
+function statisticsRange(granularity) {
+  const toDate = datePart(new Date())
+  const from = new Date(toDate + 'T00:00:00Z')
+  if (granularity === 'monthly') {
+    from.setUTCDate(1)
+    from.setUTCMonth(from.getUTCMonth() - 11)
+  } else if (granularity === 'weekly') {
+    const daysSinceMonday = (from.getUTCDay() + 6) % 7
+    from.setUTCDate(from.getUTCDate() - daysSinceMonday - 42)
+  } else {
+    from.setUTCDate(from.getUTCDate() - 6)
+  }
+  return { fromDate: from.toISOString().slice(0, 10), toDate }
+}
+
 const report = useApiQuery(() => !demoMode && ({
   granularity: period.value.toUpperCase(), region: shortProvinceName(region.value),
+  ...statisticsRange(period.value),
 }), (params, signal) => getData('/admin/biosecurity-statistics', params, signal))
 
 function summarize(rows) {
@@ -64,8 +80,9 @@ const hasRegionData = computed(() =>
   demoMode ? records.value.some((record) => filteredRows(record.regions).length)
     : Boolean(report.data.value?.kpi.entryCount || report.data.value?.kpi.certificateCount),
 )
-// 로딩 중에는 통계 카드와 차트 틀을 유지해 모달 뒤 화면이 비어 보이지 않게 합니다.
-const showStatsBody = computed(() => hasRegionData.value || (!demoMode && report.pending.value))
+// API 응답이 비어 있거나 실패해도 같은 통계 카드와 지역 표의 틀을 유지합니다.
+const showStatsBody = computed(() => !demoMode || hasRegionData.value)
+const waitingForData = computed(() => !demoMode && !report.data.value)
 const trend = computed(() =>
   !demoMode ? report.data.value?.periodTrend.map((point) => ({
     label: point.period, entries: point.entryCount, certificates: point.certificateCount, rate: point.complianceRate,
@@ -78,11 +95,12 @@ const latestRegions = computed(() => filteredRows(records.value.at(-1)?.regions 
 // 시·도는 한 행씩 표시하고, 세로로 길어지지 않도록 여섯 지역씩 가로로 나눕니다.
 const regionalGroups = computed(() => {
   const latestByProvince = new Map(latestRegions.value.map((row) => [provinceOf(row), row]))
-  const rows = !demoMode ? report.data.value?.regionStats.map((item) => ({
+  const serverRows = report.data.value?.regionStats.map((item) => ({
     province: item.region, row: { entries: item.entryCount, certificates: item.certificateCount, rate: item.complianceRate },
-  })) ?? [] : (region.value ? [region.value] : provinces).map((province) => ({
+  })) ?? []
+  const rows = !demoMode && serverRows.length ? serverRows : (region.value ? [region.value] : provinces).map((province) => ({
     province,
-    row: latestByProvince.get(province),
+    row: demoMode ? latestByProvince.get(province) : undefined,
   }))
   const groupSize = 6
   return Array.from({ length: Math.ceil(rows.length / groupSize) }, (_, index) =>
@@ -102,7 +120,7 @@ const latest = computed(() => {
 const latestLabel = computed(() => demoMode ? records.value.at(-1)?.label ?? '' : periodLabel.value)
 
 const kpis = computed(() => {
-  const loadingEmpty = !demoMode && !report.data.value
+  const loadingEmpty = waitingForData.value
   return [
     { label: '차량 출입', value: loadingEmpty ? '—' : fmt(latest.value.entries), unit: '건' },
     { label: '소독필증 발급', value: loadingEmpty ? '—' : fmt(latest.value.certificates), unit: '건' },
@@ -127,6 +145,13 @@ const tooltipStyle = {
   borderColor: 'var(--auth-border)',
   textStyle: { color: 'var(--auth-label)' },
 }
+// 축은 시연과 같은 간결한 날짜 형식으로 표시하고 툴팁에는 서버의 전체 기간을 유지합니다.
+function axisPeriodLabel(value) {
+  if (/^\d{4}-\d{2}$/.test(value)) return Number(value.slice(5)) + '월'
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value.slice(5).replace('-', '/')
+  return value
+}
+
 const axesOption = computed(() => ({
   animation: false,
   textStyle: { color: 'var(--auth-label)' },
@@ -135,7 +160,7 @@ const axesOption = computed(() => ({
   xAxis: {
     type: 'category',
     data: trend.value.map((row) => row.label),
-    axisLabel: { interval: 'auto', hideOverlap: true },
+    axisLabel: { interval: 'auto', hideOverlap: true, formatter: axisPeriodLabel },
     axisTick: { show: false },
   },
 }))
@@ -180,7 +205,7 @@ const barOption = computed(() => {
 
 // 이행률 최솟값에 맞춰 100%까지 4등분되는 눈금 간격을 사용해 90%·100% 라벨 겹침을 방지합니다.
 const rateAxisRange = computed(() => {
-  const lowest = Math.min(100, ...trend.value.map(compliance))
+  const lowest = trend.value.length ? Math.min(100, ...trend.value.map(compliance)) : 0
   if (lowest >= 96) return { min: 96, max: 100, interval: 1 }
   if (lowest >= 80) return { min: 80, max: 100, interval: 5 }
   return { min: 0, max: 100, interval: 25 }
@@ -263,7 +288,7 @@ const donutOption = computed(() => {
 
     <!-- 최신 집계 구간의 네 지표를 표시합니다. 막대와 선은 그 구간까지의 전체 추이를 그립니다. -->
     <ApiQueryStatus :pending="report.pending.value" :error="report.error.value" @retry="report.retry" />
-    <p v-if="!hasRegionData && !report.pending.value && !report.error.value" class="overview-card biosecurity-stats__empty" role="status">
+    <p v-if="!hasRegionData && !report.pending.value && !report.error.value" class="biosecurity-stats__empty" :class="demoMode ? 'overview-card' : 'biosecurity-stats__empty--inline'" role="status">
       선택한 조건의 방역통계 데이터가 없습니다.
     </p>
     <div v-if="showStatsBody" class="biosecurity-stats__kpis" :aria-label="'요약 집계 ' + latestLabel">
@@ -308,7 +333,7 @@ const donutOption = computed(() => {
               aria-hidden="true"
             />
             <div class="biosecurity-stats__donut-center">
-              <strong>{{ fmtRate(compliance(latest)) }}</strong
+              <strong>{{ waitingForData ? '—' : fmtRate(compliance(latest)) }}</strong
               ><span>이행률</span>
             </div>
           </div>
@@ -319,7 +344,7 @@ const donutOption = computed(() => {
               :class="'biosecurity-tone--' + slice.tone"
             >
               <i aria-hidden="true"></i><span>{{ slice.label }}</span
-              ><strong>{{ fmtRate(slice.rate) }}</strong>
+              ><strong>{{ waitingForData ? '—' : fmtRate(slice.rate) }}</strong>
             </li>
           </ul>
         </div>

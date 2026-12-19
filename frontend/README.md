@@ -53,13 +53,15 @@ npm run dev:mock
 
 이동 경로 시연은 백엔드 로컬 DB에 `scripts/seed-gps-routes.sql`을 적용한 뒤 통합관리자 화면의 차량 이동 경로 조회에서 `가상경로`를 검색합니다. 시드 실행일(KST)과 해당 차량을 선택하면 경로를 볼 수 있습니다.
 
-#### 실제 휴대전화로 운전자 본인인증 테스트
+#### 실제 휴대전화로 운전자 및 관리자 본인인증 테스트
 
 1. PortOne 관리자콘솔의 **결제 연동 → 연동 정보 → 채널 관리**에서 **테스트 연동 → KG이니시스 → 본인인증 통합인증** 채널을 추가합니다. 테스트 MID로 `MIIiasTest`를 선택하고 같은 상점의 **Store ID**와 **채널 키**를 확인합니다. [KG이니시스 테스트 채널 설정](https://help.portone.io/content/inicis)
 2. 프론트엔드 `.env.local`에 `VITE_PORTONE_STORE_ID`, `VITE_PORTONE_CHANNEL_KEY`, `VITE_API_MODE=api`, `VITE_MOCK_DRIVER_IDENTITY=false`를 설정한 뒤 `npm run dev`를 다시 실행합니다.
 3. 백엔드 `.env`에 같은 상점의 `PORTONE_STORE_ID`, `PORTONE_API_SECRET`, `AUTH_MOCK_IDENTITY_ENABLED=false`를 설정합니다. 백엔드 설정을 바꾼 경우 `bootRun`을 다시 실행합니다. **V2 API Secret은 백엔드 `.env`에만** 저장합니다. [PortOne V2 API 인증](https://developers.portone.io/api/rest-v2/overview?v=v2)
 4. [운전자 서비스](http://localhost:5173/driver)에서 **소독필증 조회** 또는 **차량 등록**을 고르고 **본인인증 시작**을 누릅니다. 인증창에서 지원되는 수단을 선택해 본인 명의 휴대전화로 완료합니다. 이름, 생년월일, 인증번호 등 요청받은 값은 인증창에 직접 입력합니다.
 5. 요청한 화면이 열리면 서버 검증과 세션 발급이 완료된 것입니다. 처음 인증한 전화번호에 연결된 차량이 없으면 소독필증 조회 화면에서 미등록 안내가 표시됩니다. 로그아웃한 뒤 다른 서비스를 선택하면 새 인증을 테스트할 수 있습니다.
+
+관리자는 로그인 화면의 **비밀번호 찾기 → 아이디 입력 → 본인인증 시작**에서 같은 KG이니시스 채널을 사용합니다. 계정에 등록된 이름·휴대전화 번호가 실제 인증 결과와 일치하면 새 비밀번호를 설정할 수 있습니다. 관리자 재설정에는 V14 DB 마이그레이션을 적용한 백엔드가 필요합니다.
 
 휴대전화 브라우저로 직접 접속할 때는 기기에서 접근 가능한 HTTPS 주소를 사용합니다. 인증 후 같은 브라우저 탭의 접속 주소로 복귀합니다. [PortOne 본인인증 연동 안내](https://developers.portone.io/opi/ko/extra/identity-verification/readme-v2?v=v2)
 

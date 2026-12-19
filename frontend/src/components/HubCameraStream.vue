@@ -1,12 +1,13 @@
 <script setup>
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { Video } from 'lucide-vue-next'
 import { api, apiMessage } from '../api/client.js'
 import { getData, postData } from '../api/operations.js'
 import { useApiQuery } from '../composables/useApiQuery.js'
 import ApiQueryStatus from './ApiQueryStatus.vue'
 import { showToast } from '../utils/feedback.js';
 
-const props = defineProps({ facilityId: Number, preview: String, recognitionBlocked: Boolean })
+const props = defineProps({ facilityId: Number, preview: String, recognitionBlocked: Boolean, recordTime: String })
 const emit = defineEmits(['recognized'])
 const recognizing = defineModel('recognizing', { type: Boolean, default: false })
 const opened = ref(false)
@@ -19,6 +20,8 @@ const connecting = ref(false)
 let recognitionRequest
 const cameras = useApiQuery(() => opened.value, (_, signal) =>
   getData('/hub/camera-streams', { facilityId: props.facilityId }, signal))
+const cameraName = computed(() => cameras.data.value?.cameras.find((camera) => camera.cameraId === cameraId.value)?.cameraName)
+const cameraStatus = computed(() => stream.value ? '현장 영상' : props.preview ? '인식 이미지' : '연결 대기')
 
 function closeStream() {
   // 화면에서 이미지를 내리기 전에 주소를 비워 브라우저의 원본 수신을 끊습니다.
@@ -119,17 +122,18 @@ async function recognizePlate() {
     const result = response.data
     switch (result.recognitionStatus) {
       case 'NO_FRAME':
-        showToast('수신된 영상이 없습니다. 영상이 나오면 다시 눌러 주세요.', 'warning')
+        showToast('수신된 영상이 없습니다. 영상이 나오면 다시 눌러 주세요.', 'warning', { dedupeWithEvent: false })
         break
       case 'BUSY':
-        showToast('카메라에서 번호판을 인식 중입니다. 잠시 후 다시 눌러 주세요.', 'warning')
+        showToast('카메라에서 번호판을 인식 중입니다. 잠시 후 다시 눌러 주세요.', 'warning', { dedupeWithEvent: false })
         break
       default:
         emit('recognized', result)
-        if (!result.plateNumber) {
-          showToast('번호판 글자를 읽지 못했습니다. 위치를 조정해 다시 시도하거나 직접 입력해 주세요.', 'warning')
+        if (!result.plateNumber || result.recognitionStatus === 'FAIL') {
+          showToast('번호판 글자를 읽지 못했습니다. 위치를 조정해 다시 시도하거나 직접 입력해 주세요.', 'warning',
+            { dedupeWithEvent: false })
         } else if (result.recognitionStatus === 'LOW_CONFIDENCE') {
-          showToast('인식된 번호를 확인하고 필요하면 정정해 주세요.', 'warning')
+          showToast('인식된 번호를 확인하고 필요하면 정정해 주세요.', 'warning', { dedupeWithEvent: false })
         }
     }
   } catch (error) {
@@ -144,37 +148,50 @@ async function recognizePlate() {
 </script>
 
 <template>
-  <div class="p-4 flex flex-col gap-3">
-    <!-- MJPEG 주소를 이미지에 연결하면 수신한 프레임이 계속 갱신됩니다. -->
-    <div v-if="stream" class="relative">
-      <img ref="mjpegImage" :src="stream" class="w-full" alt="현장 실시간 영상" @error="reportPlaybackError" />
-      <div class="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
-        <span v-for="(box, index) in overlayBoxes" :key="index" class="hub-plate__detection-box"
-          data-plate-box :style="box"></span>
+  <div class="hub-camera-stream">
+    <!-- 영상이 카메라 카드의 중앙을 채우고 연결 작업은 하단에 모읍니다. -->
+    <div class="hub-camera-stream__viewport">
+      <div v-if="stream" class="hub-camera-stream__image">
+        <img ref="mjpegImage" :src="stream" alt="현장 실시간 영상" @error="reportPlaybackError" />
+        <div class="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+          <span v-for="(box, index) in overlayBoxes" :key="index" class="hub-plate__detection-box"
+            data-plate-box :style="box"></span>
+        </div>
       </div>
+      <div v-else-if="preview" class="hub-camera-stream__image">
+        <img :src="preview" alt="선택한 번호판 인식 기록의 이미지" />
+      </div>
+      <div v-else class="hub-camera-stream__empty">
+        <Video :size="32" aria-hidden="true" />
+        <p>현장 카메라를 연결해 주세요.</p>
+      </div>
+      <time v-if="recordTime" class="hub-plate__camera-time">{{ recordTime }}</time>
     </div>
-    <img v-else-if="preview" :src="preview" alt="선택한 번호판 인식 기록의 이미지" />
-    <button v-if="!opened" type="button" class="hub-plate__detail-button" @click="opened = true">카메라 조회</button>
-    <div v-else-if="cameras.data.value?.cameras.length" class="flex flex-wrap gap-2">
-      <select v-model="cameraId" :disabled="connecting || recognizing" aria-label="현장 카메라" @change="closeStream">
-        <option value="">카메라 선택</option>
-        <option v-for="camera in cameras.data.value.cameras" :key="camera.cameraId" :value="camera.cameraId">
-          {{ camera.cameraName }}
-        </option>
-      </select>
-      <button type="button" class="hub-plate__detail-button" :disabled="!cameraId || connecting || recognizing" @click="openStream">
-        영상 연결
-      </button>
-      <button v-if="stream" type="button" class="hub-plate__detail-button" :disabled="recognizing" @click="closeStream">
-        영상 닫기
-      </button>
-      <button v-if="overlayUrl" type="button" class="hub-plate__detail-button"
-        :disabled="recognizing || recognitionBlocked" :aria-busy="recognizing" @click="recognizePlate">
-        {{ recognizing ? '번호판 인식 중…' : '번호판 인식' }}
-      </button>
+    <div class="hub-plate__camera-label" :class="{ 'hub-plate__camera-label--waiting': !stream }">
+      <span aria-hidden="true"></span>{{ cameraStatus }}<template v-if="stream && cameraName"><b>|</b>{{ cameraName }}</template>
     </div>
-    <p v-else-if="cameras.data.value">등록된 카메라가 없습니다.</p>
-    <!-- 카메라 목록을 읽은 뒤에 실제 연결을 요청하는 동안에도 같은 아이콘을 표시합니다. -->
+    <div class="hub-camera-stream__toolbar">
+      <button v-if="!opened" type="button" class="hub-plate__detail-button" @click="opened = true">카메라 조회</button>
+      <template v-else-if="cameras.data.value?.cameras.length">
+        <select v-model="cameraId" :disabled="connecting || recognizing" aria-label="현장 카메라" @change="closeStream">
+          <option value="">카메라 선택</option>
+          <option v-for="camera in cameras.data.value.cameras" :key="camera.cameraId" :value="camera.cameraId">
+            {{ camera.cameraName }}
+          </option>
+        </select>
+        <button type="button" class="hub-plate__detail-button" :disabled="!cameraId || connecting || recognizing" @click="openStream">
+          영상 연결
+        </button>
+        <button v-if="stream" type="button" class="hub-plate__detail-button" :disabled="recognizing" @click="closeStream">
+          영상 닫기
+        </button>
+        <button v-if="overlayUrl" type="button" class="hub-plate__detail-button"
+          :disabled="recognizing || recognitionBlocked" :aria-busy="recognizing" @click="recognizePlate">
+          {{ recognizing ? '번호판 인식 중…' : '번호판 인식' }}
+        </button>
+      </template>
+      <p v-else-if="cameras.data.value">등록된 카메라가 없습니다.</p>
+    </div>
     <ApiQueryStatus :pending="connecting" label="현장 영상 연결 중" />
     <ApiQueryStatus :pending="cameras.pending.value" :error="cameras.error.value" @retry="cameras.retry" />
   </div>

@@ -17,6 +17,8 @@ import AdminConsoleHeader from '../components/AdminConsoleHeader.vue'
 import AdminConsoleSidebar from '../components/AdminConsoleSidebar.vue'
 // 통합 관리자 종합현황도 콘솔 안에서 열리는 화면이므로 views에서 가져옵니다.
 import AdminOverviewView from '../views/AdminOverviewView.vue'
+import AdminMyPage from '../views/AdminMyPage.vue'
+import AdminUserManagementView from '../views/AdminUserManagementView.vue'
 // 거점 종합현황은 콘솔 레이아웃 안에서 열리는 화면이며, 화면 코드는 views에 둡니다.
 import HubOverviewView from '../views/HubOverviewView.vue'
 import AdminVehicleRegistration from '../components/AdminVehicleRegistration.vue'
@@ -43,8 +45,13 @@ const HubEquipmentMonitoringView = defineAsyncComponent({
 const SHOW_HUB_OVERVIEW_EQUIPMENT = false
 
 // 로그인 화면이 전달한 계정으로 역할을 구분합니다. 자식이 보낸 로그아웃 이벤트는 로그인 화면에 전달합니다.
-const props = defineProps({ account: { type: Object, required: true } })
-const emit = defineEmits(['logout'])
+const props = defineProps({
+  account: { type: Object, required: true },
+  profileSaveError: { type: String, default: '' },
+  profileBusy: Boolean,
+  userManagement: { type: Object, default: null },
+})
+const emit = defineEmits(['logout', 'save-profile', 'change-profile-password', 'clear-profile-error'])
 const demoMode = isDemoMode()
 const isHub = computed(() => ['HUB_ADMIN', '거점소독시설 관리자'].includes(props.account.role))
 const groups = computed(() => (isHub.value ? HUB_MENUS : ADMIN_MENUS))
@@ -52,6 +59,8 @@ const roleLabel = computed(() => (isHub.value ? '거점소독시설 관리자' :
 
 // shallowRef는 선택한 메뉴 객체를 그대로 보관합니다. 사이드바는 같은 객체인지 비교해 선택 표시를 합니다.
 const overview = { label: '종합현황' }
+// 마이페이지는 두 역할의 헤더에서만 진입하는 공통 화면입니다.
+const myPage = { label: '마이페이지' }
 // 2차 개발에서 상세보기와 알림을 연결할 수 있도록 모니터링 화면을 유지합니다.
 const hubEquipmentPage = { label: '소독설비 모니터링' }
 const selected = shallowRef(overview)
@@ -65,7 +74,7 @@ const dashboard = useApiQuery(() => !demoMode && showOverview.value, (_, signal)
   loadDashboard(isHub.value, {}, signal),
 )
 const notifications = useApiQuery(() => !demoMode, (_, signal) => loadNotifications({ size: 10 }, signal))
-const { stop: stopNotificationStream } = useNotificationStream({
+const { stop: stopNotificationStream, connectionMessage: alertsConnectionMessage } = useNotificationStream({
   enabled: () => !demoMode,
   notifications,
   onSelectAlert: openAlertTarget,
@@ -112,7 +121,7 @@ const hubDashboard = computed(() => {
       { label: '확인 필요', count: counts.needsCheckCount, color: 'retry' },
       { label: '소독 미이행', count: counts.unfulfilledCount, color: 'failed' },
     ],
-    hourly: hourlyTrend.map(({ hour, entryCount }) => ({ hour: hour + '시', count: entryCount })),
+    hourly: hourlyTrend.map(({ hour, entryCount }) => ({ hour: String(hour).padStart(2, '0') + '시', count: entryCount })),
     equipment: equipment.data.value?.equipments.map((item) => ({
       id: item.equipmentId,
       name: item.name,
@@ -127,13 +136,15 @@ const hubDashboard = computed(() => {
     })) ?? [],
     recent: recentDisinfections.map((item) => ({
       id: item.disinfectionId, plate: item.plateNumber, time: displayDateTime(item.completedAt),
-      kind: vehicleTypes[item.vehicleType] ?? item.vehicleType ?? '—', status: '소독 완료',
-      certificate: item.certificateNo ?? '미발급',
+      kind: vehicleTypes[item.vehicleType] ?? item.vehicleType ?? '—', status: '완료',
+      certificate: item.certificateNo ? '발급완료' : '미발급',
+      certificateNo: item.certificateNo,
     })),
     suspects: recentViolations.map((item) => ({
       id: item.violationId, plate: item.plateNumber ?? '—', time: displayDateTime(item.detectedAt),
       reason: violationLabels[item.violationType] ?? item.violationType ?? '—',
-      status: reviewLabels[item.reviewStatus] ?? '확인 필요', tone: item.reviewStatus === 'DONE' ? 'normal' : 'retry',
+      status: reviewLabels[item.reviewStatus] ?? '확인 필요',
+      tone: ({ PENDING: 'failed', IN_PROGRESS: 'retry', DONE: 'normal' })[item.reviewStatus] ?? 'failed',
     })),
   }
 })
@@ -169,9 +180,12 @@ const showBiosecurityStats = computed(
   () => !isHub.value && selected.value.api === 'GET /api/admin/biosecurity-statistics',
 )
 
+// 사용자 관리는 통합 관리자 역할에서만 표시합니다.
+const showUserManagement = computed(() => !isHub.value && selected.value.label === '사용자 관리')
+
 // 번호판 인식은 담당 시설의 인식 기록을 보는 거점 관리자 업무 화면입니다.
 const showHubPlateRecognition = computed(
-  () => isHub.value && selected.value.api === 'GET /api/hub/plate-recognitions',
+  () => isHub.value && selected.value.api === 'GET /api/hub/plate-events',
 )
 
 // 같은 방역 미이행 조회 경로라도 거점 계정에는 시설 관제와 조치 화면을 보여 줍니다.
@@ -235,6 +249,7 @@ const pageTitle = computed(() =>
 
 function findPageByLabel(label) {
     if (!label || label === overview.label) return overview;
+    if (label === myPage.label) return myPage;
     // 알림을 눌러도 읽음만 처리하고, 저장된 직전 화면으로도 모니터링을 열지 않습니다.
     if (SHOW_HUB_OVERVIEW_EQUIPMENT && isHub.value && label === hubEquipmentPage.label) return hubEquipmentPage;
     return groups.value.flatMap((group) => group.children ?? [group]).find((item) => item.label === label);
@@ -409,6 +424,7 @@ function togglePopover(name) {
         :server-unread-count="notifications.data.value?.unreadCount"
         :alerts-pending="notifications.pending.value"
         :alerts-error="notifications.error.value"
+        :alerts-connection-message="alertsConnectionMessage"
         :marking-all-read="markingAllRead"
         @retry-alerts="notifications.retry"
         @select-alert="openAlertTarget"
@@ -417,6 +433,7 @@ function togglePopover(name) {
         @toggle-popover="togglePopover"
         @close-popover="popover = ''"
         @logout="handleLogout"
+        @open-my-page="openPage(myPage)"
       />
 
       <!-- 헤더와 사이드바는 공유하고, 현재 메뉴와 계정에 따라 본문만 교체합니다. -->
@@ -433,6 +450,7 @@ function togglePopover(name) {
             showCheckpoints ||
             showAdminViolations ||
             showBiosecurityStats ||
+            showUserManagement ||
             showHubPlateRecognition ||
             showHubDetections,
         }"
@@ -455,7 +473,7 @@ function togglePopover(name) {
           @retry="dashboard.retry"
         />
         <HubOverviewView
-          v-if="showHubOverview && (demoMode || dashboard.data.value || dashboard.pending.value)"
+          v-if="showHubOverview"
           :data="hubDashboard"
           :loading="!demoMode && !dashboard.data.value"
           :show-equipment-status="SHOW_HUB_OVERVIEW_EQUIPMENT"
@@ -463,7 +481,7 @@ function togglePopover(name) {
           @open-section="openOverviewSection"
         />
         <AdminOverviewView
-          v-else-if="showOverview && (demoMode || dashboard.data.value || dashboard.pending.value)"
+          v-else-if="showOverview"
           :data="dashboard.data.value"
           :loading="!demoMode && !dashboard.data.value"
           @open-section="openOverviewSection"
@@ -476,6 +494,22 @@ function togglePopover(name) {
         <AdminCheckpointsView v-else-if="showCheckpoints" />
         <AdminViolationsView v-else-if="showAdminViolations" />
         <AdminBiosecurityStatsView v-else-if="showBiosecurityStats" />
+        <AdminUserManagementView
+          v-else-if="showUserManagement"
+          :management="userManagement"
+          :account-id="account.id"
+        />
+        <!-- 마이페이지는 로그인 계정만 수정하도록 인증 화면에 저장을 요청합니다. -->
+        <AdminMyPage
+          v-else-if="selected === myPage"
+          :account="account"
+          :role-label="roleLabel"
+          :save-error="profileSaveError"
+          :busy="profileBusy"
+          @save="emit('save-profile', $event)"
+          @change-password="emit('change-profile-password', $event)"
+          @clear-error="emit('clear-profile-error')"
+        />
         <!-- 로그인한 계정의 소속 시설을 필증 작성 화면으로 전달합니다. -->
         <HubPlateRecognitionView
           v-else-if="showHubPlateRecognition"

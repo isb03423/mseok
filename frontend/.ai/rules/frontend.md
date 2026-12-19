@@ -177,7 +177,7 @@
 | HTTP 통신 | Axios |
 | 날짜 처리 | Day.js |
 | 지도 | Kakao Maps JavaScript API |
-| 차트 | Apache ECharts + Vue ECharts |
+| 차트 | Vue ECharts (Apache ECharts 기반) |
 | UI | Element Plus |
 | 아이콘 | Lucide (lucide-vue-next 등 실제 설치 패키지 확인) |
 | 스타일 | CSS 기본 + SCSS 선택적 사용 |
@@ -400,10 +400,12 @@ page, page-title, search-panel, table-panel은 공통 CSS에서 관리하고 fle
 | 라이브러리 | 적용 목적 |
 | --- | --- |
 | Kakao Maps | 실시간 차량 위치, GPS 이동 경로(Polyline), 시설 위치·진입 범위 |
-| Apache ECharts + Vue ECharts | 통계, 센서 데이터 및 예지보전 차트 |
+| Vue ECharts (Apache ECharts 기반) | 통계, 센서 데이터 및 예지보전 차트 |
 | Element Plus | 테이블, 입력 양식, 팝업, 알림 등 |
 | Lucide | 공통 아이콘 |
 | UnoCSS | 레이아웃, 간격 조정 |
+
+통계 및 센서 데이터 등 모든 차트는 Vue ECharts로 구현하고 공통 차트 컴포넌트(`src/components/ConsoleChart.vue`)를 재사용한다. 기존 SVG·Canvas 직접 구현 차트도 공통 차트 컴포넌트로 통일한다. Apache ECharts는 Vue ECharts의 차트 엔진으로 함께 사용한다.
 
 | 항목 | 적용 기준 |
 | --- | --- |
@@ -474,7 +476,7 @@ GPS 좌표 사이의 선은 실제 도로 경로를 보장하지 않는다. 방�
 | Vue | [Vue Style Guide](https://vuejs.org/style-guide/) |
 | JavaScript | [Airbnb JavaScript Style Guide](https://github.com/airbnb/javascript) |
 | 지도 | [Kakao Maps](https://apis.map.kakao.com/web/) |
-| 차트 | [Apache ECharts](https://echarts.apache.org/) |
+| 차트 | [Vue ECharts](https://github.com/ecomfe/vue-echarts) / [Apache ECharts](https://echarts.apache.org/) |
 | UI | [Element Plus](https://element-plus.org/) |
 | 아이콘 | [Lucide](https://lucide.dev/) |
 | 유틸리티 CSS | [UnoCSS](https://unocss.dev/) |

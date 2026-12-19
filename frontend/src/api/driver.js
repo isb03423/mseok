@@ -39,3 +39,7 @@ export async function loadDriverCertificate(id, signal) {
 }
 
 export const registerDriverVehicle = (payload) => postData('/me/vehicles', payload);
+
+export const loadTravelPlans = (signal) => getData('/me/travel-plans', {}, signal);
+export const startTravelPlan = (vehicleId, payload) => postData(`/me/vehicles/${vehicleId}/travel-plan`, payload);
+export const finishTravelPlan = (vehicleId, planId) => postData(`/me/vehicles/${vehicleId}/travel-plan/${planId}/finish`, {});

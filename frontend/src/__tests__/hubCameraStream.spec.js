@@ -4,6 +4,7 @@ import { expect, it, vi } from 'vitest';
 import { api } from '../api/client.js';
 import { getData, postData } from '../api/operations.js';
 import HubCameraStream from '../components/HubCameraStream.vue';
+import * as feedback from '../utils/feedback.js';
 
 vi.mock('../api/operations.js', () => ({ getData: vi.fn(), postData: vi.fn() }));
 vi.mock('../api/client.js', () => ({ api: { post: vi.fn() }, apiMessage: vi.fn() }));
@@ -73,6 +74,25 @@ it('MJPEG 영상 위에 YOLO 좌표를 표시하고 버튼으로만 번호판을
         await flushPromises();
         expect(screen.emitted('recognized')).toEqual([[result]]);
         expect(recognize.element.disabled).toBe(false);
+
+        const toast = vi.spyOn(feedback, 'showToast').mockImplementation(() => {});
+        try {
+            const failure = { recognitionId: 18, recognitionStatus: 'FAIL', plateNumber: null };
+            vi.mocked(api.post).mockResolvedValue({ data: failure });
+            await recognize.trigger('click');
+            await flushPromises();
+            expect(toast).toHaveBeenLastCalledWith(expect.stringContaining('읽지 못했습니다'), 'warning',
+                { dedupeWithEvent: false });
+            const uncertain = { recognitionId: 19, recognitionStatus: 'LOW_CONFIDENCE', plateNumber: '00가0000' };
+            vi.mocked(api.post).mockResolvedValue({ data: uncertain });
+            await recognize.trigger('click');
+            await flushPromises();
+            expect(toast).toHaveBeenLastCalledWith(expect.stringContaining('정정해 주세요'), 'warning',
+                { dedupeWithEvent: false });
+            expect(screen.emitted('recognized')).toEqual([[result], [failure], [uncertain]]);
+        } finally {
+            toast.mockRestore();
+        }
 
         await screen.findAll('button').find((button) => button.text() === '영상 닫기').trigger('click');
         expect(screen.find('img').exists()).toBe(false);

@@ -1,5 +1,4 @@
 const SCRIPT_URL = 'https://cdn.portone.io/v2/browser-sdk.js';
-const REQUEST_KEY = 'driver.identity-request';
 const RETURN_PARAMS = [
     'identityVerificationId',
     'identityVerificationTxId',
@@ -37,12 +36,13 @@ function loadSdk() {
     return sdkPromise;
 }
 
-export async function startPortOne(request, action) {
+export async function startPortOne(request, action, scope = 'driver') {
+    const requestKey = scope + '.identity-request';
     if (!portOneConfigured) throw new Error('본인인증 서비스가 설정되지 않았습니다.');
     const portOne = await loadSdk();
     const redirectUrl = new URL(window.location.pathname, window.location.origin).href;
     // 이동형 인증을 마치고 돌아왔을 때 원래 요청 ID만 검증합니다. 토큰은 여기에 저장하지 않습니다.
-    sessionStorage.setItem(REQUEST_KEY, JSON.stringify({ id: request.authRequestId, action }));
+    sessionStorage.setItem(requestKey, JSON.stringify({ id: request.authRequestId, action }));
     try {
         const result = await portOne.requestIdentityVerification({
             storeId,
@@ -52,21 +52,22 @@ export async function startPortOne(request, action) {
             bypass: { inicisUnified: { flgFixedUser: 'N' } },
         });
         if (result === undefined) return undefined;
-        sessionStorage.removeItem(REQUEST_KEY);
+        sessionStorage.removeItem(requestKey);
         return Boolean(result && result.code === undefined && result.identityVerificationId === request.authRequestId);
     } catch (error) {
-        sessionStorage.removeItem(REQUEST_KEY);
+        sessionStorage.removeItem(requestKey);
         throw error;
     }
 }
 
-export function consumePortOneRedirect() {
+export function consumePortOneRedirect(scope = 'driver') {
+    const requestKey = scope + '.identity-request';
     const url = new URL(window.location.href);
     const id = url.searchParams.get('identityVerificationId');
     const failed = url.searchParams.has('code');
     if (!url.searchParams.has('identityVerificationId') && !failed) return undefined;
-    const raw = sessionStorage.getItem(REQUEST_KEY);
-    sessionStorage.removeItem(REQUEST_KEY);
+    const raw = sessionStorage.getItem(requestKey);
+    sessionStorage.removeItem(requestKey);
     for (const key of RETURN_PARAMS) url.searchParams.delete(key);
     window.history.replaceState(window.history.state, '', url);
 

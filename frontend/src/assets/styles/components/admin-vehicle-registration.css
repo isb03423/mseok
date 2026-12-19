@@ -5,7 +5,10 @@
   padding-block: 10px 24px;
 }
 
-.ops-main--vehicles h1 {
+/* 관리자 종합현황과 마이페이지 제목도 업무 화면과 같은 글자 크기를 사용합니다. */
+.ops-main--vehicles h1,
+.ops-main:has(> .admin-profile-layout) > h1,
+.ops-main--overview:has(> .admin-overview:not(.hub-overview, .biosecurity-stats)) > h1 {
   font-size: clamp(26px, 2.5vw, 36px);
   line-height: 1.2;
 }
@@ -122,6 +125,15 @@
 
 .vehicle-register__search-row {
   grid-template-columns: minmax(0, 1fr) auto auto auto;
+}
+
+/* 사용자 조회는 권한, 소속, 검색 항목과 검색어에 맞춰 열 수를 조정합니다. */
+.vehicle-register__filter-row--users {
+  grid-template-columns: auto repeat(3, minmax(0, 1fr));
+}
+
+.vehicle-register__search-row--users {
+  grid-template-columns: minmax(0, 1fr) auto auto;
 }
 
 .vehicle-register__reset {

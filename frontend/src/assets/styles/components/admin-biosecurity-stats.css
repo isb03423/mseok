@@ -25,6 +25,13 @@
   text-align: center;
 }
 
+.biosecurity-stats__empty--inline {
+  padding: 4px 10px;
+  color: var(--auth-muted);
+  text-align: start;
+  font-size: 13px;
+}
+
 .biosecurity-stats__controls :is(button, select) {
   min-height: 35px;
   padding: 4px 12px;

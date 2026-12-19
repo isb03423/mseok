@@ -1,7 +1,7 @@
-import { onUnmounted, watch } from 'vue';
+import { onUnmounted, ref, watch } from 'vue';
 import { getAccessToken } from '../api/client.js';
 import { subscribeNotifications } from '../api/operations.js';
-import { showConnectionWarning, showEventNotification } from '../utils/feedback.js';
+import { showEventNotification } from '../utils/feedback.js';
 
 const MAX_HEADER_NOTIFICATIONS = 10;
 
@@ -10,18 +10,17 @@ const MAX_HEADER_NOTIFICATIONS = 10;
  */
 export function useNotificationStream({ enabled, notifications, onSelectAlert }) {
     let stream = null;
-    let connectionWarning = null;
+    const connectionMessage = ref('');
     const seenIds = new Set();
 
-    function clearWarning() {
-        connectionWarning?.close?.();
-        connectionWarning = null;
+    function clearConnectionMessage() {
+        connectionMessage.value = '';
     }
 
     function stop() {
         stream?.close();
         stream = null;
-        clearWarning();
+        clearConnectionMessage();
     }
 
     function handleIncomingNotification(item) {
@@ -61,7 +60,7 @@ export function useNotificationStream({ enabled, notifications, onSelectAlert })
         }
 
         if (event === 'connected') {
-            clearWarning();
+            clearConnectionMessage();
             const current = notifications.data.value;
             if (current && typeof payload.unreadCount === 'number' && current.unreadCount !== payload.unreadCount) {
                 notifications.data.value = { ...current, unreadCount: payload.unreadCount };
@@ -81,21 +80,18 @@ export function useNotificationStream({ enabled, notifications, onSelectAlert })
 
     function start(initialLastEventId) {
         if (stream || !getAccessToken()) return;
+        connectionMessage.value = '실시간 알림 연결 중입니다.';
         stream = subscribeNotifications({
             initialLastEventId: String(initialLastEventId ?? ''),
-            onOpen: clearWarning,
+            onOpen: clearConnectionMessage,
             onEvent: handleEvent,
             onError: () => {
-                if (!connectionWarning) {
-                    connectionWarning = showConnectionWarning(
-                        '실시간 알림 연결',
-                        '실시간 알림 연결이 끊어졌습니다. 자동으로 다시 연결합니다.',
-                    );
-                }
+                // 짧은 네트워크 단절은 자동 재연결하므로 별도 팝업을 반복해서 띄우지 않습니다.
+                connectionMessage.value = '실시간 알림을 다시 연결하고 있습니다.';
             },
             onAuthError: () => {
                 stream = null;
-                clearWarning();
+                connectionMessage.value = '실시간 알림을 받으려면 다시 로그인해 주세요.';
             },
         });
     }
@@ -120,5 +116,5 @@ export function useNotificationStream({ enabled, notifications, onSelectAlert })
 
     onUnmounted(stop);
 
-    return { stop };
+    return { connectionMessage, stop };
 }

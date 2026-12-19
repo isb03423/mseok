@@ -81,7 +81,14 @@ async function pollPlateEvents() {
     // 이전 이벤트가 늦게 도착해도 버튼으로 받은 최신 결과나 작성 중인 내용을 덮어쓰지 않습니다.
     if (latest && !recognizing.value && !writing.value && !correctingPlate.value && !issueBusy.value
       && Date.parse(latest.recognizedAt) >= (liveEvent.value?.receivedAt ?? 0)) {
+      const isNew = (latest.recognitionId ?? latest.eventId) !== liveEvent.value?.id
       showRecognition(latest)
+      if (isNew && latest.recognitionStatus === 'LOW_CONFIDENCE') {
+        showToast('인식된 번호를 확인하고 필요하면 정정해 주세요.', 'warning', { dedupeWithEvent: false })
+      } else if (isNew && latest.recognitionStatus === 'FAIL') {
+        showToast('번호판 글자를 읽지 못했습니다. 다시 시도하거나 직접 입력해 주세요.', 'warning',
+          { dedupeWithEvent: false })
+      }
     }
   } catch (error) {
     if (!request.signal.aborted && !eventWarning) {
@@ -182,7 +189,7 @@ const certificateDetails = computed(() => {
         ?? (detail && 'maskedDriverName' in detail ? detail.maskedDriverName : samePlate ? record.name : ''),
       phone: issued?.maskedDriverPhone
         ?? (detail && 'maskedDriverPhone' in detail ? detail.maskedDriverPhone : samePlate ? record.phone : ''),
-      route: [issued?.routeFrom, issued?.routeTo].filter(Boolean).join(' → '),
+      route: [issued?.routeFrom ?? detail?.routeFrom, issued?.routeTo ?? detail?.routeTo].filter(Boolean).join(' → '),
       region: issued?.region ?? [edit.regions.join(', '), otherRegion].filter(Boolean).join(' · '),
       date: displayDateTime(issued?.disinfectedAt ?? issuedNow.value?.completedAt), treatment: issued?.disinfectionNote,
       completion: completed.value ? '완료' : '진행중',
@@ -413,9 +420,10 @@ async function printCertificate() {
         </div>
         <HubCameraStream v-else v-model:recognizing="recognizing" class="hub-plate__camera-frame"
           :facility-id="props.facilityId" :preview="recognition.data.value?.imageUrl"
+          :record-time="selected ? selected.date + ' ' + selected.time : ''"
           :recognition-blocked="writing || correctingPlate || issueBusy" @recognized="showRecognition" />
-        <div class="hub-plate__camera-label">
-          <span aria-hidden="true"></span> {{ demoMode ? '시연 영상' : '현장 영상' }} <template v-if="demoMode"><b>|</b> Camera 01</template>
+        <div v-if="demoMode" class="hub-plate__camera-label">
+          <span aria-hidden="true"></span> 시연 영상 <b>|</b> Camera 01
         </div>
         <div class="hub-plate__camera-actions">
           <button
@@ -439,7 +447,7 @@ async function printCertificate() {
           <a v-else-if="recognition.data.value?.imageUrl" :href="recognition.data.value.imageUrl"
             target="_blank" rel="noopener noreferrer" aria-label="인식 이미지 열기"><Camera aria-hidden="true" /></a>
         </div>
-        <time v-if="selected" class="hub-plate__camera-time"
+        <time v-if="demoMode && selected" class="hub-plate__camera-time"
           >{{ selected.date }} {{ selected.time }}</time
         >
       </section>

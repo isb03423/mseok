@@ -105,6 +105,7 @@ const axisMax = computed(() =>
 const hourlyOption = computed(() => ({
   animation: false,
   textStyle: { color: 'var(--auth-label)', fontSize: 11 },
+  tooltip: { trigger: 'axis', confine: true, valueFormatter: (value) => number.format(value) + '대' },
   grid: { left: 30, right: 8, top: 20, bottom: 24 },
   xAxis: {
     type: 'category',
@@ -125,7 +126,11 @@ const hourlyOption = computed(() => ({
       data: props.data.hourly.map(({ count }) => count),
       barCategoryGap: '8%',
       itemStyle: { color: 'var(--chart-1)', borderRadius: [4, 4, 0, 0] },
-      label: { show: true, position: 'top', color: 'var(--auth-label)', fontWeight: 700 },
+      labelLayout: { hideOverlap: true },
+      label: {
+        show: true, position: 'top', color: 'var(--auth-label)', fontWeight: 700,
+        formatter: ({ value }) => value ? number.format(value) : '',
+      },
     },
   ],
 }))
@@ -159,8 +164,8 @@ const hourlyOption = computed(() => ({
           <div class="hub-processing__donut">
             <ConsoleChart class="hub-processing__chart" :option="processingOption" aria-hidden="true" />
             <div class="hub-processing__center">
-              전체 차량<strong>{{ number.format(vehicleCount) }}<small>대</small></strong
-              >이행률 {{ percent(compliance) }}
+              전체 차량<strong>{{ loading ? '—' : number.format(vehicleCount) }}<small>대</small></strong
+              >이행률 {{ loading ? '—' : percent(compliance) }}
             </div>
           </div>
           <ul class="hub-processing__legend">
@@ -171,7 +176,7 @@ const hourlyOption = computed(() => ({
             >
               <span class="hub-processing__swatch" aria-hidden="true"></span
               ><span>{{ item.label }}</span>
-              <strong>{{ number.format(item.count) }}대 ({{ percent(share(item.count)) }})</strong>
+              <strong>{{ loading ? '—' : number.format(item.count) }}대 ({{ loading ? '—' : percent(share(item.count)) }})</strong>
             </li>
           </ul>
         </div>
@@ -249,7 +254,8 @@ const hourlyOption = computed(() => ({
             </ElTableColumn>
             <ElTableColumn label="소독필증" min-width="61">
               <template #default="{ row }">
-                <span class="hub-pill hub-tone--normal">{{ row.certificate }}</span>
+                <span class="hub-pill" :class="row.certificate === '미발급' ? 'hub-tone--failed' : 'hub-tone--normal'"
+                  :title="row.certificateNo || undefined">{{ row.certificate }}</span>
               </template>
             </ElTableColumn>
           </AppDataTable>

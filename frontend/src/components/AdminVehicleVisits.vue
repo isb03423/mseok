@@ -5,6 +5,8 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import {
   ChevronsUpDown,
   CircleCheck,
+  Eye,
+  EyeOff,
   FileCheck2,
   FileText,
   Layers,
@@ -18,7 +20,7 @@ import { ADMIN_VEHICLE_VISITS, ADMIN_VISIT_SUMMARY } from '../api/adminVehicleVi
 import { createHubDemoCertificateRows } from '../api/hubCertificateIssueDemo.js'
 import { DISTRICTS_BY_PROVINCE, regionSearchNames } from '../constants/koreanDistricts.js'
 import { isDemoMode } from '../api/client.js'
-import { displayDateTime, facilityLabel, kstDateTime, loadVisitCertificate, loadVisits, vehicleTypes } from '../api/operations.js'
+import { displayDateTime, facilityLabel, kstDateTime, loadCertificatePersonalInformation, loadVisitCertificate, loadVisits, vehicleTypes } from '../api/operations.js'
 import { useApiQuery } from '../composables/useApiQuery.js'
 import ApiQueryStatus from './ApiQueryStatus.vue'
 import AppDataTable from './AppDataTable.vue'
@@ -140,6 +142,17 @@ const certificate = useApiQuery(
   () => !demoMode && selectedVisit.value?.certificateId,
   (id, signal) => loadVisitCertificate(!props.showSummary, id, signal),
 )
+const revealId = ref(null)
+const personalInformation = useApiQuery(
+  () => props.showSummary && !demoMode && revealId.value,
+  loadCertificatePersonalInformation,
+)
+watch(selectedVisit, () => { revealId.value = null }, { flush: 'sync' })
+const revealed = computed(() => props.showSummary && revealId.value != null &&
+  revealId.value === selectedVisit.value?.certificateId && (demoMode || Boolean(personalInformation.data.value)))
+function togglePersonalInformation() {
+  revealId.value = revealId.value == null ? selectedVisit.value?.certificateId : null
+}
 // 목록을 연 뒤 유효기간이 지나도 상세에서 확인한 최신 상태를 목록과 함께 갱신합니다.
 watch(certificate.data, (info) => {
   const id = selectedVisit.value?.certificateId
@@ -155,7 +168,8 @@ const preview = computed(() => {
       number: sample.certificate,
       status: certificateStatusLabels[sample.status],
       details: {
-        name: sample.driverName, phone: sample.driverPhone, plate: sample.plate,
+        name: revealed.value ? sample.driverName : sample.driverName.replace(/(?<=.).(?=.)/gu, '*'),
+        phone: revealed.value ? sample.driverPhone : sample.driverPhone.replace(/-\d{4}-/u, '-****-'), plate: sample.plate,
         purpose: sample.purpose, route: sample.vehicleRoute, region: sample.disinfectionRegion,
         facility: sample.facility, treatment: sample.treatment,
         date: `${sample.date.replaceAll('-', '.')} ${sample.time}`, completion: '완료',
@@ -168,7 +182,9 @@ const preview = computed(() => {
     number: info.certificateNo,
     status: certificateStatusLabels[info.status],
     details: {
-      name: info.maskedDriverName, phone: info.maskedDriverPhone, plate: info.plateNumber,
+      name: revealed.value ? personalInformation.data.value.driverName : info.maskedDriverName,
+      phone: revealed.value ? personalInformation.data.value.driverPhone : info.maskedDriverPhone,
+      plate: info.plateNumber,
       purpose: vehicleTypes[info.vehicleType] ?? info.vehicleType,
       route: [info.routeFrom, info.routeTo].filter(Boolean).join(' → '),
       region: info.region, facility: info.facilityName, treatment: info.disinfectionNote,
@@ -404,7 +420,18 @@ function toggleSort() {
         </header>
         <p v-if="certificate.pending.value" role="status">소독필증을 불러오는 중입니다.</p>
         <ApiQueryStatus v-else-if="certificate.error.value" :error="certificate.error.value" @retry="certificate.retry" />
-        <DisinfectionCertificate v-else-if="preview" :serial="preview.number" :details="preview.details" heading-tag="h3" />
+        <template v-else-if="preview">
+          <div v-if="showSummary" class="flex justify-end mb-3">
+            <button class="vehicle-register__reset inline-flex items-center gap-1" type="button"
+              :aria-pressed="revealed" @click="togglePersonalInformation">
+              <component :is="revealed ? EyeOff : Eye" aria-hidden="true" :size="16" />
+              {{ revealId != null ? '개인정보 다시 가리기' : '개인정보 마스킹 해제' }}
+            </button>
+          </div>
+          <ApiQueryStatus v-if="revealId != null" :pending="personalInformation.pending.value"
+            :error="personalInformation.error.value" @retry="personalInformation.retry" />
+          <DisinfectionCertificate :serial="preview.number" :details="preview.details" heading-tag="h3" />
+        </template>
         <p v-else>{{ selectedVisit?.plate }} 출입 건에 연결된 소독필증이 없습니다.</p>
       </section>
     </div>

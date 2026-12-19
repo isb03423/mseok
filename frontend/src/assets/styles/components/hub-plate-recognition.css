@@ -60,6 +60,69 @@
   height: auto;
 }
 
+/* 실제 영상은 시연 이미지와 같은 폭으로 배치하고, 화면 비율에 맞춰 원본 프레임 전체를 표시합니다. */
+.hub-plate__camera .hub-camera-stream {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
+.hub-camera-stream__viewport {
+  position: relative;
+  display: grid;
+  min-height: 0;
+  overflow: hidden;
+  place-items: center;
+  container-type: size;
+}
+
+.hub-camera-stream__image {
+  position: relative;
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.hub-camera-stream__image img {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+}
+
+@supports (width: 1cqw) {
+  .hub-camera-stream__image img {
+    max-width: 100cqw;
+    max-height: 100cqh;
+  }
+}
+
+.hub-camera-stream__empty {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 16px;
+  color: #e4edf5;
+  text-align: center;
+}
+
+.hub-camera-stream__empty p,
+.hub-camera-stream__toolbar p {
+  margin: 0;
+  font-size: 14px;
+}
+
+.hub-camera-stream__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+}
+
 /* 밝거나 어두운 영상에서도 번호판 박스가 보이도록 실선과 어두운 외곽선을 함께 적용합니다. */
 .hub-plate__detection-box {
   position: absolute;
@@ -77,7 +140,7 @@
   box-shadow: 0 0 0 12px rgb(35 59 80 / 45%);
 }
 
-.hub-plate__camera--expanded .hub-plate__camera-frame {
+.hub-plate__camera--expanded .hub-plate__camera-frame:not(.hub-camera-stream) {
   width: min(100%, calc((100svh - 24px) * 1.5));
 }
 
@@ -106,6 +169,10 @@
   margin-inline-end: 4px;
   border-radius: 50%;
   background: var(--status-normal);
+}
+
+.hub-plate__camera-label--waiting span {
+  background: var(--status-unknown);
 }
 
 .hub-plate__camera-label b {
@@ -328,6 +395,13 @@
   color: var(--auth-label);
   font-size: 13px;
   font-weight: 700;
+}
+
+.hub-plate__camera .hub-camera-stream__toolbar select {
+  width: auto;
+  max-width: 100%;
+  min-width: min(142px, 100%);
+  flex: 1 1 142px;
 }
 
 .hub-plate__camera .hub-plate__detail-button:enabled:hover {

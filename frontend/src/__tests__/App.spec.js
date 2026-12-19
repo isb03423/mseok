@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import App from '../App.vue'
+import AdminAccountSetupDialog from '../components/AdminAccountSetupDialog.vue'
+import { ElDialog } from 'element-plus'
 import * as adminSession from '../api/auth.js'
 import * as browserSession from '../api/client.js'
 import * as driverApi from '../api/driver.js'
@@ -36,6 +38,21 @@ async function mountLogin(path = '/', { mode = 'demo', stubs = {}, attachTo } = 
   return mount(App, { attachTo, global: { plugins: [memoryRouter], stubs: { Echarts: chartStub, ...stubs } } })
 }
 
+// 종합현황 업무 테스트는 필수 계정 정보를 저장한 뒤 진행합니다.
+async function completeAccountSetup(wrapper, loginPassword) {
+  const dialog = wrapper.getComponent(AdminAccountSetupDialog)
+  const name = wrapper.get('.ops-header__profile').text().replace(/님$/, '')
+  const password = loginPassword ?? (name.includes('거점') ? 'Hub123!' : 'Admin123!')
+  await flushPromises()
+  await dialog.get('[autocomplete="name"]').setValue(name)
+  await dialog.get('[autocomplete="tel-national"]').setValue('010-0000-0000')
+  for (const input of dialog.findAll('[autocomplete="new-password"]')) {
+    await input.setValue(password)
+  }
+  await dialog.get('form').trigger('submit')
+  await flushPromises()
+}
+
 beforeEach(stubKakaoMaps)
 afterEach(() => vi.unstubAllGlobals())
 
@@ -63,6 +80,21 @@ describe('탭의 세션 복원', () => {
     await flushPromises()
     expect(wrapper.get('h1').text()).toBe('종합현황')
     expect(wrapper.find('picture').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  // 필수 계정 입력을 완료하지 않고 새로고침해도 종합현황 위에 모달을 다시 표시합니다.
+  it('미완료 계정 정보 입력을 세션 복원 후 다시 표시한다', async () => {
+    sessionStorage.setItem('mseok.browser-tab.admin', '12345678-1234-4234-a234-123456789abc')
+    sessionStorage.setItem('admin-login.profile-setup-pending', 'true')
+    vi.spyOn(adminSession, 'restoreAdminLogin').mockResolvedValue({ id: 'admin001', role: 'CONTROL_ADMIN' })
+    const wrapper = await mountLogin('/', {
+      mode: 'api',
+      stubs: { AdminConsole: { template: '<h1>종합현황</h1>' } },
+    })
+    await flushPromises()
+    expect(wrapper.get('h1').text()).toBe('종합현황')
+    expect(wrapper.findComponent(AdminAccountSetupDialog).exists()).toBe(true)
     wrapper.unmount()
   })
 
@@ -159,6 +191,7 @@ describe('관리자 로그인', () => {
     await wrapper.get('[autocomplete="current-password"]').setValue('Admin123!')
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     await wrapper.get('form').trigger('submit')
+    await completeAccountSetup(wrapper)
     expect(wrapper.get('h1').text()).toBe('종합현황')
     expect(wrapper.get('.ops-sidebar').text()).toContain('GPS 이동 관제')
     // 관리자 본문에는 집계와 이력을, 주요 알림은 벨 팝업에서만 표시합니다.
@@ -182,30 +215,117 @@ describe('관리자 로그인', () => {
     wrapper.unmount()
   })
 
-  // 가려진 아이디 확인과 비밀번호 재설정을 실제 화면 조작 순서대로 검증합니다.
-  it('본인인증 후 아이디를 가리고 새 비밀번호로 로그인한다', async () => {
+  // 두 역할 모두 로그인 직후 같은 모달을 표시하고, 비밀번호가 일치할 때만 저장합니다.
+  it.each([
+    ['admin001', 'Admin123!'],
+    ['hub001', 'Hub123!'],
+  ])('%s 로그인 직후 계정 정보를 입력한다', async (id, previousPassword) => {
     const wrapper = await mountLogin()
-    async function verify(text) {
-      await button(wrapper, text).trigger('click')
-      await wrapper.get('input[type="radio"]').setValue(true)
-      await wrapper.get('[autocomplete="organization"]').setValue('테스트 시청')
-      await wrapper.get('[autocomplete="name"]').setValue('테스트 관리자')
-      await wrapper.get('[autocomplete="tel-national"]').setValue('010-0000-0000')
-      if (text === '비밀번호 재설정') {
-        await wrapper.get('[autocomplete="username"]').setValue('admin001')
-      }
-      await button(wrapper, '인증 요청').trigger('click')
-      // 인증번호 발송 결과는 토스트에서 확인하고 입력 오류만 폼에 남깁니다.
-      expect([...document.querySelectorAll('.el-message--info.is-right')].some((toast) =>
-        toast.textContent.includes('테스트 인증 번호'))).toBe(true);
-      expect(wrapper.text()).not.toContain('테스트 인증 번호는');
-      await wrapper.get('[autocomplete="one-time-code"]').setValue('123456')
-      await wrapper.get('form').trigger('submit')
-    }
-    await verify('아이디 찾기')
-    expect(wrapper.text()).toContain('admin***')
-    expect(wrapper.text()).not.toContain('등록된 아이디를 찾았습니다.');
-    await verify('비밀번호 재설정')
+    await wrapper.get('[autocomplete="username"]').setValue(id)
+    await wrapper.get('[autocomplete="current-password"]').setValue(previousPassword)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('h1').text()).toBe('종합현황')
+    const dialog = wrapper.getComponent(AdminAccountSetupDialog)
+    expect(dialog.find('.el-dialog__headerbtn').exists()).toBe(false)
+    expect(button(dialog, '취소')).toBeUndefined()
+    const modal = dialog.getComponent(ElDialog)
+    expect(modal.props('closeOnClickModal')).toBe(false)
+    expect(modal.props('closeOnPressEscape')).toBe(false)
+    await button(dialog, '저장').trigger('click')
+    expect(dialog.text()).toContain('모두 올바르게 입력')
+    expect(wrapper.findComponent(AdminAccountSetupDialog).exists()).toBe(true)
+    await dialog.get('[autocomplete="name"]').setValue('테스트 사용자')
+    const phone = dialog.get('[autocomplete="tel-national"]')
+    await phone.setValue('0100')
+    expect(phone.element.value).toBe('010-0')
+    await phone.setValue('01000000002')
+    expect(phone.element.value).toBe('010-0000-0002')
+    const [password, confirmation] = dialog.findAll('[autocomplete="new-password"]')
+    await password.setValue('test-new-password')
+    await confirmation.setValue('different')
+    await dialog.get('form').trigger('submit')
+    expect(dialog.text()).toContain('일치하지 않습니다')
+    await confirmation.setValue('test-new-password')
+    await dialog.get('form').trigger('submit')
+    expect(wrapper.findComponent(AdminAccountSetupDialog).exists()).toBe(false)
+    expect(wrapper.get('.ops-header__profile').text()).toBe('테스트 사용자님')
+    await wrapper.get('.ops-header__profile').trigger('click')
+    const profile = wrapper.get('#console-profile')
+    expect(profile.findAll('button').map((item) => item.text())).toEqual(['로그아웃', '마이페이지'])
+    await button(profile, '마이페이지').trigger('click')
+    expect(wrapper.get('h1').text()).toBe('마이페이지')
+    expect(wrapper.get('main').text()).toContain('테스트 사용자')
+    expect(wrapper.get('main').text()).toContain('010-0000-0002')
+    expect(wrapper.get('.ops-header__profile').attributes('aria-expanded')).toBe('false')
+    const myPage = wrapper.get('.admin-profile')
+    expect(myPage.findAll('input')).toHaveLength(0)
+    await button(myPage, '정보 수정').trigger('click')
+    expect(myPage.findAll('input')).toHaveLength(2)
+    expect(myPage.text()).toContain(id)
+    await myPage.get('[autocomplete="name"]').setValue('수정 테스트 사용자')
+    await myPage.get('[autocomplete="tel-national"]').setValue('01000000003')
+    expect(myPage.get('[autocomplete="tel-national"]').element.value).toBe('010-0000-0003')
+    await myPage.get('form').trigger('submit')
+    expect(myPage.text()).toContain('수정 테스트 사용자')
+    expect(myPage.text()).toContain('010-0000-0003')
+    expect(wrapper.get('.ops-header__profile').text()).toBe('수정 테스트 사용자님')
+    await button(myPage, '비밀번호 변경').trigger('click')
+    expect(myPage.findAll('input')).toHaveLength(0)
+    const passwordCard = wrapper.get('.admin-profile--password')
+    expect(passwordCard.findAll('input')).toHaveLength(3)
+    const currentPassword = passwordCard.get('[autocomplete="current-password"]')
+    await currentPassword.setValue('wrong-password')
+    const [newPassword, repeatPassword] = passwordCard.findAll('[autocomplete="new-password"]')
+    await newPassword.setValue('test-updated-password')
+    await repeatPassword.setValue('different')
+    await passwordCard.get('form').trigger('submit')
+    expect(passwordCard.text()).toContain('일치하지 않습니다')
+    await repeatPassword.setValue('test-updated-password')
+    await passwordCard.get('form').trigger('submit')
+    expect(passwordCard.text()).toContain('현재 비밀번호가 올바르지 않습니다')
+    await currentPassword.setValue('test-new-password')
+    await passwordCard.get('form').trigger('submit')
+    expect(wrapper.find('.admin-profile--password').exists()).toBe(false)
+    await button(wrapper, '로그아웃').trigger('click')
+    await flushPromises()
+    await wrapper.get('[autocomplete="username"]').setValue(id)
+    await wrapper.get('[autocomplete="current-password"]').setValue('test-updated-password')
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.get('h1').text()).toBe('종합현황')
+    wrapper.unmount()
+  })
+
+  // 관리자 테스트 계정 선택은 시연 중 변경한 비밀번호를 기본값으로 복원합니다.
+  it('관리자 테스트 계정을 선택하면 기본 비밀번호로 다시 로그인한다', async () => {
+    const wrapper = await mountLogin()
+    await button(wrapper, '관리자 테스트 계정').trigger('click')
+    await wrapper.get('form').trigger('submit')
+    await completeAccountSetup(wrapper, 'test-changed-password')
+    await button(wrapper, '로그아웃').trigger('click')
+    await flushPromises()
+    await button(wrapper, '관리자 테스트 계정').trigger('click')
+    expect(wrapper.get('[autocomplete="current-password"]').element.value).toBe('Admin123!')
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.get('h1').text()).toBe('종합현황')
+    wrapper.unmount()
+  })
+
+  // 아이디 찾기 메뉴가 없는지 확인하고 비밀번호 재설정을 실제 화면 조작 순서대로 검증합니다.
+  it('아이디 찾기 없이 본인인증 후 새 비밀번호로 로그인한다', async () => {
+    const wrapper = await mountLogin()
+    expect(wrapper.text()).not.toContain('아이디 찾기')
+    expect(wrapper.text()).not.toContain('관리자 계정 발급은 소속 기관에 문의해주세요')
+    await button(wrapper, '비밀번호 찾기').trigger('click')
+    expect(wrapper.findAll('form input')).toHaveLength(1)
+    await wrapper.get('[autocomplete="username"]').setValue('admin001')
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.get('h1').text()).toBe('PASS 본인인증')
+    expect(wrapper.find('.driver-phone').exists()).toBe(true)
+    await button(wrapper, '닫기').trigger('click')
+    expect(wrapper.get('[autocomplete="username"]').element.value).toBe('admin001')
+    await wrapper.get('form').trigger('submit')
+    await button(wrapper, '인증 완료').trigger('click')
     const [password, confirmation] = wrapper.findAll('[autocomplete="new-password"]')
     await password.setValue('changed-password')
     await confirmation.setValue('different')
@@ -220,6 +340,7 @@ describe('관리자 로그인', () => {
     await button(wrapper, '로그인 화면으로').trigger('click')
     await wrapper.get('[autocomplete="current-password"]').setValue('changed-password')
     await wrapper.get('form').trigger('submit')
+    await completeAccountSetup(wrapper, 'changed-password')
     expect(wrapper.get('h1').text()).toBe('종합현황')
     wrapper.unmount()
   })
@@ -248,6 +369,26 @@ describe('화면 모드', () => {
 })
 
 describe('운전자 서비스', () => {
+  it('운행할 차량의 출발지와 목적지를 등록하고 다시 조회하거나 종료한다', async () => {
+    const wrapper = await mountLogin('/driver')
+    await button(wrapper, '이동경로 사전 등록 >').trigger('click')
+    await button(wrapper, '인증 완료').trigger('click')
+    await wrapper.get('#travel-from').setValue('합성 출발지')
+    await wrapper.get('#travel-to').setValue('합성 목적지')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('.driver-travel-plan').text()).toContain('합성 목적지')
+    await button(wrapper, '운전자 서비스로').trigger('click')
+    await button(wrapper, '이동경로 사전 등록 >').trigger('click')
+    await button(wrapper, '인증 완료').trigger('click')
+    expect(wrapper.get('.driver-travel-plan').text()).toContain('합성 출발지')
+    await button(wrapper, '운행 종료').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.driver-travel-plan').exists()).toBe(false)
+    expect(wrapper.find('#travel-from').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   // 인증 닫기, 기간 필터, 필증 상세에서 돌아왔을 때의 필터 유지까지 확인합니다.
   it('모의 인증 후 소독필증을 열고 발급 이력을 월별로 조회한다', async () => {
     const wrapper = await mountLogin('/driver')
@@ -342,6 +483,7 @@ describe('역할별 종합현황', () => {
     expect(wrapper.get('[autocomplete="username"]').element.value).toBe('hub001')
     expect(wrapper.get('[autocomplete="current-password"]').element.value).toBe('Hub123!')
     await wrapper.get('form').trigger('submit')
+    await completeAccountSetup(wrapper)
     expect(wrapper.get('h1').text()).toBe('종합현황')
     expect(wrapper.get('.ops-header__profile').text()).toBe('테스트 거점 관리자님')
     expect(wrapper.get('#console-profile strong').text()).toBe('거점소독시설 관리자')
@@ -400,6 +542,7 @@ describe('관리자 차량 등록 정보 조회', () => {
     await wrapper.get('[autocomplete="username"]').setValue('admin001')
     await wrapper.get('[autocomplete="current-password"]').setValue('Admin123!')
     await wrapper.get('form').trigger('submit')
+    await completeAccountSetup(wrapper)
     await button(wrapper, '차량 등록 정보 조회').trigger('click')
     expect(wrapper.get('h1').text()).toBe('차량 등록 정보 조회')
     expect(wrapper.get('[aria-label="차량 등록 현황"]').text()).toContain('전체 등록 차량')
@@ -459,6 +602,7 @@ describe('관리자 차량 출입 이력 조회', () => {
     await wrapper.get('[autocomplete="username"]').setValue(username)
     await wrapper.get('[autocomplete="current-password"]').setValue(password)
     await wrapper.get('form').trigger('submit')
+    await completeAccountSetup(wrapper)
     await button(wrapper, '차량 출입 이력 조회').trigger('click')
     const visitsTable = wrapper.get('.vehicle-visits__table')
     expect(visitsTable.get('thead').text()).toContain('차량 유형')
@@ -488,6 +632,7 @@ describe('관리자 차량 출입 이력 조회', () => {
     await wrapper.get('[autocomplete="username"]').setValue('admin001')
     await wrapper.get('[autocomplete="current-password"]').setValue('Admin123!')
     await wrapper.get('form').trigger('submit')
+    await completeAccountSetup(wrapper)
     await button(wrapper, '차량 출입 이력 조회').trigger('click')
     expect(wrapper.get('h1').text()).toBe('차량 출입 이력 조회')
     expect(wrapper.get('[aria-label="차량 출입 현황"]').text()).toContain('금일 출입 기록')
@@ -522,6 +667,7 @@ describe('관리자 실시간 GPS 관제', () => {
     await wrapper.get('[autocomplete="username"]').setValue('admin001')
     await wrapper.get('[autocomplete="current-password"]').setValue('Admin123!')
     await wrapper.get('form').trigger('submit')
+    await completeAccountSetup(wrapper)
     await button(wrapper, '실시간 GPS 관제').trigger('click')
     expect(wrapper.get('h1').text()).toBe('실시간 GPS 관제')
     const detail = wrapper.get('.gps-monitor__detail')
@@ -595,6 +741,7 @@ describe('관리자 차량 이동 경로 조회', () => {
     await wrapper.get('[autocomplete="username"]').setValue('admin001')
     await wrapper.get('[autocomplete="current-password"]').setValue('Admin123!')
     await wrapper.get('form').trigger('submit')
+    await completeAccountSetup(wrapper)
     await button(wrapper, '차량 이동 경로 조회').trigger('click')
     expect(wrapper.get('h1').text()).toBe('차량 이동 경로 조회')
     const view = wrapper.get('.vehicle-tracks')
@@ -631,6 +778,7 @@ describe('관리자 거점소독시설 현황', () => {
     await wrapper.get('[autocomplete="username"]').setValue('admin001')
     await wrapper.get('[autocomplete="current-password"]').setValue('Admin123!')
     await wrapper.get('form').trigger('submit')
+    await completeAccountSetup(wrapper)
     await button(wrapper, '거점 소독시설 현황').trigger('click')
     expect(wrapper.get('h1').text()).toBe('거점소독시설 현황')
     const view = wrapper.get('.facility-overview')
@@ -679,6 +827,7 @@ describe('관리자 통제초소 현황', () => {
     await wrapper.get('[autocomplete="username"]').setValue('admin001')
     await wrapper.get('[autocomplete="current-password"]').setValue('Admin123!')
     await wrapper.get('form').trigger('submit')
+    await completeAccountSetup(wrapper)
     await button(wrapper, '통제초소 현황').trigger('click')
     expect(wrapper.get('h1').text()).toBe('통제초소 현황')
     const view = wrapper.get('.facility-overview--checkpoint')
@@ -703,17 +852,13 @@ describe('관리자 방역 미이행 탐지', () => {
     await wrapper.get('[autocomplete="username"]').setValue('admin001')
     await wrapper.get('[autocomplete="current-password"]').setValue('Admin123!')
     await wrapper.get('form').trigger('submit')
-    // 방역 이력 그룹을 접고 펼친 뒤 하위 버튼에서 탐지 화면을 엽니다.
+    await completeAccountSetup(wrapper)
+    // 그룹 제목은 고정되고 하위 메뉴가 항상 표시됩니다. 탐지는 독립 메뉴에서 엽니다.
     const sidebar = wrapper.get('aside')
-    const group = button(sidebar, '방역 이력 관리')
+    expect(sidebar.find('[aria-expanded]').exists()).toBe(false)
+    expect(sidebar.findAll('.ops-sidebar__subrow').map((item) => item.text())).toContain('실시간 GPS 관제')
     const detectionsMenu = button(sidebar, '방역 미이행 탐지')
-    await group.trigger('click')
-    expect(group.attributes('aria-expanded')).toBe('false')
-    expect(detectionsMenu.element.parentElement.style.display).toBe('none')
-    await group.trigger('click')
-    expect(group.attributes('aria-expanded')).toBe('true')
-    expect(detectionsMenu.element.parentElement.style.display).toBe('')
-    expect(detectionsMenu.classes()).toContain('ops-sidebar__subrow')
+    expect(detectionsMenu.classes()).toContain('ops-sidebar__row')
     await detectionsMenu.trigger('click')
     expect(wrapper.get('h1').text()).toBe('방역 미이행 탐지')
     const view = wrapper.get('.admin-violations')
@@ -748,8 +893,11 @@ describe('관리자 방역통계', () => {
     await wrapper.get('[autocomplete="username"]').setValue('admin001')
     await wrapper.get('[autocomplete="current-password"]').setValue('Admin123!')
     await wrapper.get('form').trigger('submit')
-    expect(wrapper.get('.ops-sidebar').text()).toContain('통계관리')
-    expect(button(wrapper, '방역통계').classes()).toContain('ops-sidebar__subrow')
+    await completeAccountSetup(wrapper)
+    expect(wrapper.get('.ops-sidebar').text()).not.toContain('통계관리')
+    expect(button(wrapper, '방역통계').classes()).toContain('ops-sidebar__row')
+    await button(wrapper, '사용자 관리').trigger('click')
+    expect(wrapper.get('h1').text()).toBe('사용자 관리')
     await button(wrapper, '방역통계').trigger('click')
     await vi.dynamicImportSettled()
     expect(wrapper.get('h1').text()).toBe('방역통계')
@@ -782,12 +930,172 @@ describe('관리자 방역통계', () => {
   })
 })
 
+describe('관리자 계정 실제 API 모드', () => {
+  afterEach(() => {
+    sessionStorage.clear()
+    vi.restoreAllMocks()
+    vi.unstubAllEnvs()
+  })
+
+  it('사용자 목록을 서버에서 읽고 시설 ID로 추가 및 권한 변경을 요청한다', async () => {
+    sessionStorage.setItem('mseok.browser-tab.admin', '12345678-1234-4234-a234-123456789abc')
+    sessionStorage.setItem('mseok.console.menu', '사용자 관리')
+    const actor = { id: 'test-admin', userId: 1, name: '통합 테스트', phone: '01000000001', role: 'CONTROL_ADMIN' }
+    const created = { userId: 2, loginId: 'test-hub', userName: '거점 테스트', phone: '01000000002',
+      role: 'HUB_ADMIN', facilityId: 10, facilityName: '테스트 거점', organizationName: '테스트 거점' }
+    vi.spyOn(adminSession, 'restoreAdminLogin').mockResolvedValue(actor)
+    const users = [{ userId: 1, loginId: actor.id, userName: actor.name, phone: actor.phone, role: actor.role }]
+    const get = vi.spyOn(browserSession.api, 'get').mockImplementation(async (path) => {
+      if (path === '/admin/users') return { code: 'SUCCESS', data: { items: [...users], pageInfo: { totalPages: 1 } } }
+      if (path === '/admin/users/hubs') return { code: 'SUCCESS', data: [{ facilityId: 10, facilityName: '테스트 거점' }] }
+      return { code: 'SUCCESS', data: { items: [], unreadCount: 0 } }
+    })
+    const post = vi.spyOn(browserSession.api, 'post').mockImplementation(async () => {
+      users.push(created)
+      return { data: created }
+    })
+    const patch = vi.spyOn(browserSession.api, 'patch').mockImplementation(async () => {
+      users[1] = { ...created, role: 'CONTROL_ADMIN', facilityId: null }
+      return { data: users[1] }
+    })
+    const wrapper = await mountLogin('/', { mode: 'api', stubs: { AdminOverviewView: true } })
+    await flushPromises()
+    const view = wrapper.get('.admin-user-management')
+    expect(get).toHaveBeenCalledWith('/admin/users', expect.objectContaining({ params: { page: 0, size: 100 } }))
+    expect(tableRow(view, 'test-admin').text()).toContain('현재 계정')
+    await button(view, '사용자 추가').trigger('click')
+    await flushPromises()
+    const form = wrapper.get('.admin-user-management form.admin-account-setup')
+    const [id, name, phone, password, confirmation] = form.findAll('input')
+    await id.setValue('test-hub')
+    await name.setValue('거점 테스트')
+    await phone.setValue('01000000002')
+    await password.setValue('test-password')
+    await confirmation.setValue('test-password')
+    await form.get('select').setValue('HUB_ADMIN')
+    await form.findAll('select')[1].setValue('10')
+    await form.trigger('submit')
+    await flushPromises()
+    expect(post).toHaveBeenCalledWith('/admin/users', expect.objectContaining({ facilityId: 10, role: 'HUB_ADMIN' }))
+    const row = tableRow(view, 'test-hub')
+    expect(row.text()).toContain('테스트 거점')
+    await button(row, '권한 변경').trigger('click')
+    await flushPromises()
+    const roleForm = wrapper.get('.admin-user-management form.admin-account-setup')
+    await roleForm.get('select').setValue('CONTROL_ADMIN')
+    await roleForm.trigger('submit')
+    await flushPromises()
+    expect(patch).toHaveBeenCalledWith('/admin/users/2/role', { role: 'CONTROL_ADMIN', facilityId: null })
+    expect(tableRow(view, 'test-hub').text()).toContain('관리자')
+    wrapper.unmount()
+  })
+
+  it('내 정보 저장과 현재 비밀번호 확인을 실제 API에 요청하고 오류 후 재시도한다', async () => {
+    sessionStorage.setItem('mseok.browser-tab.admin', '12345678-1234-4234-a234-123456789abc')
+    sessionStorage.setItem('mseok.console.menu', '마이페이지')
+    const actor = { id: 'test-admin', userId: 1, name: '테스트 관리자', phone: '01000000001', role: 'CONTROL_ADMIN' }
+    vi.spyOn(adminSession, 'restoreAdminLogin').mockResolvedValue(actor)
+    vi.spyOn(browserSession.api, 'get').mockResolvedValue({ code: 'SUCCESS', data: { items: [], unreadCount: 0 } })
+    const patch = vi.spyOn(browserSession.api, 'patch').mockResolvedValue({
+      data: { userId: 1, loginId: actor.id, userName: '수정 관리자', phone: '01000000002', role: actor.role },
+    })
+    const post = vi.spyOn(browserSession.api, 'post').mockRejectedValueOnce({
+      response: { status: 400, data: { detail: '현재 비밀번호가 올바르지 않습니다.' } },
+    }).mockResolvedValue(undefined)
+    vi.spyOn(browserSession, 'logout').mockResolvedValue(undefined)
+    const wrapper = await mountLogin('/', { mode: 'api', stubs: { AdminOverviewView: true } })
+    await flushPromises()
+    const page = wrapper.get('.admin-profile')
+    expect(page.text()).toContain('010-0000-0001')
+    await button(page, '정보 수정').trigger('click')
+    await page.get('[autocomplete="name"]').setValue('수정 관리자')
+    await page.get('[autocomplete="tel-national"]').setValue('01000000002')
+    await page.get('form').trigger('submit')
+    await flushPromises()
+    expect(patch).toHaveBeenCalledWith('/auth/me', { userName: '수정 관리자', phone: '01000000002' })
+    expect(wrapper.get('.ops-header__profile').text()).toContain('수정 관리자')
+    await button(page, '비밀번호 변경').trigger('click')
+    const form = wrapper.get('.admin-profile--password form')
+    await form.get('[autocomplete="current-password"]').setValue('wrong-password')
+    for (const input of form.findAll('[autocomplete="new-password"]')) await input.setValue('test-new-password')
+    await form.trigger('submit')
+    await flushPromises()
+    expect(form.text()).toContain('현재 비밀번호가 올바르지 않습니다')
+    await form.get('[autocomplete="current-password"]').setValue('test-password')
+    await form.trigger('submit')
+    await flushPromises()
+    expect(post).toHaveBeenLastCalledWith('/auth/me/password', {
+      currentPassword: 'test-password', newPassword: 'test-new-password',
+    })
+    expect(wrapper.get('h1').text()).toBe('로그인')
+    wrapper.unmount()
+  })
+})
+
+describe('관리자 사용자 관리', () => {
+  // 사용자를 추가한 뒤 권한을 변경하고, 생성된 계정으로 실제 시연 로그인을 확인합니다.
+  it('관리자가 사용자 계정을 추가하고 관리 권한을 변경한다', async () => {
+    const wrapper = await mountLogin()
+    await wrapper.get('[autocomplete="username"]').setValue('admin001')
+    await wrapper.get('[autocomplete="current-password"]').setValue('Admin123!')
+    await wrapper.get('form').trigger('submit')
+    await completeAccountSetup(wrapper)
+    await button(wrapper, '사용자 관리').trigger('click')
+    const view = wrapper.get('.admin-user-management')
+    expect(view.get('#admin-users-title').text()).toContain('전체 2명')
+    const filters = view.get('[aria-label="사용자 조회조건"]')
+    await filters.get('[aria-label="관리 권한 조회"]').setValue('HUB_ADMIN')
+    await filters.trigger('submit')
+    expect(view.get('#admin-users-title').text()).toContain('조회 1명')
+    expect(tableRow(view, 'hub001')).toBeDefined()
+    expect(tableRow(view, 'admin001')).toBeUndefined()
+    await button(filters, '초기화').trigger('click')
+    await filters.get('[aria-label="검색 항목"]').setValue('id')
+    await filters.get('[aria-label="사용자 검색"]').setValue('admin001')
+    await filters.trigger('submit')
+    expect(tableRow(view, 'admin001')).toBeDefined()
+    expect(tableRow(view, 'hub001')).toBeUndefined()
+    await button(filters, '초기화').trigger('click')
+    expect(view.get('#admin-users-title').text()).toContain('조회 2명')
+    await button(view, '사용자 추가').trigger('click')
+    await flushPromises()
+    const form = wrapper.get('.admin-user-management form.admin-account-setup')
+    const fields = form.findAll('input')
+    await fields[0].setValue('test-user')
+    await fields[1].setValue('합성 신규 사용자')
+    await fields[2].setValue('01000000004')
+    await fields[3].setValue('테스트 방역시설')
+    await form.get('select').setValue('HUB_ADMIN')
+    await fields[4].setValue('test-initial-password')
+    await fields[5].setValue('test-initial-password')
+    await form.trigger('submit')
+    expect(view.get('#admin-users-title').text()).toContain('전체 3명')
+    const row = tableRow(view, 'test-user')
+    expect(row.text()).toContain('거점소독시설 관리자')
+    await button(row, '권한 변경').trigger('click')
+    await flushPromises()
+    const roleForm = wrapper.get('.admin-user-management form.admin-account-setup')
+    await roleForm.get('select').setValue('CONTROL_ADMIN')
+    await roleForm.trigger('submit')
+    expect(tableRow(view, 'test-user').text()).not.toContain('거점소독시설 관리자')
+    await button(wrapper, '로그아웃').trigger('click')
+    await flushPromises()
+    await wrapper.get('[autocomplete="username"]').setValue('test-user')
+    await wrapper.get('[autocomplete="current-password"]').setValue('test-initial-password')
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.get('h1').text()).toBe('종합현황')
+    expect(wrapper.get('.ops-sidebar').text()).toContain('사용자 관리')
+    wrapper.unmount()
+  })
+})
+
 describe('거점소독시설 관리자 메뉴 구성', () => {
   it('차량 등록 정보 조회와 소독필증 발급·조회 메뉴를 표시하지 않는다', async () => {
     const wrapper = await mountLogin()
     await wrapper.get('[autocomplete="username"]').setValue('hub001')
     await wrapper.get('[autocomplete="current-password"]').setValue('Hub123!')
     await wrapper.get('form').trigger('submit')
+    await completeAccountSetup(wrapper)
     const sidebarText = wrapper.get('aside').text()
     expect(sidebarText).not.toContain('차량 등록 정보 조회')
     expect(sidebarText).not.toContain('차량 등록 정보 확인')
@@ -796,6 +1104,7 @@ describe('거점소독시설 관리자 메뉴 구성', () => {
     // 거점의 독립 발급 조회 메뉴는 제거하고 번호판 인식·필증 작성은 제공합니다.
     expect(sidebarText).not.toContain('소독필증 발급·조회')
     expect(sidebarText).not.toContain('방역 이력 관리')
+    expect(sidebarText).not.toContain('사용자 관리')
     for (const label of [
       '차량 출입 이력 조회',
       '번호판 인식·필증 작성',
@@ -813,6 +1122,7 @@ describe('거점소독시설 관리자 차량 출입 이력 조회', () => {
     await wrapper.get('[autocomplete="username"]').setValue('hub001')
     await wrapper.get('[autocomplete="current-password"]').setValue('Hub123!')
     await wrapper.get('form').trigger('submit')
+    await completeAccountSetup(wrapper)
     await button(wrapper, '차량 출입 이력 조회').trigger('click')
     expect(wrapper.get('h1').text()).toBe('차량 출입 이력 조회')
     expect(wrapper.find('[aria-label="차량 출입 현황"]').exists()).toBe(false)
@@ -836,6 +1146,7 @@ describe('거점 번호판 인식·필증 작성', () => {
     await wrapper.get('[autocomplete="username"]').setValue('hub001')
     await wrapper.get('[autocomplete="current-password"]').setValue('Hub123!')
     await wrapper.get('form').trigger('submit')
+    await completeAccountSetup(wrapper)
     await button(wrapper, '번호판 인식·필증 작성').trigger('click')
     const view = wrapper.get('.hub-plate')
     expect(wrapper.get('h1').text()).toBe('번호판 인식·필증 작성')
@@ -889,6 +1200,7 @@ describe('거점소독시설 관리자 방역 미이행 탐지', () => {
     await wrapper.get('[autocomplete="username"]').setValue('hub001')
     await wrapper.get('[autocomplete="current-password"]').setValue('Hub123!')
     await wrapper.get('form').trigger('submit')
+    await completeAccountSetup(wrapper)
     await button(wrapper, '방역 미이행 탐지').trigger('click')
     expect(wrapper.get('h1').text()).toBe('방역 미이행 탐지')
     expect(wrapper.find('.admin-violations').exists()).toBe(false)
