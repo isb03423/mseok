@@ -12,6 +12,7 @@ import org.springframework.stereotype.Repository;
 
 import com.mobility.mseok.domain.control.dto.NotificationListResponse;
 import com.mobility.mseok.domain.control.support.ControlSupport;
+import com.mobility.mseok.domain.control.support.NotificationAudience;
 
 import lombok.RequiredArgsConstructor;
 
@@ -37,12 +38,9 @@ public class NotificationRepository {
     private final NamedParameterJdbcTemplate jdbc;
 
     public long findLatestNotificationId(Long facilityId) {
-        String sql = "SELECT COALESCE(MAX(notification_id), 0) FROM notification";
+        String sql = "SELECT COALESCE(MAX(notification_id), 0) FROM notification n WHERE 1 = 1";
         MapSqlParameterSource params = new MapSqlParameterSource();
-        if (facilityId != null) {
-            sql += " WHERE facility_id = :facilityId";
-            params.addValue("facilityId", facilityId);
-        }
+        sql += audienceFilter(params, facilityId);
         Long latestId = jdbc.queryForObject(sql, params, Long.class);
         return latestId == null ? 0L : latestId;
     }
@@ -57,10 +55,7 @@ public class NotificationRepository {
                       AND nr.user_id = :userId
                 WHERE nr.notification_id IS NULL
                 """);
-        if (facilityId != null) {
-            sql.append(" AND n.facility_id = :facilityId");
-            params.addValue("facilityId", facilityId);
-        }
+        sql.append(audienceFilter(params, facilityId));
         Long count = jdbc.queryForObject(sql.toString(), params, Long.class);
         return count == null ? 0L : count;
     }
@@ -132,22 +127,23 @@ public class NotificationRepository {
                       AND nr.user_id = :userId
                 WHERE n.notification_id > :lastEventId
                 """);
-        if (facilityId != null) {
-            sql.append(" AND n.facility_id = :facilityId");
-            params.addValue("facilityId", facilityId);
-        }
+        sql.append(audienceFilter(params, facilityId));
         sql.append(" ORDER BY n.notification_id ASC LIMIT :limit");
         return jdbc.query(sql.toString(), params, ITEM_ROW_MAPPER);
     }
 
     public Optional<NotificationTarget> findNotificationTarget(long notificationId) {
-        String sql = "SELECT notification_id, facility_id FROM notification WHERE notification_id = :notificationId";
+        String sql = """
+                SELECT notification_id, facility_id, audience FROM notification
+                WHERE notification_id = :notificationId
+                """;
         List<NotificationTarget> rows = jdbc.query(
                 sql,
                 new MapSqlParameterSource("notificationId", notificationId),
                 (rs, rowNum) -> new NotificationTarget(
                         rs.getLong("notification_id"),
-                        ControlSupport.getNullableLong(rs, "facility_id")));
+                        ControlSupport.getNullableLong(rs, "facility_id"),
+                        NotificationAudience.valueOf(rs.getString("audience"))));
         return rows.stream().findFirst();
     }
 
@@ -177,20 +173,14 @@ public class NotificationRepository {
                       AND nr.user_id = :userId
                 WHERE nr.notification_id IS NULL
                 """);
-        if (facilityId != null) {
-            sql.append(" AND n.facility_id = :facilityId");
-            params.addValue("facilityId", facilityId);
-        }
+        sql.append(audienceFilter(params, facilityId));
         sql.append(" ON CONFLICT (notification_id, user_id) DO NOTHING");
         jdbc.update(sql.toString(), params);
     }
 
     private String buildWhere(MapSqlParameterSource params, Long facilityId, String category, boolean unreadOnly) {
         StringBuilder where = new StringBuilder("WHERE 1 = 1");
-        if (facilityId != null) {
-            where.append(" AND n.facility_id = :facilityId");
-            params.addValue("facilityId", facilityId);
-        }
+        where.append(audienceFilter(params, facilityId));
         if (category != null && !"ALL".equals(category)) {
             where.append(" AND n.category = :category");
             params.addValue("category", category);
@@ -201,6 +191,17 @@ public class NotificationRepository {
         return where.toString();
     }
 
-    public record NotificationTarget(long notificationId, Long facilityId) {
+    private String audienceFilter(MapSqlParameterSource params, Long facilityId) {
+        if (facilityId == null) {
+            return " AND n.audience IN ('ALL', 'CONTROL')";
+        }
+        params.addValue("facilityId", facilityId);
+        return " AND n.facility_id = :facilityId AND n.audience IN ('ALL', 'FACILITY')";
+    }
+
+    public record NotificationTarget(long notificationId, Long facilityId, NotificationAudience audience) {
+        public NotificationTarget(long notificationId, Long facilityId) {
+            this(notificationId, facilityId, NotificationAudience.ALL);
+        }
     }
 }

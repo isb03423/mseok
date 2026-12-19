@@ -21,7 +21,10 @@ public record AdminGpsVehicleDetailResponse(
         AdminVehicleDetailResponse.RecentDisinfection latestDisinfection,
         AdminVehicleDetailResponse.RecentEntry latestEntry,
         String certificateNo,
-        List<SpeedPoint> speedTrend) {
+        List<SpeedPoint> speedTrend,
+        String routeFrom,
+        String routeTo,
+        OffsetDateTime startedAt) {
 
     public record SpeedPoint(
             OffsetDateTime recordedAt,

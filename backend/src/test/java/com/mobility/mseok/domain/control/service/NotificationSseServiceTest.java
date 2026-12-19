@@ -20,6 +20,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import com.mobility.mseok.domain.control.dto.NotificationListResponse;
 import com.mobility.mseok.domain.control.repository.NotificationRepository;
 import com.mobility.mseok.domain.control.support.ControlClock;
+import com.mobility.mseok.domain.control.support.NotificationAudience;
 import com.mobility.mseok.global.security.FacilityAccess;
 
 /**
@@ -128,10 +129,14 @@ class NotificationSseServiceTest {
         service.onNotificationCreated(new NotificationCreatedEvent(3L, item(21L, "WARNING", "거점3 알림")));
         // 전역(null) 알림: 통합관리자만 수신해야 한다.
         service.onNotificationCreated(new NotificationCreatedEvent(null, item(22L, "INFO", "전역 알림")));
+        service.onNotificationCreated(new NotificationCreatedEvent(3L, item(23L, "WARNING", "시설 담당자 알림"),
+                NotificationAudience.FACILITY));
+        service.onNotificationCreated(new NotificationCreatedEvent(3L, item(24L, "WARNING", "통합관리자 알림"),
+                NotificationAudience.CONTROL));
 
-        assertThat(control.asText()).contains("id:21").contains("id:22");
-        assertThat(hub3.asText()).contains("id:21").doesNotContain("id:22");
-        assertThat(hub4.asText()).doesNotContain("id:21").doesNotContain("id:22");
+        assertThat(control.asText()).contains("id:21", "id:22", "id:24").doesNotContain("id:23");
+        assertThat(hub3.asText()).contains("id:21", "id:23").doesNotContain("id:22", "id:24");
+        assertThat(hub4.asText()).doesNotContain("id:21", "id:22", "id:23", "id:24");
     }
 
     @Test

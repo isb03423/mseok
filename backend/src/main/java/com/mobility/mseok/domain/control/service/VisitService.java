@@ -33,8 +33,8 @@ public class VisitService {
     private static final Map<String, String> SORT_WHITELIST = Map.of(
             "enteredAt,desc", "ve.attempted_at DESC, ve.entry_id DESC",
             "enteredAt,asc", "ve.attempted_at ASC, ve.entry_id ASC",
-            "plateNumber,asc", "ve.plate_no ASC, ve.entry_id DESC",
-            "plateNumber,desc", "ve.plate_no DESC, ve.entry_id DESC",
+            "plateNumber,asc", "plate_no ASC, ve.entry_id DESC",
+            "plateNumber,desc", "plate_no DESC, ve.entry_id DESC",
             "facilityName,asc", "f.facility_name ASC, ve.entry_id DESC",
             "facilityName,desc", "f.facility_name DESC, ve.entry_id DESC");
 

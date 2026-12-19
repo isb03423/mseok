@@ -20,6 +20,12 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class VisitRepository {
 
+    // 미인식만 제외하고, 판정에 사용하지 않은 저신뢰도 OCR 번호는 조회 대상으로 유지한다.
+    static final String RECOGNIZED_PLATE_JOIN = """
+            JOIN plate_recognition pr ON pr.recognition_id = ve.recognition_id
+                AND COALESCE(pr.corrected_plate, ve.plate_no, pr.recognized_plate) IS NOT NULL
+            """;
+
     private final NamedParameterJdbcTemplate jdbc;
 
     public VisitSummaryCounts findSummaryCounts(Long facilityId, String facilityType, String region,
@@ -66,6 +72,7 @@ public class VisitRepository {
                        ) AS yesterday_unconfirmed,
                        COUNT(*) AS cumulative_count
                 FROM vehicle_entry ve
+                """ + RECOGNIZED_PLATE_JOIN + """
                 JOIN facility f ON f.facility_id = ve.facility_id
                 """ + where;
 
@@ -87,6 +94,7 @@ public class VisitRepository {
         String sql = """
                 SELECT COUNT(*)
                 FROM vehicle_entry ve
+                """ + RECOGNIZED_PLATE_JOIN + """
                 JOIN facility f ON f.facility_id = ve.facility_id
                 """ + where;
         Long count = jdbc.queryForObject(sql, params, Long.class);
@@ -106,7 +114,7 @@ public class VisitRepository {
         String sql = """
                 SELECT ve.entry_id,
                        ve.attempted_at,
-                       ve.plate_no,
+                       COALESCE(pr.corrected_plate, ve.plate_no, pr.recognized_plate) AS plate_no,
                        COALESCE(v.vehicle_type, vdd.vehicle_type) AS vehicle_type,
                        f.facility_name,
                        f.facility_type,
@@ -114,6 +122,7 @@ public class VisitRepository {
                            AS disinfection_status,
                        COALESCE(di.disinfection_id, de.disinfection_id) AS certificate_id
                 FROM vehicle_entry ve
+                """ + RECOGNIZED_PLATE_JOIN + """
                 JOIN facility f ON f.facility_id = ve.facility_id
                 LEFT JOIN vehicle v ON v.vehicle_id = ve.vehicle_id
                 LEFT JOIN visit_disinfection_draft vdd ON vdd.entry_id = ve.entry_id
@@ -165,7 +174,8 @@ public class VisitRepository {
             params.addValue("facilityNamePattern", "%" + ControlSupport.escapeLike(facilityName) + "%");
         }
         if (plateNumber != null) {
-            where.append(" AND ve.plate_no ILIKE :platePattern ESCAPE '\\'");
+            where.append(" AND COALESCE(pr.corrected_plate, ve.plate_no, pr.recognized_plate)"
+                    + " ILIKE :platePattern ESCAPE '\\'");
             params.addValue("platePattern", "%" + ControlSupport.escapeLike(plateNumber) + "%");
         }
         if ("CONFIRMED".equals(disinfectionStatus)) {

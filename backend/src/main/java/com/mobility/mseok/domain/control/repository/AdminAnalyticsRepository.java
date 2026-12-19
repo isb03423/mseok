@@ -37,6 +37,7 @@ public class AdminAnalyticsRepository {
         StringBuilder todaySql = new StringBuilder("""
                 SELECT COUNT(*)
                 FROM vehicle_entry ve
+                """ + VisitRepository.RECOGNIZED_PLATE_JOIN + """
                 JOIN facility f ON f.facility_id = ve.facility_id
                 WHERE ve.judgment <> 'FULFILLED'
                   AND ve.review_status <> 'NONE'
@@ -56,6 +57,7 @@ public class AdminAnalyticsRepository {
                        COUNT(*) FILTER (WHERE ve.review_status = 'IN_PROGRESS') AS in_progress_count,
                        COUNT(*) FILTER (WHERE ve.review_status = 'DONE') AS completed_count
                 FROM vehicle_entry ve
+                """ + VisitRepository.RECOGNIZED_PLATE_JOIN + """
                 JOIN facility f ON f.facility_id = ve.facility_id
                 """ + where;
 
@@ -72,6 +74,7 @@ public class AdminAnalyticsRepository {
         String sql = """
                 SELECT ve.judgment_reason, COUNT(*) AS cnt
                 FROM vehicle_entry ve
+                """ + VisitRepository.RECOGNIZED_PLATE_JOIN + """
                 JOIN facility f ON f.facility_id = ve.facility_id
                 """ + where + " GROUP BY ve.judgment_reason";
 
@@ -93,6 +96,7 @@ public class AdminAnalyticsRepository {
                        COUNT(*) FILTER (WHERE ve.judgment = 'NEEDS_CHECK') AS needs_check_count,
                        COUNT(*) FILTER (WHERE ve.judgment <> 'FULFILLED') AS suspected_count
                 FROM vehicle_entry ve
+                """ + VisitRepository.RECOGNIZED_PLATE_JOIN + """
                 JOIN facility f ON f.facility_id = ve.facility_id
                 WHERE ve.attempted_at >= :startAt
                   AND ve.attempted_at < :endAt
@@ -139,6 +143,7 @@ public class AdminAnalyticsRepository {
                 + "COUNT(*) AS total_count, "
                 + "COUNT(*) FILTER (WHERE ve.judgment = 'FULFILLED') AS fulfilled_count "
                 + "FROM vehicle_entry ve "
+                + VisitRepository.RECOGNIZED_PLATE_JOIN
                 + "JOIN facility f ON f.facility_id = ve.facility_id "
                 + "WHERE ve.attempted_at >= :startAt AND ve.attempted_at < :endAt ");
         if (region != null) {
@@ -198,6 +203,7 @@ public class AdminAnalyticsRepository {
                            COUNT(*) AS entry_count,
                            COUNT(*) FILTER (WHERE ve.judgment = 'FULFILLED') AS fulfilled_count
                     FROM vehicle_entry ve
+                """ + VisitRepository.RECOGNIZED_PLATE_JOIN + """
                     JOIN facility f ON f.facility_id = ve.facility_id
                     WHERE ve.attempted_at >= :startAt
                       AND ve.attempted_at < :endAt
@@ -289,20 +295,8 @@ public class AdminAnalyticsRepository {
                        f.longitude,
                 """ + AdminFacilityRepository.FACILITY_STATUS + """
                         AS operational_status,
-                       CASE
-                           WHEN f.facility_type = 'DISINFECTION_HUB' THEN (
-                               SELECT COUNT(*) FROM disinfection d
-                               WHERE d.facility_id = f.facility_id
-                                 AND d.completed_at >= :todayStart
-                                 AND d.completed_at < :tomorrowStart
-                           )
-                           ELSE (
-                               SELECT COUNT(*) FROM vehicle_entry ve
-                               WHERE ve.facility_id = f.facility_id
-                                 AND ve.attempted_at >= :todayStart
-                                 AND ve.attempted_at < :tomorrowStart
-                           )
-                       END AS today_count
+                """ + AdminFacilityRepository.TODAY_COUNT_EXPR + """
+                       AS today_count
                 FROM facility f
                 WHERE f.catalog_visible
                 """);
@@ -333,6 +327,7 @@ public class AdminAnalyticsRepository {
                        COUNT(*) AS total_count,
                        COUNT(*) FILTER (WHERE ve.judgment = 'FULFILLED') AS fulfilled_count
                 FROM vehicle_entry ve
+                """ + VisitRepository.RECOGNIZED_PLATE_JOIN + """
                 JOIN facility f ON f.facility_id = ve.facility_id
                 WHERE ve.attempted_at >= :startAt
                   AND ve.attempted_at < :endAt
@@ -383,12 +378,13 @@ public class AdminAnalyticsRepository {
         StringBuilder sql = new StringBuilder("""
                 SELECT ve.entry_id,
                        ve.attempted_at,
-                       ve.plate_no,
+                       COALESCE(pr.corrected_plate, ve.plate_no, pr.recognized_plate) AS plate_no,
                        COALESCE(v.vehicle_type, vdd.vehicle_type) AS vehicle_type,
                        f.facility_name,
                        f.facility_type,
                        ve.judgment
                 FROM vehicle_entry ve
+                """ + VisitRepository.RECOGNIZED_PLATE_JOIN + """
                 JOIN facility f ON f.facility_id = ve.facility_id
                 LEFT JOIN vehicle v ON v.vehicle_id = ve.vehicle_id
                 LEFT JOIN visit_disinfection_draft vdd ON vdd.entry_id = ve.entry_id
@@ -423,7 +419,7 @@ public class AdminAnalyticsRepository {
                        n.created_at
                 FROM notification n
                 LEFT JOIN facility f ON f.facility_id = n.facility_id
-                WHERE 1 = 1
+                WHERE n.audience IN ('ALL', 'CONTROL')
                 """);
         if (region != null) {
             sql.append(" AND (n.facility_id IS NULL OR f.region ILIKE :regionPattern ESCAPE '\\')");

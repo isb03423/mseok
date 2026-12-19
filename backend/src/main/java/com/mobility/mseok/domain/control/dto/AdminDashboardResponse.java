@@ -12,6 +12,7 @@ public record AdminDashboardResponse(
         FacilityOperationSummary facilityOperationSummary,
         List<AdminFacilityListResponse.MapMarker> facilityMapMarkers,
         GpsSummary gpsSummary,
+        List<GpsTrendPoint> gpsTrend,
         ComplianceSummary complianceSummary,
         List<TrendPoint> statisticsTrend,
         List<RecentEntry> recentEntries,
@@ -42,6 +43,9 @@ public record AdminDashboardResponse(
             long drivingCount,
             long stoppedCount,
             long suspectedCount) {
+    }
+
+    public record GpsTrendPoint(OffsetDateTime measuredAt, long drivingCount) {
     }
 
     public record ComplianceSummary(

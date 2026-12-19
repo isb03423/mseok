@@ -16,7 +16,6 @@ import org.springframework.transaction.annotation.Transactional;
 import com.mobility.mseok.domain.auth.service.AuthCryptoSupport;
 import com.mobility.mseok.domain.operations.dto.OperationRequests.Completion;
 import com.mobility.mseok.domain.operations.repository.OperationRepository;
-import com.mobility.mseok.domain.vehicle.PlateNumberNormalizer;
 import com.mobility.mseok.global.exception.BusinessException;
 import com.mobility.mseok.global.exception.ErrorCode;
 import com.mobility.mseok.global.response.PageInfo;
@@ -39,26 +38,6 @@ public class CertificateService {
             coalesce(d.driver_name, u.user_name) AS driver_name,
             coalesce(d.driver_phone, u.phone) AS driver_phone,
             d.route_from AS "routeFrom", d.route_to AS "routeTo"
-            """;
-
-    private static final String HUB_ROWS = """
-            SELECT e.entry_id AS "visitId", d.disinfection_id AS "disinfectionId", d.disinfection_id AS "certificateId",
-                e.plate_no AS "plateNumber", coalesce(d.vehicle_type, p.vehicle_type, v.vehicle_type) AS "vehicleType",
-                d.disinfection_id IS NOT NULL AS "disinfectionCompleted", d.certificate_at AS "issuedAt",
-                d.certificate_no AS "certificateNo",
-                CASE WHEN d.disinfection_id IS NULL THEN 'PENDING'
-                     WHEN d.valid_until > :now THEN 'VALID' ELSE 'EXPIRED' END AS status
-            """;
-
-    private static final String HUB_FILTER = """
-            FROM visit_disinfection_draft p JOIN vehicle_entry e USING (entry_id)
-            LEFT JOIN disinfection d ON d.disinfection_id = p.issued_disinfection_id
-            LEFT JOIN vehicle v ON v.vehicle_id = e.vehicle_id
-            WHERE e.facility_id = coalesce(:facility, e.facility_id)
-                AND coalesce(d.completed_at, e.attempted_at) >= coalesce(CAST(:from AS timestamptz), '-infinity')
-                AND coalesce(d.completed_at, e.attempted_at) < coalesce(CAST(:to AS timestamptz), 'infinity')
-                AND (:completed = 'ALL' OR (d.disinfection_id IS NOT NULL) = (:completed = 'Y'))
-                AND e.plate_no = coalesce(:plate, e.plate_no)
             """;
 
     private final OperationRepository db;
@@ -149,51 +128,6 @@ public class CertificateService {
     }
 
     @Transactional(readOnly = true)
-    public Map<String, Object> hubList(Long facility, LocalDate from, LocalDate to, String completed, String plate,
-            int page, int size) {
-        Map<String, Object> params = hubParams(facility, from, to, completed, plate);
-        params.put("offset", PageInfo.offset(page, size));
-        params.put("limit", size);
-        long total = db.count("SELECT count(*) " + HUB_FILTER, params);
-        List<Map<String, Object>> items = db.list(HUB_ROWS + HUB_FILTER
-                + "ORDER BY coalesce(d.completed_at, e.attempted_at) DESC, e.entry_id DESC OFFSET :offset LIMIT :limit",
-                params);
-        Map<String, Object> summary = db.one(
-                """
-                        SELECT count(*) FILTER (WHERE completed_at >= :today AND completed_at < :tomorrow) AS
-                            "todayCompletedCount",
-                            count(*) FILTER (WHERE certificate_at >= :today AND certificate_at < :tomorrow)
-                                AS "todayIssuedCount",
-                            count(*) FILTER (WHERE completed_at >= :today AND completed_at < :tomorrow)
-                                - count(*) FILTER (WHERE completed_at >= :yesterday AND completed_at < :today)
-                                AS "todayCompletedDiff",
-                            count(*) FILTER (WHERE certificate_at >= :today AND certificate_at < :tomorrow)
-                                - count(*) FILTER (WHERE certificate_at >= :yesterday AND certificate_at <
-                                    :today) AS "todayIssuedDiff",
-                            count(*) FILTER (WHERE certificate_no IS NOT NULL AND valid_until > :now) AS
-                                "validTotalCount",
-                            count(*) FILTER (WHERE certificate_no IS NOT NULL AND valid_until > :now AND
-                                valid_until <= :week)
-                                AS "expiringIn7DaysCount"
-                        FROM disinfection WHERE facility_id = coalesce(:facility, facility_id)
-                        """,
-                params);
-        return Map.of("summary", summary, "items", items, "pageInfo", PageInfo.of(page, size, total));
-    }
-
-    @Transactional(readOnly = true)
-    public List<Map<String, Object>> export(Long facility, LocalDate from, LocalDate to, String completed,
-            String plate) {
-        Map<String, Object> params = hubParams(facility, from, to, completed, plate);
-        List<Map<String, Object>> rows = db.list(HUB_ROWS + HUB_FILTER
-                + "ORDER BY coalesce(d.completed_at, e.attempted_at) DESC, e.entry_id DESC LIMIT 10001", params);
-        if (rows.size() > 10000) {
-            throw new BusinessException(ErrorCode.INVALID_INPUT, "다운로드 범위를 10,000건 이하로 줄여 주세요.");
-        }
-        return rows;
-    }
-
-    @Transactional(readOnly = true)
     public Map<String, Object> hubDetail(Long facility, long id) {
         // 담당 시설 발급 필증뿐 아니라 담당 시설 출입 판정에 연결된 타 시설 필증도 미리보기를 허용한다.
         Map<String, Object> result = db.one("SELECT " + DETAIL_COLUMNS + ", " + ISSUED_DETAIL_FIELDS + """
@@ -268,13 +202,12 @@ public class CertificateService {
     }
 
     @Transactional(readOnly = true)
-    public Map<String, Object> driverDetail(long driver, long id, boolean latest) {
-        String condition = latest ? "v.vehicle_id = :id" : "d.disinfection_id = :id";
+    public Map<String, Object> driverDetail(long driver, long id) {
         Map<String, Object> result = db.one("SELECT " + DETAIL_COLUMNS + ", " + ISSUED_DETAIL_FIELDS + """
                 FROM disinfection d JOIN vehicle v USING (vehicle_id) JOIN facility f ON f.facility_id = d.facility_id
                 LEFT JOIN user_account u ON u.user_id = v.owner_user_id
-                WHERE v.owner_user_id = :driver AND d.certificate_no IS NOT NULL AND
-                """ + condition + " ORDER BY d.completed_at DESC, d.disinfection_id DESC LIMIT 1",
+                WHERE v.owner_user_id = :driver AND d.certificate_no IS NOT NULL AND d.disinfection_id = :id
+                """,
                 Map.of("driver", driver, "id", id, "now", OffsetDateTime.now(clock)));
         maskDriver(result);
         return result;
@@ -302,25 +235,6 @@ public class CertificateService {
                 """, Map.of("id", id));
         result.put("qrPayload", result.get("certificateNo"));
         return result;
-    }
-
-    private Map<String, Object> hubParams(Long facility, LocalDate from, LocalDate to, String completed, String plate) {
-        checkDates(from, to);
-        if (!List.of("ALL", "Y", "N").contains(completed)) {
-            throw new BusinessException(ErrorCode.INVALID_INPUT, "지원하지 않는 소독 완료 조건입니다.");
-        }
-        OffsetDateTime now = OffsetDateTime.now(clock);
-        Map<String, Object> params = detailParams(facility, null);
-        params.put("plate",
-                plate == null || plate.isBlank() ? null : PlateNumberNormalizer.normalizeAndValidate(plate));
-        params.put("completed", completed);
-        params.put("from", dayStart(from));
-        params.put("to", dayStart(to == null ? null : to.plusDays(1)));
-        params.put("today", dayStart(now.toLocalDate()));
-        params.put("tomorrow", dayStart(now.toLocalDate().plusDays(1)));
-        params.put("yesterday", dayStart(now.toLocalDate().minusDays(1)));
-        params.put("week", now.plusDays(7));
-        return params;
     }
 
     private Map<String, Object> detailParams(Long facility, Long id) {

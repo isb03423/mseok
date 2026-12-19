@@ -98,6 +98,16 @@ public class AdminAnalyticsService {
                 gpsCounts.stoppedCount(),
                 gpsCounts.suspectedCount());
 
+        // 현재 관제 상태와 동일한 판정 기준으로 최근 6시간의 시간별 이동 차량 수를 재구성한다.
+        List<AdminDashboardResponse.GpsTrendPoint> gpsTrend = new ArrayList<>();
+        for (int hour = 6; hour > 0; hour--) {
+            OffsetDateTime measuredAt = now.minusHours(hour);
+            var counts = gpsRepository.findKpiAt(
+                    measuredAt.minusMinutes(AdminGpsService.NO_SIGNAL_THRESHOLD_MINUTES), measuredAt, trimmedRegion);
+            gpsTrend.add(new AdminDashboardResponse.GpsTrendPoint(measuredAt, counts.drivingCount()));
+        }
+        gpsTrend.add(new AdminDashboardResponse.GpsTrendPoint(now, gpsCounts.drivingCount()));
+
         AdminDashboardResponse.ComplianceSummary complianceSummary = new AdminDashboardResponse.ComplianceSummary(
                 todayEntries.totalCount(),
                 todayEntries.fulfilledCount(),
@@ -133,6 +143,7 @@ public class AdminAnalyticsService {
                 facilitySummary,
                 facilityMarkers,
                 gpsSummary,
+                gpsTrend,
                 complianceSummary,
                 statisticsTrend,
                 analyticsRepository.findRecentEntries(trimmedRegion, RECENT_LIMIT),

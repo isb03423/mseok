@@ -4,13 +4,11 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.mobility.mseok.domain.control.dto.AdminFacilityDetailResponse;
 import com.mobility.mseok.domain.control.dto.AdminFacilityListResponse;
 import com.mobility.mseok.domain.control.service.AdminFacilityService;
 import com.mobility.mseok.global.response.ApiResponse;
@@ -20,7 +18,8 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 
-@Tag(name = "통합관제 방역시설 조회", description = "방역시설 현황·지도·상세 조회(ADM-09, ADM-10)")
+@Tag(name = "통합관제 방역시설 조회", description = "방역시설 현황·지도 조회(ADM-09). "
+        + "출입 건수 집계에는 번호판 미인식 기록을 제외합니다.")
 @RestController
 @RequestMapping("/api/admin/facilities")
 @RequiredArgsConstructor
@@ -52,15 +51,5 @@ public class AdminFacilityController {
             @AuthenticationPrincipal Jwt jwt, @RequestParam String facilityType) {
         facilityAccess.resolve(jwt);
         return ApiResponse.success(facilityService.syncFacilities(facilityType));
-    }
-
-    @Operation(summary = "방역시설 상세 정보 조회(ADM-10)")
-    @PreAuthorize("hasRole('CONTROL_ADMIN')")
-    @GetMapping("/{facilityId}")
-    public ApiResponse<AdminFacilityDetailResponse> getFacilityDetail(
-            @AuthenticationPrincipal Jwt jwt,
-            @PathVariable long facilityId) {
-        facilityAccess.resolve(jwt);
-        return ApiResponse.success(facilityService.getFacilityDetail(facilityId));
     }
 }

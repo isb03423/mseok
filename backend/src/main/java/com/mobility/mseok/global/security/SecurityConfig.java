@@ -48,14 +48,10 @@ import jakarta.servlet.DispatcherType;
 public class SecurityConfig {
 
     private static final String[] PUBLIC_PATHS = {
-            "/api/auth/admin/login",
-            "/api/auth/token/refresh",
-            "/api/auth/sms-verifications",
-            "/api/auth/admin/find-id",
-            "/api/auth/admin/password-reset/verify",
+            "/api/auth/admin/password-reset/identity/requests",
+            "/api/auth/admin/password-reset/identity/verify",
             "/api/auth/admin/password-reset/confirm",
             "/api/auth/driver/identity/requests",
-            "/api/auth/driver/identity/verify",
             "/docs",
             "/v3/api-docs/**",
             "/swagger-ui/**",

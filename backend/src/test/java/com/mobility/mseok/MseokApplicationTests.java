@@ -38,7 +38,7 @@ class MseokApplicationTests {
                 .andExpect(jsonPath("$.tags[*].name", everyItem(matchesPattern(".*[가-힣].*"))))
                 .andExpect(jsonPath("$.paths['/api/auth/driver/identity/requests'].post.summary")
                         .value("운전자 본인인증 요청(AUTH-09)"))
-                .andExpect(jsonPath("$.paths['/api/auth/driver/identity/verify'].post.summary")
+                .andExpect(jsonPath("$.paths['/api/auth/browser/{tabId}/driver-verify'].post.summary")
                         .value("운전자 본인인증 확인 및 토큰 발급(AUTH-10)"))
                 .andExpect(jsonPath("$.paths['/internal/plate-events'].post.summary")
                         .value("번호판 인식 이벤트 수신 (INT-01)"))
@@ -46,7 +46,18 @@ class MseokApplicationTests {
                         .value("설비 계측값 수신 (INT-07)"))
                 .andExpect(jsonPath("$.paths['/internal/gps-tracks'].post.security[0].gpsApiKey").isArray())
                 .andExpect(jsonPath("$.components.securitySchemes.gpsApiKey.name").value("X-GPS-API-Key"))
-                .andExpect(jsonPath("$.paths['/api/hub/visits'].post.summary").value("차량 방문 등록 (HUB-07)"));
+                .andExpect(jsonPath("$.paths['/api/hub/visits'].post.summary").value("차량 방문 등록 (HUB-07)"))
+                .andExpect(jsonPath("$.paths['/api/auth/admin/login']").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.paths['/api/auth/token/refresh']").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.paths['/api/auth/logout']").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.paths['/api/auth/driver/identity/verify']").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.paths['/api/admin/disinfection-certificates']").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.paths['/api/admin/facilities/{facilityId}']").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.paths['/api/hub/disinfection-certificates']").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.paths['/api/hub/disinfection-certificates/export']").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.paths['/api/hub/plate-recognitions']").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.paths['/api/hub/visits/{visitId}/entry-decisions']").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.paths['/api/me/disinfection-certificates/latest']").doesNotHaveJsonPath());
         mockMvc.perform(get("/docs"))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/swagger-ui/index.html"));

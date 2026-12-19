@@ -3,13 +3,11 @@ package com.mobility.mseok.domain.control.repository;
 import java.sql.Types;
 import java.time.OffsetDateTime;
 import java.util.List;
-import java.util.Optional;
 
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-import com.mobility.mseok.domain.control.dto.AdminFacilityDetailResponse;
 import com.mobility.mseok.domain.control.dto.AdminFacilityListResponse;
 import com.mobility.mseok.domain.control.dto.MafraFacilityRecord;
 import com.mobility.mseok.domain.control.support.ControlSupport;
@@ -18,7 +16,7 @@ import com.mobility.mseok.domain.facility.enums.FacilityType;
 import lombok.RequiredArgsConstructor;
 
 /**
- * 방역시설 현황·지도·상세 조회 저장소(ADM-09, ADM-10).
+ * 방역시설 현황·지도 조회 저장소(ADM-09).
  */
 @Repository
 @RequiredArgsConstructor
@@ -30,7 +28,7 @@ public class AdminFacilityRepository {
                  WHEN f.inspection_in_progress THEN 'INSPECTING' ELSE 'NORMAL' END
             """;
 
-    private static final String TODAY_COUNT_EXPR = """
+    static final String TODAY_COUNT_EXPR = """
             CASE
                 WHEN f.facility_type = 'DISINFECTION_HUB' THEN (
                     SELECT COUNT(*) FROM disinfection d
@@ -40,6 +38,7 @@ public class AdminFacilityRepository {
                 )
                 ELSE (
                     SELECT COUNT(*) FROM vehicle_entry ve
+            """ + VisitRepository.RECOGNIZED_PLATE_JOIN + """
                     WHERE ve.facility_id = f.facility_id
                       AND ve.attempted_at >= :todayStart
                       AND ve.attempted_at < :tomorrowStart
@@ -157,49 +156,6 @@ public class AdminFacilityRepository {
                 rs.getString("address"),
                 rs.getString("operating_hours"),
                 rs.getString("public_contact_phone")));
-    }
-
-    public Optional<AdminFacilityDetailResponse> findFacilityDetail(long facilityId,
-            OffsetDateTime todayStart, OffsetDateTime tomorrowStart) {
-        MapSqlParameterSource params = new MapSqlParameterSource()
-                .addValue("facilityId", facilityId)
-                .addValue("todayStart", todayStart, Types.TIMESTAMP_WITH_TIMEZONE)
-                .addValue("tomorrowStart", tomorrowStart, Types.TIMESTAMP_WITH_TIMEZONE);
-
-        String sql = """
-                SELECT f.facility_id,
-                       f.facility_name,
-                       f.facility_type,
-                       f.facility_subtype,
-                       f.region,
-                       f.address,
-                       f.latitude,
-                       f.longitude,
-                """ + FACILITY_STATUS + """
-                        AS operational_status,
-                       f.last_inspected_date,
-                       f.is_high_risk,
-                """ + TODAY_COUNT_EXPR + """
-                        AS today_count
-                FROM facility f
-                WHERE f.facility_id = :facilityId
-                """;
-
-        List<AdminFacilityDetailResponse> rows = jdbc.query(sql, params,
-                (rs, rowNum) -> new AdminFacilityDetailResponse(
-                        rs.getLong("facility_id"),
-                        rs.getString("facility_name"),
-                        rs.getString("facility_type"),
-                        rs.getString("facility_subtype"),
-                        rs.getString("region"),
-                        rs.getString("address"),
-                        ControlSupport.getNullableBigDecimal(rs, "latitude"),
-                        ControlSupport.getNullableBigDecimal(rs, "longitude"),
-                        rs.getString("operational_status"),
-                        rs.getBoolean("is_high_risk"),
-                        rs.getObject("last_inspected_date", java.time.LocalDate.class),
-                        rs.getLong("today_count")));
-        return rows.stream().findFirst();
     }
 
     public boolean tryLockSync(FacilityType facilityType) {

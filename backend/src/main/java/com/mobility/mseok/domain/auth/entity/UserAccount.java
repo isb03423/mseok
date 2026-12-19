@@ -2,6 +2,8 @@ package com.mobility.mseok.domain.auth.entity;
 
 import java.time.OffsetDateTime;
 
+import org.hibernate.annotations.DynamicUpdate;
+
 import com.mobility.mseok.domain.facility.entity.Facility;
 import com.mobility.mseok.global.entity.BaseEntity;
 import com.mobility.mseok.global.security.UserRole;
@@ -27,6 +29,7 @@ import lombok.NoArgsConstructor;
  */
 @Getter
 @Entity
+@DynamicUpdate
 @Table(name = "user_account")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class UserAccount extends BaseEntity {
@@ -88,6 +91,17 @@ public class UserAccount extends BaseEntity {
 
     public void changePasswordHash(String encodedPassword) {
         this.passwordHash = encodedPassword;
+    }
+
+    public void updateProfile(String userName, String phone) {
+        this.userName = userName;
+        this.phone = phone;
+    }
+
+    public void changeAdminRole(UserRole role, Facility facility, String organizationName) {
+        this.role = role;
+        this.facility = facility;
+        this.organizationName = organizationName;
     }
 
     public void updateUserName(String userName) {

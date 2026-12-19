@@ -54,12 +54,6 @@ public class VisitController {
         return ApiResponse.success(visits.update(access.resolve(jwt), visitId, request));
     }
 
-    @Operation(summary = "차량 진입 판단 조회 (HUB-09)", description = "방역 판정 결과와 차단기 명령, 적용한 판정 기준을 조회합니다.")
-    @PostMapping("/{visitId}/entry-decisions")
-    public ApiResponse<Map<String, Object>> decision(@AuthenticationPrincipal Jwt jwt, @PathVariable long visitId) {
-        return ApiResponse.success(visits.decision(access.resolve(jwt), visitId));
-    }
-
     @Operation(summary = "소독 완료 및 필증 발급 (HUB-10)", description = "방문 건의 소독 완료 이력을 저장하고 유효기간이 포함된 소독필증을 발급합니다.")
     @PostMapping("/{visitId}/disinfection-completion")
     @ResponseStatus(HttpStatus.CREATED)

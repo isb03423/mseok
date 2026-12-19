@@ -28,10 +28,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.mobility.mseok.domain.auth.dto.AdminLoginRequest;
-import com.mobility.mseok.domain.auth.dto.AdminLoginResponse;
 import com.mobility.mseok.domain.auth.dto.AuthUserResponse;
 import com.mobility.mseok.domain.auth.dto.PasswordResetConfirmRequest;
-import com.mobility.mseok.domain.auth.dto.TokenRefreshRequest;
 import com.mobility.mseok.domain.auth.dto.TokenResponse;
 import com.mobility.mseok.domain.auth.service.AccountRecoveryService;
 import com.mobility.mseok.domain.auth.service.AuthService;
@@ -77,18 +75,11 @@ class AuthControllerTest {
     }
 
     @Test
-    void logoutEndpointRequiresAuthentication() throws Exception {
-        mockMvc.perform(post("/api/auth/logout"))
-                .andExpect(status().isUnauthorized())
-                .andExpect(content().contentTypeCompatibleWith(PROBLEM_JSON))
-                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
-    }
-
-    @Test
-    void authenticatedUserCanCallMeAndLogout() throws Exception {
+    void authenticatedUserCanCallMe() throws Exception {
         String bearer = "Bearer " + jwtTokenProvider.issueAccessToken(7L, UserRole.HUB_ADMIN);
         when(authService.getCurrentUser(7L)).thenReturn(
-                new AuthUserResponse(7L, "hub01", "홍길동", UserRole.HUB_ADMIN, 10L, "홍성 거점소독시설", "홍성 거점소독시설"));
+                new AuthUserResponse(7L, "hub01", "홍길동", UserRole.HUB_ADMIN, 10L, "홍성 거점소독시설", "홍성 거점소독시설",
+                        "01000000001"));
 
         mockMvc.perform(get("/api/auth/me").header(HttpHeaders.AUTHORIZATION, bearer))
                 .andExpect(status().isOk())
@@ -96,14 +87,11 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.data.role").value("HUB_ADMIN"))
                 .andExpect(jsonPath("$.data.facilityName").value("홍성 거점소독시설"));
 
-        mockMvc.perform(post("/api/auth/logout").header(HttpHeaders.AUTHORIZATION, bearer))
-                .andExpect(status().isNoContent());
-        verify(authService).logout(7L, null);
     }
 
     @Test
     void adminLoginIsPublicAndValidatesInput() throws Exception {
-        mockMvc.perform(post("/api/auth/admin/login")
+        mockMvc.perform(post(BROWSER_TAB + "/admin-login").header(BROWSER_HEADER, "1")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"loginId\":\"\",\"password\":\"\"}"))
                 .andExpect(status().isBadRequest())
@@ -111,11 +99,10 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
                 .andExpect(jsonPath("$.errors").isArray());
 
-        when(authService.loginAdmin(any(AdminLoginRequest.class))).thenReturn(new AdminLoginResponse("access",
-                "refresh", 1800L, new AuthUserResponse(1L, "admin01", "관리자", UserRole.CONTROL_ADMIN, null, null,
-                        "충청남도청")));
+        when(authService.loginAdmin(any(AdminLoginRequest.class)))
+                .thenReturn(new TokenResponse("access", "refresh", 1800L));
 
-        mockMvc.perform(post("/api/auth/admin/login")
+        mockMvc.perform(post(BROWSER_TAB + "/admin-login").header(BROWSER_HEADER, "1")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"loginId\":\"admin01\",\"password\":\"Pass1234!\"}"))
                 .andExpect(status().isOk())
@@ -125,7 +112,7 @@ class AuthControllerTest {
 
     @Test
     void browserRefreshRotatesAnHttpOnlyCookieWithoutReturningItInJson() throws Exception {
-        when(authService.refreshToken(new TokenRefreshRequest("previous")))
+        when(authService.refreshToken("previous"))
                 .thenReturn(new TokenResponse("access", "rotated", 1800L));
 
         mockMvc.perform(post(BROWSER_TAB + "/refresh").header(BROWSER_HEADER, "1")
@@ -158,24 +145,6 @@ class AuthControllerTest {
         verifyNoInteractions(authService);
     }
 
-    @Test
-    void findIdRejectsNonSixDigitCode() throws Exception {
-        mockMvc.perform(post("/api/auth/admin/find-id")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("""
-                        {
-                          "role": "HUB_ADMIN",
-                          "organizationName": "홍성 거점소독시설",
-                          "userName": "김관리",
-                          "phone": "010-1234-5678",
-                          "verificationId": "ver-1",
-                          "verificationCode": "123"
-                        }
-                        """))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
-    }
-
     @ParameterizedTest(name = "AUTH-08 비밀번호 길이 {0}자 → {1}")
     @CsvSource({"7, 400", "8, 204", "9, 204", "63, 204", "64, 204", "65, 400"})
     void resetPasswordChecksBothLengthBoundaries(int length, int expectedStatus) throws Exception {
@@ -202,7 +171,8 @@ class AuthControllerTest {
     @ParameterizedTest(name = "AUTH-01 읽을 수 없는 JSON 본문 {index} → 400")
     @ValueSource(strings = {"", "{\"loginId\":", "[]"})
     void adminLoginRejectsUnreadableJson(String body) throws Exception {
-        mockMvc.perform(post("/api/auth/admin/login").contentType(MediaType.APPLICATION_JSON).content(body))
+        mockMvc.perform(post(BROWSER_TAB + "/admin-login").header(BROWSER_HEADER, "1")
+                .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(PROBLEM_JSON))
                 .andExpect(jsonPath("$.code").value("BAD_REQUEST"));

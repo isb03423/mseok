@@ -38,7 +38,7 @@ public class ViolationController {
     private final FacilityAccess facilityAccess;
     private final ViolationService violationService;
 
-    @Operation(summary = "방역 미이행 의심 목록 조회(COM-01)")
+    @Operation(summary = "방역 미이행 의심 목록 조회(COM-01)", description = "번호판 미인식 기록은 제외하며 정정된 번호판을 우선 표시합니다.")
     @PreAuthorize("hasAnyRole('HUB_ADMIN', 'CONTROL_ADMIN')")
     @GetMapping
     public ApiResponse<ViolationListResponse> getViolations(

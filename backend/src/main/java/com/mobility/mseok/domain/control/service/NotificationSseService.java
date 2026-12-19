@@ -124,7 +124,7 @@ public class NotificationSseService {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onNotificationCreated(NotificationCreatedEvent event) {
         for (SseSubscription subscription : subscriptions.values()) {
-            if (!subscription.matchesFacility(event.facilityId())) {
+            if (!event.audience().includes(event.facilityId(), subscription.scope.facilityId())) {
                 continue;
             }
             if (!subscription.deliver(event.item())) {
@@ -214,13 +214,6 @@ public class NotificationSseService {
 
         private long createdOrder() {
             return createdOrder;
-        }
-
-        private boolean matchesFacility(Long eventFacilityId) {
-            if (scope.facilityId() == null) {
-                return true;
-            }
-            return eventFacilityId != null && scope.facilityId().equals(eventFacilityId);
         }
 
         private synchronized void initialize(OffsetDateTime connectedAt, long unreadCount, Long lastEventId,

@@ -377,12 +377,24 @@ CROSS JOIN (VALUES (1,'[시드] 분사 노즐 청소','COMPLETED'),
                    (2,'[시드] 압력 센서 보정','COMPLETED'),
                    (3,'[시드] 펌프 연결부 점검','FOLLOW_UP')) work(k,item,result);
 
-INSERT INTO notification (facility_id, category, severity, title, message, target_type, target_id, created_at)
+INSERT INTO notification (facility_id, category, severity, title, message, target_type, target_id, created_at, audience)
 SELECT e.facility_id, 'VIOLATION', CASE WHEN e.entry_result = 'ENTERED' THEN 'CRITICAL' ELSE 'WARNING' END,
-       '[시드] 방역 이행 확인 요청', '합성 차량 출입 이벤트에서 추가 확인이 필요한 사례입니다.',
-       'VIOLATION', e.entry_id, e.attempted_at + interval '2 seconds'
+       CASE e.judgment_reason WHEN 'UNREGISTERED' THEN '[시드] 미등록 차량 감지'
+            WHEN 'NO_RECORD' THEN '[시드] 소독 이력 없음'
+            WHEN 'EXPIRED' THEN '[시드] 소독필증 유효기간 만료'
+            ELSE '[시드] 위험시설 방문 후 재소독 미이행' END,
+       '합성 차량 출입 이벤트에서 추가 확인이 필요한 사례입니다.',
+       'VIOLATION', e.entry_id, e.attempted_at + interval '2 seconds',
+       CASE WHEN e.judgment_reason = 'UNREGISTERED' THEN 'FACILITY' ELSE 'CONTROL' END
 FROM seed_entries e WHERE e.review_status <> 'NONE'
-UNION ALL
+    AND (e.judgment_reason = 'UNREGISTERED' OR (e.facility_seq > 12
+         AND (e.judgment_reason IN ('NO_RECORD', 'EXPIRED')
+              OR (e.judgment_reason = 'NO_REDISINFECT_AFTER_RISK' AND EXISTS (
+                  SELECT 1 FROM seed_risk_rows r
+                  WHERE r.seq = e.seq AND r.risk_facility_id <> e.facility_id
+              )))));
+
+INSERT INTO notification (facility_id, category, severity, title, message, target_type, target_id, created_at)
 SELECT e.facility_id, 'EQUIPMENT', CASE WHEN e.unit = 6 THEN 'CRITICAL' ELSE 'WARNING' END,
        '[시드] 설비 계측 점검 요청', '합성 계측값의 상태 변화가 있었습니다.',
        'EQUIPMENT', e.equipment_id, ctx.as_of - (e.unit+e.facility_seq) * interval '10 minutes'
@@ -404,12 +416,14 @@ INSERT INTO notification_read (notification_id, user_id, read_at)
 SELECT n.notification_id, u.user_id, n.created_at + interval '4 seconds'
 FROM notification n CROSS JOIN seed_context ctx
 JOIN user_account u ON u.login_id = 'seed.control'
-WHERE n.title LIKE '[시드] %' AND n.notification_id%4 = 0 AND n.created_at < ctx.as_of - interval '4 seconds'
+WHERE n.title LIKE '[시드] %' AND n.audience IN ('ALL', 'CONTROL')
+    AND n.notification_id%4 = 0 AND n.created_at < ctx.as_of - interval '4 seconds'
 UNION ALL
 SELECT n.notification_id, a.user_id, n.created_at + interval '6 seconds'
 FROM notification n JOIN seed_facilities f USING (facility_id)
 JOIN seed_hub_admins a ON a.seq = f.seq CROSS JOIN seed_context ctx
-WHERE n.title LIKE '[시드] %' AND n.notification_id%3 = 0 AND n.created_at < ctx.as_of - interval '6 seconds';
+WHERE n.title LIKE '[시드] %' AND n.audience IN ('ALL', 'FACILITY')
+    AND n.notification_id%3 = 0 AND n.created_at < ctx.as_of - interval '6 seconds';
 
 DO $$
 BEGIN

@@ -9,7 +9,6 @@ app:
     allowed-origins: http://localhost:5173
   auth:
     mock-identity-enabled: true
-    mock-sms-enabled: true
   portone:
     api-base-url: https://api.portone.io
     api-secret: ""

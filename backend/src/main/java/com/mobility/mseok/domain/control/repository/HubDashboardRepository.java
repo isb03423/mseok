@@ -38,6 +38,7 @@ public class HubDashboardRepository {
                        COUNT(*) FILTER (WHERE ve.judgment <> 'FULFILLED') AS suspected_count,
                        COUNT(*) FILTER (WHERE ve.entry_result = 'WAITING') AS waiting_count
                 FROM vehicle_entry ve
+                """ + VisitRepository.RECOGNIZED_PLATE_JOIN + """
                 WHERE ve.attempted_at >= :startAt
                   AND ve.attempted_at < :endAt
                 """);
@@ -81,6 +82,7 @@ public class HubDashboardRepository {
                 SELECT EXTRACT(HOUR FROM ve.attempted_at AT TIME ZONE 'Asia/Seoul')::INT AS hour_of_day,
                        COUNT(*) AS cnt
                 FROM vehicle_entry ve
+                """ + VisitRepository.RECOGNIZED_PLATE_JOIN + """
                 WHERE ve.attempted_at >= :startAt
                   AND ve.attempted_at < :endAt
                 """);
@@ -159,12 +161,13 @@ public class HubDashboardRepository {
         StringBuilder sql = new StringBuilder("""
                 SELECT ve.entry_id,
                        ve.attempted_at,
-                       ve.plate_no,
+                       COALESCE(pr.corrected_plate, ve.plate_no, pr.recognized_plate) AS plate_no,
                        COALESCE(v.vehicle_type, vdd.vehicle_type) AS vehicle_type,
                        ve.judgment_reason,
                        ve.judgment,
                        ve.review_status
                 FROM vehicle_entry ve
+                """ + VisitRepository.RECOGNIZED_PLATE_JOIN + """
                 LEFT JOIN vehicle v ON v.vehicle_id = ve.vehicle_id
                 LEFT JOIN visit_disinfection_draft vdd ON vdd.entry_id = ve.entry_id
                 WHERE ve.judgment <> 'FULFILLED'
@@ -207,6 +210,7 @@ public class HubDashboardRepository {
                 SELECT (ve.attempted_at AT TIME ZONE 'Asia/Seoul')::DATE AS day_date,
                        COUNT(*) AS cnt
                 FROM vehicle_entry ve
+                """ + VisitRepository.RECOGNIZED_PLATE_JOIN + """
                 WHERE ve.judgment <> 'FULFILLED'
                   AND ve.review_status <> 'NONE'
                   AND ve.attempted_at >= :startAt

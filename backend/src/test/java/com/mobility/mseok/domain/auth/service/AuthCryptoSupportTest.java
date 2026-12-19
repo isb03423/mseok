@@ -27,12 +27,6 @@ class AuthCryptoSupportTest {
     }
 
     @Test
-    void maskLoginIdHidesSuffix() {
-        assertThat(AuthCryptoSupport.maskLoginId("admin01")).isEqualTo("adm***");
-        assertThat(AuthCryptoSupport.maskLoginId("ab")).isEqualTo("a***");
-    }
-
-    @Test
     void maskPhoneHidesMiddleDigits() {
         assertThat(AuthCryptoSupport.maskPhone("01012345678")).isEqualTo("010-****-5678");
         assertThat(AuthCryptoSupport.maskPhone("0101234567")).isEqualTo("010-***-4567");

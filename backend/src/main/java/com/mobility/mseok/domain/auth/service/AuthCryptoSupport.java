@@ -33,10 +33,6 @@ public final class AuthCryptoSupport {
         }
     }
 
-    public static String generateSixDigitCode() {
-        return String.format("%06d", SECURE_RANDOM.nextInt(1_000_000));
-    }
-
     public static String generateOpaqueToken() {
         byte[] bytes = new byte[OPAQUE_TOKEN_BYTES];
         SECURE_RANDOM.nextBytes(bytes);
@@ -59,12 +55,10 @@ public final class AuthCryptoSupport {
         return digits;
     }
 
-    public static String maskLoginId(String loginId) {
-        if (loginId == null || loginId.isEmpty()) {
-            return "***";
+    public static void validatePasswordBytes(String password) {
+        if (password.getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT, "비밀번호는 UTF-8 기준 72바이트 이하여야 합니다.");
         }
-        int visibleLength = Math.min(5, Math.max(1, loginId.length() / 2));
-        return loginId.substring(0, visibleLength) + "***";
     }
 
     public static String maskPhone(String normalizedPhone) {

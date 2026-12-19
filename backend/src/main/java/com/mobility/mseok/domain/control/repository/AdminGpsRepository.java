@@ -26,7 +26,12 @@ import lombok.RequiredArgsConstructor;
 public class AdminGpsRepository {
 
     private static final String REALTIME_STATUS_CTE = """
-            WITH latest_gps AS (
+            WITH active_plan AS (
+                SELECT vehicle_id, route_from, route_to, started_at
+                FROM driver_travel_plan
+                WHERE started_at <= COALESCE(:asOf, 'infinity'::timestamptz)
+                  AND (ended_at IS NULL OR ended_at > :asOf)
+            ), latest_gps AS (
                 SELECT DISTINCT ON (gt.vehicle_id)
                        gt.vehicle_id,
                        gt.latitude,
@@ -35,6 +40,7 @@ public class AdminGpsRepository {
                        gt.received_at,
                        gt.speed_kmh
                 FROM gps_track gt
+                JOIN active_plan p ON p.vehicle_id = gt.vehicle_id AND gt.recorded_at >= p.started_at
                 WHERE gt.received_at <= COALESCE(:asOf, 'infinity'::timestamptz)
                 ORDER BY gt.vehicle_id, gt.recorded_at DESC, gt.track_id DESC
             ),
@@ -47,6 +53,9 @@ public class AdminGpsRepository {
                        lg.longitude,
                        lg.speed_kmh,
                        lg.received_at,
+                       p.route_from,
+                       p.route_to,
+                       p.started_at,
                        CASE
                            WHEN lg.received_at IS NULL OR lg.received_at < :freshThreshold THEN 'NO_SIGNAL'
                            WHEN EXISTS (
@@ -63,6 +72,7 @@ public class AdminGpsRepository {
                            ELSE 'STOPPED'
                        END AS gps_status
                 FROM vehicle v
+                JOIN active_plan p ON p.vehicle_id = v.vehicle_id
                 LEFT JOIN facility f ON f.facility_id = v.home_facility_id
                 LEFT JOIN latest_gps lg ON lg.vehicle_id = v.vehicle_id
                 WHERE v.status = 'ACTIVE' AND v.registered_at <= COALESCE(:asOf, 'infinity'::timestamptz)
@@ -157,7 +167,7 @@ public class AdminGpsRepository {
         sql.append("""
                 )
                 SELECT vehicle_id, plate_no, vehicle_type, region, gps_status,
-                       latitude, longitude, speed_kmh, received_at
+                       latitude, longitude, speed_kmh, received_at, route_from, route_to, started_at
                 FROM vehicle_gps_state
                 WHERE 1 = 1
                 """);
@@ -176,13 +186,16 @@ public class AdminGpsRepository {
                 ControlSupport.getNullableBigDecimal(rs, "latitude"),
                 ControlSupport.getNullableBigDecimal(rs, "longitude"),
                 ControlSupport.getNullableBigDecimal(rs, "speed_kmh"),
-                ControlSupport.toKst(rs, "received_at")));
+                ControlSupport.toKst(rs, "received_at"),
+                rs.getString("route_from"), rs.getString("route_to"), ControlSupport.toKst(rs, "started_at")));
     }
 
-    public Optional<VehicleRealtimeRow> findVehicleRealtimeState(long vehicleId, OffsetDateTime freshThreshold) {
+    public Optional<VehicleRealtimeRow> findVehicleRealtimeState(long vehicleId, OffsetDateTime freshThreshold,
+            boolean plannedOnly) {
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("vehicleId", vehicleId)
-                .addValue("freshThreshold", freshThreshold, Types.TIMESTAMP_WITH_TIMEZONE);
+                .addValue("freshThreshold", freshThreshold, Types.TIMESTAMP_WITH_TIMEZONE)
+                .addValue("plannedOnly", plannedOnly);
         String sql = """
                 SELECT v.vehicle_id,
                        v.plate_no,
@@ -193,6 +206,7 @@ public class AdminGpsRepository {
                        lg.speed_kmh,
                        lg.latitude,
                        lg.longitude,
+                       p.route_from, p.route_to, p.started_at,
                        CASE
                            WHEN lg.received_at IS NULL OR lg.received_at < :freshThreshold THEN 'NO_SIGNAL'
                            WHEN EXISTS (
@@ -210,14 +224,17 @@ public class AdminGpsRepository {
                        END AS gps_status
                 FROM vehicle v
                 LEFT JOIN facility f ON f.facility_id = v.home_facility_id
+                LEFT JOIN driver_travel_plan p ON p.vehicle_id = v.vehicle_id AND p.ended_at IS NULL
                 LEFT JOIN LATERAL (
                     SELECT gt.received_at, gt.speed_kmh, gt.latitude, gt.longitude
                     FROM gps_track gt
                     WHERE gt.vehicle_id = v.vehicle_id
+                      AND (NOT :plannedOnly OR gt.recorded_at >= p.started_at)
                     ORDER BY gt.recorded_at DESC, gt.track_id DESC
                     LIMIT 1
                 ) lg ON TRUE
                 WHERE v.vehicle_id = :vehicleId
+                  AND (NOT :plannedOnly OR (v.status = 'ACTIVE' AND p.started_at IS NOT NULL))
                 """;
         List<VehicleRealtimeRow> rows = jdbc.query(sql, params, (rs, rowNum) -> new VehicleRealtimeRow(
                 rs.getLong("vehicle_id"),
@@ -230,7 +247,8 @@ public class AdminGpsRepository {
                 rs.getString("driving_status"),
                 rs.getString("gps_status"),
                 ControlSupport.getNullableBigDecimal(rs, "latitude"),
-                ControlSupport.getNullableBigDecimal(rs, "longitude")));
+                ControlSupport.getNullableBigDecimal(rs, "longitude"), rs.getString("route_from"),
+                rs.getString("route_to"), ControlSupport.toKst(rs, "started_at")));
         return rows.stream().findFirst();
     }
 
@@ -352,7 +370,7 @@ public class AdminGpsRepository {
             String drivingStatus,
             String gpsStatus,
             BigDecimal latitude,
-            BigDecimal longitude) {
+            BigDecimal longitude, String routeFrom, String routeTo, OffsetDateTime startedAt) {
     }
 
     public record RouteEventRow(

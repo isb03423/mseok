@@ -1,4 +1,0 @@
-package com.mobility.mseok.domain.auth.dto;
-
-public record LogoutRequest(String refreshToken) {
-}
