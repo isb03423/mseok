@@ -199,8 +199,8 @@
   --gps-text: var(--info-text);
 }
 
-/* 지도 필터 점과 차량 목록의 정차 상태에는 공통 경고 팔레트를 사용합니다. */
-.gps-map__filters .gps-state--parked {
+/* 지도 필터와 범례의 정차 중 표시는 같은 노란색 경고 팔레트를 사용합니다. */
+:is(.gps-map__filters, .gps-map__legend) .gps-state--parked {
   --gps-mark: var(--status-warning);
 }
 

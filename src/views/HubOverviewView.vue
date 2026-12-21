@@ -240,19 +240,20 @@ const hourlyOption = computed(() => ({
         </header>
         <div class="overview-table overview-table--compact hub-table">
           <AppDataTable :data="recentPreview" aria-label="최근 차량 소독 이력" empty-text="최근 소독 이력이 없습니다.">
-            <ElTableColumn label="번호" width="33">
+            <!-- 번호 머리글과 상태 배지가 잘리지 않도록 필요한 열 너비를 확보합니다. -->
+            <ElTableColumn label="번호" width="48" align="center">
               <template #default="{ $index }">{{ $index + 1 }}</template>
             </ElTableColumn>
             <!-- 시각이 두 줄로 접혀 이력 카드의 높이가 늘어나지 않도록 필요한 열 폭을 확보합니다. -->
             <ElTableColumn prop="time" label="출입 시각" min-width="105" class-name="overview-table__date" show-overflow-tooltip />
             <ElTableColumn prop="plate" label="차량번호" min-width="66" show-overflow-tooltip />
             <ElTableColumn prop="kind" label="차량 유형" min-width="66" show-overflow-tooltip />
-            <ElTableColumn label="결과" width="56">
+            <ElTableColumn label="결과" width="80" align="center">
               <template #default="{ row }">
                 <span class="hub-pill hub-tone--normal hub-pill--solid">{{ row.status }}</span>
               </template>
             </ElTableColumn>
-            <ElTableColumn label="소독필증" min-width="61">
+            <ElTableColumn label="소독필증" min-width="82" align="center">
               <template #default="{ row }">
                 <span class="hub-pill" :class="row.certificate === '미발급' ? 'hub-tone--failed' : 'hub-tone--normal'"
                   :title="row.certificateNo || undefined">{{ row.certificate }}</span>
@@ -279,13 +280,14 @@ const hourlyOption = computed(() => ({
             aria-label="최근 방역 미이행 의심 차량"
             empty-text="최근 방역 미이행 의심 차량이 없습니다."
           >
-            <ElTableColumn label="번호" width="33">
+            <!-- 번호 머리글과 상태 배지가 잘리지 않도록 필요한 열 너비를 확보합니다. -->
+            <ElTableColumn label="번호" width="48" align="center">
               <template #default="{ $index }">{{ $index + 1 }}</template>
             </ElTableColumn>
             <ElTableColumn prop="time" label="탐지 시각" min-width="105" class-name="overview-table__date" show-overflow-tooltip />
             <ElTableColumn prop="plate" label="차량번호" min-width="66" show-overflow-tooltip />
             <ElTableColumn prop="reason" label="탐지 사유" min-width="108" show-overflow-tooltip />
-            <ElTableColumn label="상태" width="69">
+            <ElTableColumn label="상태" width="80" align="center">
               <template #default="{ row }">
                 <span class="hub-pill" :class="'hub-tone--' + row.tone">{{ row.status }}</span>
               </template>

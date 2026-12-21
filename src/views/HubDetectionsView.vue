@@ -1,7 +1,7 @@
 <!-- 거점소독시설관리자의 방역미이행 탐지 화면 -->
 
 <script setup>
-import { computed, defineAsyncComponent, nextTick, ref } from 'vue'
+import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 import {
   CarFront,
   CircleCheck,
@@ -29,11 +29,11 @@ import {
 import { apiMessage, isDemoMode } from '../api/client.js'
 import { datePart, displayDateTime, getData, postData, reviewLabels, vehicleTypes, violationLabels } from '../api/operations.js'
 import { useApiQuery } from '../composables/useApiQuery.js'
-import { useScrollQuery } from '../composables/useScrollQuery.js'
 import { ElTableColumn } from 'element-plus'
 import ApiQueryStatus from '../components/ApiQueryStatus.vue'
 import AppConfirmDialog from '../components/AppConfirmDialog.vue'
 import AppDataTable from '../components/AppDataTable.vue'
+import AppPagination from '../components/AppPagination.vue'
 import HubCameraStream from '../components/HubCameraStream.vue'
 import { showToast } from '../utils/feedback.js';
 
@@ -41,9 +41,14 @@ const props = defineProps({ actor: { type: String, required: true } })
 const demoMode = isDemoMode()
 const demoDetections = ref(demoMode ? createHubDetections() : [])
 const selectedId = ref(demoDetections.value[0]?.id ?? '')
-const listing = useScrollQuery(() => !demoMode && ({}),
-  (params, signal) => getData('/biosecurity-violations', params, signal))
-const detectionsEnd = listing.end
+// 화면에 네 관제 영역을 함께 유지하기 위해 두 목록은 세 건씩 조회합니다.
+const PAGE_SIZE = 3
+const detectionPage = ref(1)
+const recentPage = ref(1)
+const listing = useApiQuery(
+  () => !demoMode && ({ page: detectionPage.value - 1, size: PAGE_SIZE }),
+  (params, signal) => getData('/biosecurity-violations', params, signal),
+)
 const dashboard = useApiQuery(() => !demoMode, (_, signal) =>
   getData('/hub/biosecurity-violations/summary', { days: 7 }, signal))
 // 현재 목록의 페이지와 관계없이 최근 7일의 최신 기록을 따로 조회합니다.
@@ -63,7 +68,29 @@ const detections = computed(() => demoMode ? demoDetections.value : listing.data
   status: ({ PENDING: 'suspected', IN_PROGRESS: 'review', DONE: 'resolved' })[item.reviewStatus] ?? 'suspected',
   reason: violationLabels[item.violationType] ?? item.violationType,
 })) ?? [])
-const selectedRow = computed(() => detections.value.find((item) => item.id === selectedId.value) ?? detections.value[0])
+const detectionPageCount = computed(() => demoMode
+  ? Math.max(1, Math.ceil(demoDetections.value.length / PAGE_SIZE))
+  : listing.data.value?.pageInfo.totalPages ?? 1)
+const visibleDetections = computed(() => demoMode
+  ? detections.value.slice((detectionPage.value - 1) * PAGE_SIZE, detectionPage.value * PAGE_SIZE)
+  : detections.value)
+const recentPageCount = computed(() => Math.max(1, Math.ceil(recentDetections.value.length / PAGE_SIZE)))
+const visibleRecent = computed(() => recentDetections.value.slice(
+  (recentPage.value - 1) * PAGE_SIZE, recentPage.value * PAGE_SIZE,
+))
+const selectedRow = computed(() =>
+  visibleDetections.value.find((item) => item.id === selectedId.value) ?? visibleDetections.value[0],
+)
+
+// 서버에서 목록 건수가 줄어든 경우에도 존재하는 페이지로 이동합니다.
+watch(() => listing.data.value?.pageInfo.totalPages, (total) => {
+  if (total != null && detectionPage.value > Math.max(1, total)) {
+    detectionPage.value = Math.max(1, total)
+  }
+})
+watch(recentPageCount, (total) => {
+  if (recentPage.value > total) recentPage.value = total
+})
 const detail = useApiQuery(() => !demoMode && selectedRow.value?.id,
   (id, signal) => getData('/biosecurity-violations/' + id, {}, signal))
 const selected = computed(() => {
@@ -191,6 +218,11 @@ const chartOption = computed(() => ({
     },
   ],
 }))
+
+function changeDetectionPage(page) {
+  detectionPage.value = page
+  selectDetection('')
+}
 
 function selectDetection(id) {
   selectedId.value = id
@@ -344,7 +376,7 @@ async function saveAction() {
                 <img :src="cameraImage" alt="소독시설에 진입하는 시연용 화물차" />
                 <span v-if="demoMode" class="hub-plate__camera-plate">{{ detections[0]?.plate }}</span>
               </div>
-              <HubCameraStream v-else class="hub-plate__camera-frame" />
+              <HubCameraStream v-else class="hub-plate__camera-frame hub-detections__live-frame" />
               <span v-if="demoMode" class="hub-plate__camera-label"
                 ><span aria-hidden="true"></span> 시연 영상 <b>|</b> Camera 01</span
               >
@@ -390,7 +422,7 @@ async function saveAction() {
           </header>
           <div class="vehicle-register__table">
             <AppDataTable
-              :data="detections"
+              :data="visibleDetections"
               row-key="id"
               :current-row-key="selectedRow?.id ?? ''"
               aria-label="미이행 의심 대상 목록"
@@ -400,7 +432,7 @@ async function saveAction() {
               @row-click="(row) => !busy && selectDetection(row.id)"
             >
               <ElTableColumn label="번호" width="58">
-                <template #default="{ $index }">{{ $index + 1 }}</template>
+                <template #default="{ $index }">{{ (detectionPage - 1) * PAGE_SIZE + $index + 1 }}</template>
               </ElTableColumn>
               <ElTableColumn prop="time" label="탐지 일시" min-width="135" />
               <ElTableColumn prop="plate" label="차량번호" min-width="105" />
@@ -430,9 +462,14 @@ async function saveAction() {
                 </template>
               </ElTableColumn>
             </AppDataTable>
-            <div v-if="!demoMode" ref="detectionsEnd" aria-hidden="true"></div>
-            <ApiQueryStatus :pending="listing.nextPending.value" :error="listing.nextError.value" @retry="listing.loadNext" />
           </div>
+          <AppPagination
+            :current-page="detectionPage"
+            :page-count="detectionPageCount"
+            :disabled="listing.pending.value || busy"
+            label="미이행 의심 대상 목록 페이지"
+            @change="changeDetectionPage"
+          />
         </section>
 
         <div class="hub-detections__bottom">
@@ -443,12 +480,12 @@ async function saveAction() {
             <ApiQueryStatus :pending="recent.pending.value" :error="recent.error.value" @retry="recent.retry" />
             <div class="vehicle-register__table">
               <AppDataTable
-                :data="recentDetections"
+                :data="visibleRecent"
                 aria-label="최근 탐지 기록"
                 empty-text="최근 7일간의 탐지 기록이 없습니다."
               >
                 <ElTableColumn label="번호" width="56">
-                  <template #default="{ $index }">{{ $index + 1 }}</template>
+                  <template #default="{ $index }">{{ (recentPage - 1) * PAGE_SIZE + $index + 1 }}</template>
                 </ElTableColumn>
                 <ElTableColumn prop="date" label="탐지 일시" min-width="130" />
                 <ElTableColumn prop="plate" label="차량번호" min-width="100" />
@@ -464,6 +501,12 @@ async function saveAction() {
                 </ElTableColumn>
               </AppDataTable>
             </div>
+            <AppPagination
+              v-model:current-page="recentPage"
+              :page-count="recentPageCount"
+              :disabled="recent.pending.value"
+              label="최근 탐지 기록 페이지"
+            />
           </section>
           <section class="vehicle-register__card vehicle-register__results">
             <header class="vehicle-register__results-header">

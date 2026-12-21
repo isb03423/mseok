@@ -935,6 +935,57 @@ describe('API 연동 화면의 기존 조작', () => {
         screen.unmount();
     });
 
+    // 관제 카드의 높이를 유지하기 위해 의심 목록은 서버 페이지로, 최근 이력은 세 건씩 표시합니다.
+    it('거점 방역 탐지의 두 목록을 페이지 단위로 조회한다', async () => {
+        const records = Array.from({ length: 5 }, (_, index) => ({
+            violationId: index + 1, plateNumber: '합성 차량 ' + (index + 1), vehicleType: 'VT01',
+            violationType: 'UNVERIFIED', reviewStatus: 'PENDING', detectedAt: '2026-12-15T10:00:00+09:00',
+        }))
+        const request = vi.spyOn(operations, 'getData').mockImplementation(async (path, params) => {
+            if (path === '/hub/biosecurity-violations/summary') {
+                return {
+                    kpi: { liveEnteringCount: 5, fulfilledCount: 0, suspectedCount: 5, needsCheckCount: 0,
+                        fulfilledRate: 0, suspectedRate: 100, needsCheckRate: 0, facilityStatus: 'NORMAL' },
+                    facilityDevices: [], dailyTrend: [{ date: '2026-12-15', count: 5 }],
+                }
+            }
+            if (path.startsWith('/biosecurity-violations/')) {
+                return {
+                    violationId: Number(path.split('/').at(-1)), registered: true, vehicleCategory: '축산관계차량',
+                    latestDisinfectionAt: null, certificateStatus: 'NONE', detectedReason: 'UNVERIFIED',
+                    entryRecord: null, actions: [],
+                }
+            }
+            if (params.fromDate) return { items: records, pageInfo: { totalElements: 5, totalPages: 1 } }
+            return {
+                items: records.slice(params.page * params.size, (params.page + 1) * params.size),
+                pageInfo: { totalElements: 5, totalPages: 2 },
+            }
+        })
+        const screen = mount(HubDetectionsView, {
+            props: { actor: '테스트 담당자' },
+            global: { stubs: { ConsoleChart: true } },
+        })
+        await flushPromises()
+        const list = screen.get('[aria-label="미이행 의심 대상 목록"]')
+        const recent = screen.get('[aria-label="최근 탐지 기록"]')
+        expect(list.findAll('tbody tr')).toHaveLength(3)
+        expect(recent.findAll('tbody tr')).toHaveLength(3)
+        await screen.get('[aria-label="미이행 의심 대상 목록 페이지"]').findAll('button')
+            .find((item) => item.text() === '2').trigger('click')
+        await flushPromises()
+        expect(request).toHaveBeenCalledWith('/biosecurity-violations', { page: 1, size: 3 }, expect.any(AbortSignal))
+        expect(list.findAll('tbody tr')).toHaveLength(2)
+        expect(list.text()).toContain('합성 차량 4')
+        await screen.get('[aria-label="최근 탐지 기록 페이지"]').findAll('button')
+            .find((item) => item.text() === '2').trigger('click')
+        expect(recent.findAll('tbody tr')).toHaveLength(2)
+        expect(recent.text()).toContain('합성 차량 4')
+        expect(screen.text()).toContain('실시간 차량·시설 모니터링')
+        expect(screen.text()).toContain('일자별 미이행 탐지 추이')
+        screen.unmount()
+    })
+
     // 출입 제한 조치는 확인창에서 최종 승인하기 전까지 서버에 저장 요청을 보내지 않습니다.
     it('거점 방역 미이행 탐지에서 출입 제한 제출 시 확인창을 거친 뒤 저장한다', async () => {
         vi.spyOn(feedback, 'showToast').mockImplementation(() => {});

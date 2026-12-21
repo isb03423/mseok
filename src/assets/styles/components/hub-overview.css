@@ -227,6 +227,35 @@
   }
 }
 
+/* 최근 소독 이력과 미이행 의심 표의 배지는 같은 20px 높이와 상태별 팔레트를 사용합니다. */
+.hub-table.overview-table--compact .hub-pill {
+  min-width: 49px;
+  height: 20px;
+  padding: 0 6px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.hub-table.overview-table--compact .hub-tone--normal {
+  --hub-tint: light-dark(#e1ebe7, var(--status-normal-bg));
+  --hub-text: light-dark(#43836a, var(--status-normal));
+}
+
+.hub-table.overview-table--compact .hub-tone--retry {
+  --hub-tint: light-dark(#f3e8d7, var(--status-warning-bg));
+  --hub-text: var(--status-warning);
+}
+
+.hub-table.overview-table--compact .hub-tone--failed {
+  --hub-tint: light-dark(#f4e2e2, var(--status-danger-bg));
+  --hub-text: light-dark(#bd4848, var(--status-danger));
+}
+
+.hub-table.overview-table--compact .hub-pill--solid {
+  background: var(--hub-text);
+  color: var(--text-inverse);
+}
+
 @media (width <= 900px) {
   .hub-overview__kpis {
     grid-template-columns: repeat(2, minmax(0, 1fr));
