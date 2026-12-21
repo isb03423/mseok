@@ -477,22 +477,24 @@
   font-size: 14px;
 }
 
-.overview-gps__trend {
-  width: 100%;
-  height: 0;
-  min-height: 105px;
-  flex: 1;
+/* 상단 수신 상태 아이콘과 도넛의 상태 색을 맞추고 도넛은 남은 영역의 가운데에 배치합니다. */
+.overview-gps__counts > div:first-child svg {
+  color: var(--status-normal);
 }
 
-.overview-gps__empty {
+.overview-gps__counts > div:last-child svg {
+  color: var(--status-danger);
+}
+
+.overview-gps__donut-wrap {
   display: grid;
-  min-height: 105px;
   flex: 1;
+  min-height: 0;
   place-items: center;
-  margin: 0;
-  color: var(--auth-muted);
-  text-align: center;
-  font-size: 13px;
+}
+
+.overview-gps__donut {
+  width: min(100%, 168px);
 }
 
 .overview-stats .overview-stats__chart {
@@ -1127,9 +1129,8 @@
     padding-block: 4px 5px;
   }
 
-  .overview-gps__trend,
-  .overview-gps__empty {
-    min-height: 100px;
+  .overview-gps__donut {
+    width: min(100%, 106px);
   }
 }
 

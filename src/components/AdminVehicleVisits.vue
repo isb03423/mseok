@@ -4,7 +4,6 @@
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import {
   ChevronsUpDown,
-  CircleCheck,
   Eye,
   EyeOff,
   FileCheck2,
@@ -17,6 +16,7 @@ import {
 } from 'lucide-vue-next'
 import { ElTableColumn } from 'element-plus'
 import { ADMIN_VEHICLE_VISITS, ADMIN_VISIT_SUMMARY } from '../api/adminVehicleVisitDemo.js'
+import { loadDemoPlateCorrection } from '../api/hubPlateDemo.js'
 import { createHubDemoCertificateRows } from '../api/hubCertificateIssueDemo.js'
 import { DISTRICTS_BY_PROVINCE, regionSearchNames } from '../constants/koreanDistricts.js'
 import { isDemoMode } from '../api/client.js'
@@ -83,7 +83,13 @@ const listing = useApiQuery(() => {
     facilityType: ({ 거점소독시설: 'DISINFECTION_HUB', 통제초소: 'CHECKPOINT' })[facilityType] })
   return params
 }, (params, signal) => loadVisits(!props.showSummary, params, signal))
-watch(listing.data, () => checkedCertificateStates.clear())
+watch(listing.data, (data) => {
+  checkedCertificateStates.clear()
+  // 조회 기준 변경으로 마지막 페이지가 사라지면 서버의 현재 마지막 페이지를 다시 요청합니다.
+  if (data && page.value > Math.max(1, data.pageInfo.totalPages)) {
+    page.value = Math.max(1, data.pageInfo.totalPages)
+  }
+})
 const summary = computed(() => {
   if (demoMode) return ADMIN_VISIT_SUMMARY
   const data = listing.data.value?.summary
@@ -105,6 +111,8 @@ const results = computed(() => {
   const { from, to, facilityType, region, facility, plate, status } = filters.value
   return ADMIN_VEHICLE_VISITS.map((visit) => ({
     ...visit,
+    // 대표 시연 인식과 연결된 방문만 저장된 교정 번호로 읽습니다.
+    plate: visit.certificateId === 'hub-visit-284' ? loadDemoPlateCorrection() || visit.plate : visit.plate,
     confirmed: isDisinfectionConfirmed(demoCertificates?.get(visit.certificateId)?.status, visit.confirmed),
   })).filter((visit) => {
     const minute = visit.time.slice(0, 16)
@@ -150,6 +158,7 @@ const personalInformation = useApiQuery(
 watch(selectedVisit, () => { revealId.value = null }, { flush: 'sync' })
 const revealed = computed(() => props.showSummary && revealId.value != null &&
   revealId.value === selectedVisit.value?.certificateId && (demoMode || Boolean(personalInformation.data.value)))
+const personalInformationAction = computed(() => revealId.value != null ? '개인정보 다시 가리기' : '개인정보 마스킹 해제')
 function togglePersonalInformation() {
   revealId.value = revealId.value == null ? selectedVisit.value?.certificateId : null
 }
@@ -158,15 +167,15 @@ watch(certificate.data, (info) => {
   const id = selectedVisit.value?.certificateId
   if (id != null && info?.status) checkedCertificateStates.set(id, info.status)
 })
-// 서버 응답과 시연 자료에 같은 상태 값을 사용해 두 역할의 배지를 일관되게 표시합니다.
-const certificateStatusLabels = { VALID: '유효', EXPIRED: '만료' }
+// 두 관리자 미리보기의 안내는 상세 응답으로 갱신된 소독 상태까지 목록과 동일하게 반영합니다.
+const unconfirmedPreview = computed(() =>
+  !isDisinfectionConfirmed(certificate.data.value?.status, selectedVisit.value?.confirmed))
 const preview = computed(() => {
   if (demoMode) {
     const sample = demoCertificates.get(selectedVisit.value?.certificateId)
     if (!sample?.certificate) return null
     return {
       number: sample.certificate,
-      status: certificateStatusLabels[sample.status],
       details: {
         name: revealed.value ? sample.driverName : sample.driverName.replace(/(?<=.).(?=.)/gu, '*'),
         phone: revealed.value ? sample.driverPhone : sample.driverPhone.replace(/-\d{4}-/u, '-****-'), plate: sample.plate,
@@ -180,7 +189,6 @@ const preview = computed(() => {
   if (!info) return null
   return {
     number: info.certificateNo,
-    status: certificateStatusLabels[info.status],
     details: {
       name: revealed.value ? personalInformation.data.value.driverName : info.maskedDriverName,
       phone: revealed.value ? personalInformation.data.value.driverPhone : info.maskedDriverPhone,
@@ -375,13 +383,13 @@ function toggleSort() {
                 >
               </template>
             </ElTableColumn>
+            <!-- 소독 상태는 색상과 글자로 구분합니다. -->
             <ElTableColumn label="소독 상태" min-width="110">
               <template #default="{ row }">
                 <span
                   class="vehicle-register__badge vehicle-visits__status"
                   :class="{ 'vehicle-register__badge--danger': !row.confirmed }"
                 >
-                  <component :is="row.confirmed ? CircleCheck : TriangleAlert" aria-hidden="true" />
                   {{ row.confirmed ? '확인' : '미확인' }}
                 </span>
               </template>
@@ -407,30 +415,36 @@ function toggleSort() {
             <h2 id="vehicle-visits-preview-title" ref="previewHeading" tabindex="-1">
               <FileText aria-hidden="true" /> 소독필증 미리보기
             </h2>
-            <span
-              v-if="preview?.status"
-              class="vehicle-register__badge"
-              :class="{ 'vehicle-register__badge--danger': preview.status === '만료' }"
-              role="status"
-            >{{ preview.status }}</span>
           </div>
-          <button type="button" aria-label="소독필증 미리보기 닫기" @click="closePreview">
-            <X aria-hidden="true" />
-          </button>
+          <!-- 아이콘 버튼의 접근성 이름으로 마스킹 동작을 안내하고 닫기 버튼과 나란히 배치합니다. -->
+          <div class="flex shrink-0 items-center gap-2">
+            <button
+              v-if="showSummary && preview && !certificate.pending.value && !certificate.error.value"
+              type="button"
+              :aria-label="personalInformationAction"
+              :title="personalInformationAction"
+              :aria-pressed="revealed"
+              @click="togglePersonalInformation"
+            >
+              <component :is="revealed ? EyeOff : Eye" aria-hidden="true" />
+            </button>
+            <button type="button" aria-label="소독필증 미리보기 닫기" @click="closePreview">
+              <X aria-hidden="true" />
+            </button>
+          </div>
         </header>
         <p v-if="certificate.pending.value" role="status">소독필증을 불러오는 중입니다.</p>
         <ApiQueryStatus v-else-if="certificate.error.value" :error="certificate.error.value" @retry="certificate.retry" />
         <template v-else-if="preview">
-          <div v-if="showSummary" class="flex justify-end mb-3">
-            <button class="vehicle-register__reset inline-flex items-center gap-1" type="button"
-              :aria-pressed="revealed" @click="togglePersonalInformation">
-              <component :is="revealed ? EyeOff : Eye" aria-hidden="true" :size="16" />
-              {{ revealId != null ? '개인정보 다시 가리기' : '개인정보 마스킹 해제' }}
-            </button>
-          </div>
           <ApiQueryStatus v-if="revealId != null" :pending="personalInformation.pending.value"
             :error="personalInformation.error.value" @retry="personalInformation.retry" />
-          <DisinfectionCertificate :serial="preview.number" :details="preview.details" heading-tag="h3" />
+          <DisinfectionCertificate
+            :serial="preview.number"
+            :details="preview.details"
+            heading-tag="h3"
+            :notice="unconfirmedPreview ? '위 차량의 소독 상태를 확인이 필요합니다.' : undefined"
+            :notice-warning="unconfirmedPreview"
+          />
         </template>
         <p v-else>{{ selectedVisit?.plate }} 출입 건에 연결된 소독필증이 없습니다.</p>
       </section>

@@ -18,6 +18,7 @@ export default defineConfig(({ mode }) => {
             },
         },
         server: {
+            host: '0.0.0.0',
             proxy: {
                 // 프론트 주소의 Host를 유지해 브라우저의 Origin과 일치시킵니다.
                 '/api': { target: env.API_PROXY_TARGET || 'http://127.0.0.1:8080' },

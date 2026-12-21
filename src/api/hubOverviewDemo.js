@@ -47,6 +47,7 @@ export const HUB_OVERVIEW = {
     },
     {
       plate: '83다 9012',
+      recognitionId: 'plate-demo-1',
       time: '2026.12.10 14:02',
       kind: '가축 운반 차량',
       status: '정상',

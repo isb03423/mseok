@@ -16,6 +16,7 @@ import {
   Warehouse,
 } from 'lucide-vue-next'
 import { ElTableColumn } from 'element-plus'
+import { loadDemoPlateCorrection } from '../api/hubPlateDemo.js'
 import { DEMO_VEHICLE_TRACKS } from '../api/adminVehicleTrackDemo.js'
 import { DISTRICTS_BY_PROVINCE, regionSearchNames } from '../constants/koreanDistricts.js'
 import { isDemoMode } from '../api/client.js'
@@ -29,15 +30,20 @@ import KakaoMap from '../components/KakaoMap.vue'
 import { mapCoordinate } from '../utils/kakaoMaps.js'
 import InlineFeedback from '../components/InlineFeedback.vue';
 
+const props = defineProps({ initialTarget: { type: Object, default: null } })
 const demoMode = isDemoMode()
-const start = ref(demoMode ? '2026-12-10T00:00' : '')
-const end = ref(demoMode ? '2026-12-10T23:59' : '')
-const selectedVehicle = ref(demoMode ? DEMO_VEHICLE_TRACKS[0] : null)
+const target = props.initialTarget
+// 탐지에서 진입하면 탐지 발생일의 전체 KST 구간과 연결 차량을 먼저 선택합니다.
+const start = ref(target?.date ? `${target.date}T00:00` : demoMode ? '2026-12-10T00:00' : '')
+const end = ref(target?.date ? `${target.date}T23:59` : demoMode ? '2026-12-10T23:59' : '')
+const selectedVehicle = ref(target
+  ? target.id != null ? { id: target.id, plate: target.plate } : null
+  : demoMode ? DEMO_VEHICLE_TRACKS[0] : null)
 const vehicleId = computed(() => selectedVehicle.value?.id)
-const plate = ref('')
+const plate = ref(target?.plate && target.plate !== '—' ? target.plate : '')
 const keyword = useDebouncedSearch(plate)
 const page = ref(1)
-const showFilters = ref(false)
+const showFilters = ref(Boolean(target))
 // 카드 전체 높이에 맞춰 기본 13건, 검색 조건을 펼치면 7건으로 조정해 빈 공간과 페이지 스크롤을 모두 줄입니다.
 const pageSize = computed(() => (showFilters.value ? 7 : 13))
 watch(pageSize, (next, prev) => {
@@ -62,13 +68,22 @@ const result = useApiQuery(() => !demoMode && !invalidRange.value && vehicleId.v
   id: vehicleId.value, from: start.value && start.value + ':00+09:00',
   to: end.value && end.value + ':59.999999+09:00', region: regionSearchNames(region.value),
 }), ({ id, ...params }, signal) => getData('/admin/vehicles/' + id + '/gps-tracks', params, signal))
-const demoMatches = computed(() => DEMO_VEHICLE_TRACKS.filter((item) => plateKey(item.plate).includes(plateKey(keyword.value))))
+const demoMatches = computed(() => DEMO_VEHICLE_TRACKS.map((item) =>
+  item.id === 'track-hongseong' ? { ...item, plate: loadDemoPlateCorrection() || item.plate } : item,
+).filter((item) => plateKey(item.plate).includes(plateKey(keyword.value))))
 const vehicles = computed(() => demoMode
   ? demoMatches.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value)
   : catalog.data.value?.items.map((item) => ({
     id: item.vehicleId, plate: item.plateNumber, registeredAt: item.region ?? '—',
     registration: vehicleStatusLabels[item.status] ?? '—',
   })) ?? [])
+const awaitingTarget = ref(Boolean(target && target.id == null && plate.value))
+watch([vehicles, () => catalog.pending.value], ([items, pending]) => {
+  if (!awaitingTarget.value || pending || catalog.error.value) return
+  const matches = items.filter((item) => plateKey(item.plate) === plateKey(target.plate))
+  if (matches.length === 1) selectedVehicle.value = matches[0]
+  awaitingTarget.value = false
+}, { immediate: true })
 // 새 페이지를 불러오는 동안 직전 페이지 수를 유지해 페이지 버튼이 사라지지 않게 합니다.
 const pageInfo = computed((previous) => catalog.data.value?.pageInfo ?? previous)
 const vehicleCount = computed(() => demoMode ? demoMatches.value.length : catalog.data.value?.pageInfo?.totalElements)
@@ -351,7 +366,7 @@ function eventTone(index) {
             <p role="status">
               {{
                 !vehicleId
-                  ? '차량 목록에서 경로를 조회할 차량을 선택하세요.'
+                  ? target && !awaitingTarget ? '연결된 차량 정보가 없습니다. 차량번호를 다시 확인해 주세요.' : '차량 목록에서 경로를 조회할 차량을 선택하세요.'
                   : invalidRange
                     ? '검색 조건에서 조회 기간을 확인하세요.'
                     : '조회 조건에 맞는 이동 경로가 없습니다.'

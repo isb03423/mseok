@@ -1,4 +1,4 @@
-import { getData, postData, datePart, vehicleTypes } from './operations.js';
+import { getData, datePart, vehicleTypes } from './operations.js';
 
 export async function loadDriverVehicles() {
     const { vehicles } = await getData('/me/vehicles');
@@ -37,9 +37,3 @@ export async function loadDriverCertificates(params, signal) {
 export async function loadDriverCertificate(id, signal) {
     return certificateView(await getData('/me/disinfection-certificates/' + id, {}, signal));
 }
-
-export const registerDriverVehicle = (payload) => postData('/me/vehicles', payload);
-
-export const loadTravelPlans = (signal) => getData('/me/travel-plans', {}, signal);
-export const startTravelPlan = (vehicleId, payload) => postData(`/me/vehicles/${vehicleId}/travel-plan`, payload);
-export const finishTravelPlan = (vehicleId, planId) => postData(`/me/vehicles/${vehicleId}/travel-plan/${planId}/finish`, {});

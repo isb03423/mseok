@@ -11,6 +11,15 @@
   padding: 10px 12px;
 }
 
+/* 상세 카드의 경로 조회 버튼은 제목 옆에서 아이콘과 문구를 같은 줄에 맞춥니다. */
+.admin-violations__track-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 8px;
+  white-space: nowrap;
+}
+
 :where(.admin-violations) .facility-tone--inspection strong {
   color: var(--facility-color);
 }

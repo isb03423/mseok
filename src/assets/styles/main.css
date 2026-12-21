@@ -655,97 +655,23 @@ button {
   font-size: 20px;
 }
 
-.driver-registration {
-  gap: 11px;
-  margin-top: 17px;
-}
-
-.driver-travel-plan {
-  display: grid;
-  gap: 12px;
-  padding: 16px;
-  border: 2px solid var(--auth-border);
-  border-radius: 16px;
-  text-align: left;
-  overflow-wrap: anywhere;
-}
-
-.driver-travel-plan h2,
-.driver-travel-plan dt {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.driver-travel-plan h2 {
-  margin: 0;
-  font-size: 20px;
-}
-
-.driver-travel-plan dl {
-  display: grid;
-  gap: 12px;
-  margin: 0;
-}
-
-.driver-travel-plan dd {
-  margin: 4px 0 0 32px;
-  font-weight: 600;
-}
-
-.driver-travel-plan p {
-  margin: 0;
-  color: var(--auth-muted);
-  font-size: 15px;
-  line-height: 1.45;
-}
-
 /* 기본 선택 상자는 유지하고, 화살표 위치만 글자의 왼쪽 여백과 맞춥니다. */
-.driver-registration__type {
+.driver-select {
   position: relative;
   display: grid;
 }
 
-.driver-registration__type select {
+.driver-select select {
   appearance: none;
   padding-inline-end: calc(var(--driver-select-inset) + 24px);
 }
 
-.driver-registration__type-arrow {
+.driver-select-arrow {
   position: absolute;
   inset-block-start: 50%;
   inset-inline-end: calc(var(--driver-select-inset) + 3px);
   transform: translateY(-50%);
   pointer-events: none;
-}
-
-.driver-registration fieldset {
-  margin-block: 4px 6px;
-}
-
-.driver-registration legend {
-  font-size: 18px;
-}
-
-.driver-registration .admin-auth__action {
-  margin-top: 15px;
-}
-
-.driver-complete .driver-note {
-  margin-top: 24px;
-  font-size: 18px;
-}
-
-.driver-plate {
-  align-content: center;
-  gap: 4px;
-  margin-block: 73px 69px;
-}
-
-.driver-plate span {
-  color: var(--auth-label);
-  font-size: 18px;
-  font-weight: 500;
 }
 
 .driver-vehicles__title {
@@ -757,7 +683,7 @@ button {
   gap: 14px;
 }
 
-/* 위쪽 자동 여백이 남는 높이를 채워 차량 추가 버튼을 패널 하단 쪽으로 보냅니다. */
+/* 차량 목록과 서비스 복귀 버튼 사이에 여백을 둡니다. */
 .driver-vehicles__footer {
   margin-top: auto;
   padding-top: 32px;
@@ -884,8 +810,14 @@ button {
   padding: 7px;
   border-radius: 7px;
   background: var(--status-normal-bg);
-  color: var(--auth-label);
+  color: var(--status-normal);
   font-size: 13px;
+}
+
+/* 미확인 배지와 같은 공통 상태 색으로 필증의 확인 필요 안내를 표시합니다. */
+.disinfection-certificate__notice--unconfirmed {
+  background: var(--status-danger-bg);
+  color: var(--status-danger);
 }
 
 .disinfection-certificate__notice svg {
@@ -959,10 +891,6 @@ button {
   .driver-note,
   .driver-history__record {
     font-size: 17px;
-  }
-
-  .driver-plate {
-    margin-block: 36px;
   }
 
   .driver-certificate__actions {
@@ -1448,7 +1376,7 @@ button {
 }
 
 /* 선택 상자 오른쪽 화살표에도 왼쪽 글자 여백과 같은 간격을 맞춥니다. */
-.app-theme select:not(.driver-registration__type select) {
+.app-theme select:not(.driver-select select) {
   appearance: none;
   padding-inline: var(--select-inset, 12px) calc(var(--select-inset, 12px) + 22px);
   background-image: var(--select-chevron);

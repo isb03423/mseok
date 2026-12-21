@@ -299,6 +299,58 @@
   color: inherit;
 }
 
+/* 지도·출입·시설 상세 화면이 공통으로 사용하는 패널 헤더 및 버튼입니다. */
+.gps-panel__header {
+  display: flex;
+  min-height: 46px;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--vehicle-border);
+}
+
+.gps-panel__header h2 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.gps-panel__header svg {
+  width: 19px;
+  height: 19px;
+  color: var(--auth-label);
+}
+
+.gps-panel__header small {
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.gps-panel__button {
+  display: grid;
+  min-width: 31px;
+  min-height: 31px;
+  place-items: center;
+  padding: 3px 5px;
+  border: 1px solid var(--auth-border);
+  border-radius: 7px;
+  background: var(--vehicle-panel);
+  color: inherit;
+}
+
+.gps-panel__button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.gps-panel__button svg {
+  width: 17px;
+  height: 17px;
+}
+
 .vehicle-register__table {
   overflow-x: auto;
 }

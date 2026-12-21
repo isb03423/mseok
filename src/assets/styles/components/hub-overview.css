@@ -264,6 +264,11 @@
   .hub-overview__grid {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  /* 한 열로 바뀌어도 내용이 없는 카드의 외곽 높이를 유지합니다. */
+  .hub-overview__placeholder {
+    min-block-size: 240px;
+  }
 }
 
 /* 기본 시리즈는 운영 그래프에 쓰고, 추가 센서는 보조 시리즈로 구분합니다. */

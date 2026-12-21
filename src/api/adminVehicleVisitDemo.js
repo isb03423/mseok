@@ -8,6 +8,7 @@ export const ADMIN_VISIT_SUMMARY = [
 
 // 날짜는 정렬과 기간 비교에 사용하고, 필증이 있는 시연 건에는 연결 ID를 함께 둡니다.
 const fixtures = [
+  // 첫 방문의 OCR 번호는 달랐지만 정정된 번호를 목록과 검색에 사용합니다.
   ['2026-12-10T14:28:15', '83다 9012', '가축운반차', '홍성 거점소독시설', '충청남도', '입차', true, 'hub-visit-284'],
   ['2026-12-10T14:21:32', '92바 3456', '사료운반차', '보령 거점소독시설', '충청남도', '출차', true, 'hub-visit-283'],
   ['2026-12-10T13:47:10', '91나 5678', '분뇨운반차', '예산 통제초소', '충청남도', '통과', false],
@@ -36,13 +37,20 @@ const fixtures = [
     '통과',
     false,
   ],
+  // 실제 목록 API와 같이 번호판을 읽지 못한 건은 조회 결과를 만들 때 제외합니다.
+  ['2026-12-10T09:00:00', '', '', '홍성 거점소독시설', '충청남도', '입차', false],
 ]
 
-export const ADMIN_VEHICLE_VISITS = fixtures.map(
+export const ADMIN_VEHICLE_VISITS = fixtures.filter(([, plate]) => Boolean(plate)).map(
   ([time, plate, vehicleType, facility, region, direction, confirmed, certificateId = null], index) => ({
     id: index + 1,
     time,
     plate,
+    recognizedPlate: index === 0 ? '83다 9013' : plate,
+    correctedPlate: index === 0 ? plate : null,
+    // 미등록·저신뢰도 인식도 번호가 있으면 출입 이력에 포함합니다.
+    registered: index !== 2,
+    recognitionStatus: index === 2 ? 'LOW_CONFIDENCE' : 'SUCCESS',
     vehicleType,
     facility,
     region,

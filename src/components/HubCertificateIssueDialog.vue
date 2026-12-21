@@ -33,6 +33,8 @@ async function confirmIssue() {
     completionTimes.set(row.id, completedAt)
     const issued = await postData('/hub/visits/' + row.id + '/disinfection-completion', {
       completedAt, idempotencyKey: 'web-visit-' + row.id,
+      // 선택된 소독내용이 있을 때만 완료 요청의 필증 비고에 전달합니다.
+      ...(row.disinfectionNote ? { disinfectionNote: row.disinfectionNote } : {}),
     })
     completionTimes.delete(row.id)
     emit('issued', issued)

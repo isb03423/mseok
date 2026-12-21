@@ -49,15 +49,19 @@ const rows = [
     '홍성 → 공주',
   ],
   ['14:12:09', '77가 2468', '사료 운반 차량', '입차', 'error', '번호판 재확인 필요', '', '', ''],
+  ['14:11:00', '', '', '입차', 'error', '번호판 미인식', '', '', ''],
 ]
 
 // 성명이 확인된 시연 기록에는 합성 연락처를 쓰고, 이미 발급된 기록에만 필증번호를 설정합니다.
-export const HUB_PLATE_EVENTS = rows.map(
+// 목록 응답에는 최종 번호가 있는 기록만 포함하고 저신뢰도 기록은 남깁니다.
+export const HUB_PLATE_EVENTS = rows.filter(([, plate]) => Boolean(plate)).map(
   ([time, plate, kind, direction, status, result, name, cargo, route, certificate], index) => ({
     id: 'plate-demo-' + (index + 1),
     date: '2026-12-10',
     time,
     plate,
+    recognizedPlate: index === 0 ? '83다 9013' : plate,
+    correctedPlate: index === 0 ? plate : null,
     kind,
     direction,
     status,
@@ -70,3 +74,34 @@ export const HUB_PLATE_EVENTS = rows.map(
     registered: status !== 'error',
   }),
 )
+
+// 대표 인식 건과 연결된 출입·필증 자료는 같은 탭에 저장한 정정 번호를 공유합니다.
+export const DEMO_PLATE_CORRECTION_KEY = 'mseok.hub.demo-plate-correction';
+export function loadDemoPlateCorrection() {
+  return sessionStorage.getItem(DEMO_PLATE_CORRECTION_KEY) || '';
+}
+export function saveDemoPlateCorrection(plate) {
+  sessionStorage.setItem(DEMO_PLATE_CORRECTION_KEY, plate);
+}
+
+// 미확정 수동 판정 API의 시연 응답입니다. 같은 인식 건에서 정정 번호가 달라지면 이전 판정을 재사용하지 않습니다.
+export const DEMO_ADMISSION_KEY = 'mseok.hub.demo-admission';
+export function loadDemoAdmission(recognitionId, plateNumber) {
+    const raw = sessionStorage.getItem(DEMO_ADMISSION_KEY);
+    if (!raw) return null;
+    try {
+        const result = JSON.parse(raw);
+        return result.recognitionId === recognitionId && result.plateNumber === plateNumber ? result : null;
+    } catch {
+        return null;
+    }
+}
+
+export async function submitDemoAdmission({ recognitionId, plateNumber, purpose, reason, decision }) {
+    if (!recognitionId || !plateNumber || !purpose.trim() || !reason.trim() || !['APPROVED', 'REJECTED'].includes(decision)) {
+        throw new Error('방문 목적과 판정 사유를 확인해 주세요.');
+    }
+    const result = { recognitionId, plateNumber, purpose: purpose.trim(), reason: reason.trim(), decision };
+    sessionStorage.setItem(DEMO_ADMISSION_KEY, JSON.stringify(result));
+    return result;
+}

@@ -18,7 +18,8 @@ import {
   WifiOff,
 } from 'lucide-vue-next'
 import { ElTableColumn } from 'element-plus'
-import { displayDateTime, facilityLabel, timePart } from '../api/operations.js'
+import { loadDemoPlateCorrection } from '../api/hubPlateDemo.js'
+import { displayDateTime, facilityLabel } from '../api/operations.js'
 import { mapCoordinate } from '../utils/kakaoMaps.js'
 import AdminOverviewDemoMap from '../components/AdminOverviewDemoMap.vue'
 import AppDataTable from '../components/AppDataTable.vue'
@@ -78,7 +79,7 @@ const sampleFacilityStates = [
   { status: 'stopped', name: '운영 중단', count: 9, color: 'red' },
 ]
 const sampleVisits = [
-  ['2026.12.10 14:28', '83가 9012', '거점소독시설', '홍성 거점소독시설', '완료'],
+  ['2026.12.10 14:28', '83다 9012', '거점소독시설', '홍성 거점소독시설', '완료'],
   ['2026.12.10 14:10', '12가 3456', '거점소독시설', '보령 거점소독시설', '완료'],
   ['2026.12.10 13:47', '91나 5678', '통제초소', '예산 통제초소', '확인중'],
   ['2026.12.10 13:26', '45버 7789', '거점소독시설', '청양 거점소독시설', '완료'],
@@ -129,11 +130,17 @@ const noncomplianceRate = computed(() => {
   const summary = props.data?.complianceSummary
   return summary ? share(summary.unfulfilledCount, summary.totalCount) : 1.3
 })
-const gpsTotal = computed(() => props.data ? props.data.gpsSummary.receivingCount + props.data.gpsSummary.noSignalCount : 0)
+// GPS 상단 수치와 도넛이 같은 서버 집계에서 계산되도록 데이터 출처를 공유합니다.
+const gpsCounts = computed(() => props.loading ? { receivingCount: 0, noSignalCount: 0 } :
+  props.data ? props.data.gpsSummary ?? { receivingCount: 0, noSignalCount: 0 } : { receivingCount: 84632, noSignalCount: 1615 },
+)
+const gpsTotal = computed(() => gpsCounts.value.receivingCount + gpsCounts.value.noSignalCount)
 // 서버가 최신순으로 내려준 이력 중 종합현황 미리보기에는 처음 5건을 표시합니다.
 const visits = computed(() => {
   if (props.loading) return []
-  if (!props.data) return sampleVisits
+  if (!props.data) return sampleVisits.map((visit, index) =>
+    index === 0 ? [visit[0], loadDemoPlateCorrection() || visit[1], ...visit.slice(2)] : visit,
+  )
   return props.data.recentEntries.slice(0, 5).map((item) => [
     displayDateTime(item.enteredAt), item.plateNumber ?? '—', facilityLabel(item.facilityType),
     item.facilityName, ({ FULFILLED: '완료', UNFULFILLED: '미이행', NEEDS_CHECK: '확인중' })[item.judgment] ?? '—',
@@ -277,61 +284,20 @@ const complianceOption = computed(() => ({
   ].map((series) => ({ ...series, barWidth: '100%' })),
 }))
 
-// 같은 선, 채움, 눈금과 최신 값 강조를 사용하고, API에서는 서버 측정 시간과 건수로 축을 구성합니다.
-const demoGpsTrend = [[6, 9318], [7.3, 12045], [8.6, 13409], [9.9, 14545], [11.3, 14545], [12.6, 16591], [14, 18421]]
-const liveGpsTrend = computed(() => props.data?.gpsTrend ?? [])
-const gpsOption = computed(() => {
-  const demo = showDemoVisuals.value
-  const values = demo ? demoGpsTrend.map((point) => point[1]) : liveGpsTrend.value.map((point) => point.drivingCount)
-  const yMax = demo ? 25000 : niceAxisMax(Math.max(0, ...values))
-  return {
-    animation: false,
-    textStyle: { ...chartText, fontSize: 14 },
-    grid: { left: 48, right: 24, top: 16, bottom: 24 },
-    xAxis: demo ? {
-      type: 'value',
-      min: 6,
-      max: 14,
-      interval: 2,
-      axisTick: { show: false },
-      axisLabel: { formatter: (value) => String(value).padStart(2, '0') + '시' },
-      splitLine: { show: false },
-    } : {
-      type: 'category',
-      boundaryGap: false,
-      data: liveGpsTrend.value.map((point) => timePart(point.measuredAt)),
-      axisTick: { show: false },
-      axisLabel: { interval: 'auto', hideOverlap: true },
-      splitLine: { show: false },
-    },
-    yAxis: {
-      type: 'value',
-      max: yMax,
-      interval: yMax / 5,
-      splitLine: valueGrid,
-      axisLabel: { formatter: (value, index) => index === 0 || index % 2 === 1 ? formatNumber(value) : '' },
-    },
-    series: [{
-      type: 'line',
-      symbol: 'emptyCircle',
-      symbolSize: 8,
-      lineStyle: { color: 'var(--chart-4)' },
-      itemStyle: { color: 'var(--chart-4)' },
-      areaStyle: { color: 'var(--info-bg)', opacity: 1 },
-      data: values.map((count, index) => ({
-        value: demo ? demoGpsTrend[index] : count,
-        symbol: demo && index === 5 ? 'none' : 'emptyCircle',
-        label: {
-          show: index === values.length - 1,
-          position: 'top',
-          color: 'var(--overview-green)',
-          fontWeight: 800,
-          formatter: () => formatNumber(count),
-        },
-      })),
-    }],
-  }
-})
+// 수신·미수신 차량의 비율을 공통 도넛 차트로 표현하며 집계가 없는 경우 빈 링을 표시합니다.
+const gpsOption = computed(() => ({
+  animation: false,
+  series: [{
+    type: 'pie',
+    radius: ['74%', '98%'],
+    label: { show: false },
+    silent: true,
+    data: gpsTotal.value ? [
+      { name: 'GPS 수신 차량', value: gpsCounts.value.receivingCount, itemStyle: { color: 'var(--status-normal)' } },
+      { name: 'GPS 미수신 차량', value: gpsCounts.value.noSignalCount, itemStyle: { color: 'var(--status-danger)' } },
+    ] : [{ value: 1, itemStyle: { color: 'var(--overview-line)' } }],
+  }],
+}))
 </script>
 
 <template>
@@ -437,29 +403,30 @@ const gpsOption = computed(() => {
       <section class="overview-card overview-gps">
         <header class="overview-card__header">
           <h2><Satellite aria-hidden="true" />차량/GPS 이동 관제 현황</h2>
-          <button type="button" @click="emit('open-section', '실시간 GPS 관제')">
-            상세보기 <ChevronRight />
-          </button>
+          <!-- 실시간 관제 화면이 제거되어 종합현황에서는 GPS 집계만 표시합니다. -->
         </header>
         <dl class="overview-split overview-gps__counts">
           <div>
             <dt><MapPin aria-hidden="true" /> GPS 수신 차량</dt>
-            <dd>{{ data ? formatNumber(data.gpsSummary.receivingCount) : loading ? '—' : '84,632' }} <small>대 ({{ data ? percent(share(data.gpsSummary.receivingCount, gpsTotal)) : loading ? '—' : '98.1%' }})</small></dd>
+            <dd>{{ loading ? '—' : formatNumber(gpsCounts.receivingCount) }} <small>대 ({{ loading ? '—' : percent(share(gpsCounts.receivingCount, gpsTotal)) }})</small></dd>
           </div>
           <div>
             <dt><WifiOff aria-hidden="true" /> GPS 미수신 차량</dt>
-            <dd>{{ data ? formatNumber(data.gpsSummary.noSignalCount) : loading ? '—' : '1,615' }} <small>대 ({{ data ? percent(share(data.gpsSummary.noSignalCount, gpsTotal)) : loading ? '—' : '1.9%' }})</small></dd>
+            <dd>{{ loading ? '—' : formatNumber(gpsCounts.noSignalCount) }} <small>대 ({{ loading ? '—' : percent(share(gpsCounts.noSignalCount, gpsTotal)) }})</small></dd>
           </div>
         </dl>
         <div class="overview-gps__chart">
-          <h3>실시간 이동 차량 추이</h3>
-          <ConsoleChart
-            v-if="showDemoVisuals || liveGpsTrend.length"
-            class="overview-gps__trend"
-            :option="gpsOption"
-            aria-label="최근 시간대별 이동 차량 수 그래프"
-          />
-          <p v-else class="overview-gps__empty">{{ loading ? '—' : '시간대별 GPS 추이 데이터가 없습니다.' }}</p>
+          <h3>GPS 수신 상태 현황</h3>
+          <div class="overview-gps__donut-wrap">
+            <div class="overview-donut overview-gps__donut"
+              :aria-label="loading || !gpsTotal ? 'GPS 집계 데이터 없음' : 'GPS 수신율 ' + percent(share(gpsCounts.receivingCount, gpsTotal))">
+              <ConsoleChart class="overview-donut__chart overview-gps__donut-chart" :option="gpsOption" aria-hidden="true" />
+              <div class="overview-donut__center">
+                <span>GPS 수신율</span>
+                <strong>{{ loading || !gpsTotal ? '—' : percent(share(gpsCounts.receivingCount, gpsTotal)) }}</strong>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
     </div>

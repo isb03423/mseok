@@ -340,6 +340,12 @@
   min-height: 26px;
 }
 
+/* 일반 입력칸과 기타 소독지역 입력칸의 표 내부 높이를 통일합니다. */
+.hub-plate__paper .hub-plate__certificate-input {
+  height: 26px;
+  min-height: 26px;
+}
+
 /* 기타 체크박스가 선택되기 전에는 비활성 상태로 표시해 입력 가능 여부를 구분합니다. */
 .hub-plate .hub-plate__certificate-input:disabled {
   background: var(--ops-header);
@@ -446,6 +452,17 @@
   overflow: auto;
 }
 
+/* 입력칸의 높이와 표 행의 최소 높이를 맞춰 일반 텍스트와 체크박스 행도 같은 간격으로 보이게 합니다.
+   좁은 화면에서 내용이 줄바꿈되면 행이 필요한 높이만큼 늘어납니다. */
+.hub-plate__paper tr {
+  height: 36px;
+}
+
+.hub-plate__paper :is(th, td) {
+  padding-block: 4px;
+  vertical-align: middle;
+}
+
 .hub-plate__print-only {
   display: none;
 }
@@ -472,10 +489,6 @@
 
   .hub-plate__paper > img {
     width: min(36%, 100px);
-  }
-
-  .hub-plate__paper :is(th, td) {
-    padding-block: 5px;
   }
 }
 
@@ -535,5 +548,39 @@
   .hub-plate__print-only {
     display: block;
     font-weight: 700;
+  }
+}
+
+/* 차량 인식 결과 아래에 방문 목적과 수동 판정 결과를 배치합니다. */
+.hub-plate__admission {
+  border-top: 1px solid var(--vehicle-border);
+  padding-top: 12px;
+  margin-top: 8px;
+}
+
+.hub-plate__admission h3,
+.hub-plate__admission-note {
+  margin: 0;
+  font-size: 14px;
+}
+
+.hub-plate .hub-plate__admission :is(input, textarea) {
+  width: 100%;
+  min-width: 0;
+}
+
+.hub-plate__admission textarea {
+  min-height: 64px;
+  resize: vertical;
+}
+
+/* 미등록 판정 양식이 열린 경우 필증 표를 가리지 않도록 작업 영역이 내용 높이만큼 늘어납니다. */
+@media screen and (width > 1050px) {
+  .hub-plate:has(.hub-plate__admission) .hub-plate__workspace {
+    flex: 1 0 auto;
+  }
+
+  .hub-plate:has(.hub-plate__admission) .hub-plate__panel {
+    grid-template-rows: auto auto;
   }
 }

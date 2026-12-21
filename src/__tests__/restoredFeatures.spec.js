@@ -4,9 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import * as operations from '../api/operations.js'
 import * as sse from '../api/sse.js'
-import { CONSOLE_MENU_KEY } from '../api/consoleMenus.js'
+import { CONSOLE_MENU_KEY, HUB_MENUS } from '../api/consoleMenus.js'
 import { api } from '../api/client.js';
 import * as feedback from '../utils/feedback.js';
+import AdminConsoleSidebar from '../components/AdminConsoleSidebar.vue';
+import * as hubPlateDemo from '../api/hubPlateDemo.js';
 import AdminConsoleHeader from '../components/AdminConsoleHeader.vue';
 import AdminFacilityStatus from '../components/AdminFacilityStatus.vue'
 import AdminVehicleRegistration from '../components/AdminVehicleRegistration.vue';
@@ -21,8 +23,8 @@ import AdminConsole from '../layouts/AdminConsole.vue'
 import AdminBiosecurityStatsView from '../views/AdminBiosecurityStatsView.vue'
 import AdminCheckpointsView from '../views/AdminCheckpointsView.vue'
 import AdminDisinfectionFacilitiesView from '../views/AdminDisinfectionFacilitiesView.vue'
-import AdminGpsMonitoring from '../views/AdminGpsMonitoring.vue'
 import AdminOverviewView from '../views/AdminOverviewView.vue'
+import AdminViolationsView from '../views/AdminViolationsView.vue'
 import AdminVehicleTracksView from '../views/AdminVehicleTracksView.vue'
 import HubDetectionsView from '../views/HubDetectionsView.vue';
 import HubPlateRecognitionView from '../views/HubPlateRecognitionView.vue';
@@ -42,7 +44,7 @@ afterEach(() => {
 describe('API 연동 화면의 기존 조작', () => {
     it('거점 종합현황의 24시간 추이와 실제 필증 정보를 시연 화면과 같은 표 및 배지로 표시한다', async () => {
         vi.spyOn(operations, 'loadDashboard').mockResolvedValue({
-            kpi: { todayEntries: 12, entriesDiff: 2, todayCertificates: 10, certificatesDiff: 1,
+            kpi: { todayEntries: 15, entriesDiff: 2, todayCertificates: 10, certificatesDiff: 1,
                 complianceRate: 90, complianceRateDiff: 2, suspectedCount: 2, suspectedDiff: 1 },
             dailyProcessingBreakdown: { fulfilledCount: 10, needsCheckCount: 1, unfulfilledCount: 1 },
             hourlyTrend: Array.from({ length: 24 }, (_, hour) => ({ hour, entryCount: hour === 8 ? 12 : 0 })),
@@ -58,9 +60,10 @@ describe('API 연동 화면의 기존 조작', () => {
             ],
         })
         vi.spyOn(operations, 'loadNotifications').mockResolvedValue({ items: [], unreadCount: 0 })
+        const unexpectedRequest = vi.spyOn(operations, 'getData')
         const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: { template: '<div />' } }] })
         await router.push('/')
-        sessionStorage.removeItem(CONSOLE_MENU_KEY)
+        sessionStorage.setItem(CONSOLE_MENU_KEY, '방역 미이행 탐지')
         const screen = mount(AdminConsole, {
             props: { account: { name: '합성 거점 관리자', role: 'HUB_ADMIN' } },
             global: { plugins: [router], stubs: { ConsoleChart: true }, provide: { 'app-theme': { isDark: false } } },
@@ -68,6 +71,20 @@ describe('API 연동 화면의 기존 조작', () => {
         await flushPromises()
         await vi.dynamicImportSettled()
         const overview = screen.get('.hub-overview')
+        expect(sessionStorage.getItem(CONSOLE_MENU_KEY)).toBeNull()
+        expect(screen.find('.hub-detections').exists()).toBe(false)
+        expect(overview.get('.hub-overview__kpis').text()).toContain('15대')
+        expect(overview.get('.hub-overview__kpis').text()).toContain('90.0%')
+        expect(overview.find('[aria-label="최근 방역 미이행 의심 차량 상세보기"]').exists()).toBe(false)
+        const disabled = HUB_MENUS.find((item) => item.label === '방역 미이행 탐지')
+        expect(disabled.disabled).toBe(true)
+        // 보존된 실제 메뉴 객체와 기존 URL을 직접 전달해도 활성화되지 않습니다.
+        screen.getComponent(AdminConsoleSidebar).vm.$emit('select-page', disabled)
+        await router.push('/?menu=방역%20미이행%20탐지')
+        await flushPromises()
+        expect(screen.get('h1').text()).toBe('종합현황')
+        expect(screen.find('.hub-detections').exists()).toBe(false)
+        expect(unexpectedRequest.mock.calls.some(([path]) => /biosecurity-violations/.test(path))).toBe(false)
         expect(overview.findAll('.hub-overview__grid > .overview-card')).toHaveLength(4)
         expect(overview.get('.hub-hourly').attributes('aria-label')).toContain('08시 12대')
         expect(overview.get('.hub-hourly').attributes('aria-label')).toContain('23시 0대')
@@ -75,9 +92,47 @@ describe('API 연동 화면의 기존 조작', () => {
         expect(rows[0].text()).toContain('발급완료')
         expect(rows[0].get('[title="TEST-CERTIFICATE-20261218-00001"]').exists()).toBe(true)
         expect(rows[1].get('.hub-tone--failed').text()).toBe('미발급')
-        expect(overview.get('[aria-label="최근 방역 미이행 의심 차량"] .hub-tone--failed').text()).toBe('확인 필요')
+        // API 응답에 탐지 기록이 있어도 해당 카드에는 내용을 그리지 않습니다.
+        expect(overview.find('[aria-label="최근 방역 미이행 의심 차량"]').exists()).toBe(false)
+        expect(overview.get('.hub-overview__placeholder').text()).toBe('')
+        expect(overview.get('[aria-label="최근 차량 소독 이력"]').text()).toContain('출입일시')
         screen.unmount()
     })
+
+    // 통합관리자의 탐지 화면은 API 목록·집계와 최종 번호를 사용하고 선택한 차량의 발생일을 경로 화면에 전달합니다.
+    it('농가 탐지 결과를 검색하고 연결 차량의 KST 발생일로 경로를 조회한다', async () => {
+        const detectedAt = '2026-12-18T00:10:00+09:00';
+        const request = vi.spyOn(operations, 'getData').mockImplementation(async (path) => {
+            if (path === '/biosecurity-violations') return { items: [{ violationId: 7, plateNumber: '00가0002',
+                violationType: 'NO_RECORD', reviewStatus: 'PENDING', detectedAt }], pageInfo: { totalElements: 9, totalPages: 2 } };
+            if (path === '/admin/biosecurity-violations/summary') return { kpi: { todayDetectedCount: 9,
+                needsCheckCount: 9, inProgressCount: 0, completedCount: 0 }, byType: [{ label: '소독 기록 없음', count: 9 }] };
+            if (path === '/biosecurity-violations/7') return { vehicleId: 17, plateNumber: '00가0002',
+                entryRecord: { facilityName: '합성 농가' } };
+            if (path === '/admin/vehicles/17/gps-tracks') return { coordinates: [], events: [], summary: {} };
+            throw new Error('Unexpected path ' + path);
+        });
+        vi.spyOn(operations, 'loadVehicles').mockResolvedValue({ items: [], pageInfo: { totalElements: 0, totalPages: 0 } });
+        const screen = mount(AdminViolationsView, { global: { stubs: { ConsoleChart: true } } });
+        await flushPromises();
+        expect(screen.get('#violation-results-title').text()).toContain('전체 9건');
+        expect(screen.get('.violation-detail').text()).toContain('합성 농가');
+        await screen.get('[aria-label="탐지 차량번호 검색"]').setValue('00가0002');
+        await screen.get('form').trigger('submit');
+        await flushPromises();
+        expect(request).toHaveBeenCalledWith('/biosecurity-violations', { page: 0, size: 7, plateNumber: '00가0002' }, expect.any(AbortSignal));
+        await screen.findAll('button').find((item) => item.text() === '차량 이동 경로 조회').trigger('click');
+        const [target] = screen.emitted('open-track')[0];
+        expect(target).toEqual({ id: 17, plate: '00가0002', date: '2026-12-18' });
+        screen.unmount();
+        const tracks = mount(AdminVehicleTracksView, { props: { initialTarget: target } });
+        await flushPromises();
+        expect(request).toHaveBeenCalledWith('/admin/vehicles/17/gps-tracks', expect.objectContaining({
+            from: '2026-12-18T00:00:00+09:00', to: '2026-12-18T23:59:59.999999+09:00',
+        }), expect.any(AbortSignal));
+        expect(tracks.get('.vehicle-tracks__map-card').text()).toContain('조회 조건에 맞는 이동 경로가 없습니다.');
+        tracks.unmount();
+    });
 
     it('API 방역통계도 일·주별 7개와 월별 12개 구간을 요청하고 빈 데이터에서도 카드를 유지한다', async () => {
         vi.setSystemTime(new Date('2026-12-18T03:00:00Z'))
@@ -108,6 +163,33 @@ describe('API 연동 화면의 기존 조작', () => {
         screen.unmount()
     })
 
+    // 서버가 확정한 번호와 전체 건수는 그대로 표시하고 미등록·저신뢰도 인식도 목록에 유지합니다.
+    it.each([true, false])('출입 조회는 최종 번호와 서버의 페이지 정보를 사용한다 (통합=%s)', async (showSummary) => {
+        const item = { entryId: 1, plateNumber: '00가0002', recognizedPlate: '00가0001',
+            correctedPlate: '00가0002', registered: false, recognitionStatus: 'LOW_CONFIDENCE',
+            enteredAt: '2026-12-10T12:00:00+09:00', facilityName: '합성 시설', disinfectionStatus: 'UNCONFIRMED' };
+        const request = vi.spyOn(api, 'get').mockResolvedValue({ code: 'SUCCESS', data: {
+            items: [item], pageInfo: { totalElements: 11, totalPages: 2 },
+            summary: { todayCount: 11, confirmedCount: 3, unconfirmedCount: 8, cumulativeCount: 21 },
+        } });
+        const screen = mount(AdminVehicleVisits, { props: { showSummary } });
+        try {
+            await flushPromises();
+            expect(screen.get('tbody').text()).toContain('00가0002');
+            expect(screen.get('tbody').text()).not.toContain('00가0001');
+            expect(screen.get('#vehicle-visits-title').text()).toContain('총 11건');
+            await screen.get('input[placeholder^="차량번호를 입력하세요."]').setValue('00가0002');
+            await screen.get('form').trigger('submit');
+            await flushPromises();
+            expect(request).toHaveBeenLastCalledWith(showSummary ? '/admin/visits' : '/hub/visits', {
+                params: expect.objectContaining({ plateNumber: '00가0002', page: 0, size: 10 }),
+                signal: expect.any(AbortSignal),
+            });
+        } finally {
+            screen.unmount();
+        }
+    });
+
     it('통합 관리자만 필증을 해제하고 다른 출입 건을 선택하면 다시 마스킹한다', async () => {
         const request = vi.spyOn(api, 'get').mockImplementation(async (path) => ({
             code: 'SUCCESS',
@@ -129,7 +211,10 @@ describe('API 연동 화면의 기존 조작', () => {
         const rows = screen.findAll('tbody tr');
         await rows[0].get('td').trigger('click');
         await flushPromises();
-        const button = (label) => screen.findAll('button').find((item) => item.text().includes(label));
+        // 마스킹 버튼은 닫기 버튼과 같은 헤더에 있고 보조기기용 이름을 유지합니다.
+        const button = (label) => screen.get(`button[aria-label="${label}"]`);
+        expect(button('개인정보 마스킹 해제').text()).toBe('');
+        expect(button('개인정보 마스킹 해제').element.nextElementSibling.getAttribute('aria-label')).toBe('소독필증 미리보기 닫기');
         const certificate = () => screen.get('[aria-label="소독필증 상세"]').text();
         expect(certificate()).toContain('합***자');
         await button('개인정보 마스킹 해제').trigger('click');
@@ -171,15 +256,20 @@ describe('API 연동 화면의 기존 조작', () => {
         await flushPromises();
         expect(request).toHaveBeenLastCalledWith(`/${role}/disinfection-certificates/72`,
             expect.objectContaining({ signal: expect.any(AbortSignal) }));
-        expect(screen.get('.vehicle-visits__preview-heading [role="status"]').text()).toBe('만료');
+        const badge = () => screen.find('.vehicle-visits__preview-heading [role="status"]');
+        const notice = () => screen.get('.disinfection-certificate__notice');
+        expect(badge().exists()).toBe(false);
+        expect(notice().text()).toBe('위 차량의 소독 상태를 확인이 필요합니다.');
+        expect(notice().classes()).toContain('disinfection-certificate__notice--unconfirmed');
         expect(screen.findAll('tbody tr')[1].get('.vehicle-visits__status').text()).toBe('미확인');
         expect(screen.get('[aria-label="소독필증 상세"]').text()).toContain('TEST-72');
-        expect(screen.findAll('button').some((item) => item.text().includes('개인정보 마스킹 해제')))
-            .toBe(role === 'admin');
+        expect(screen.find('button[aria-label="개인정보 마스킹 해제"]').exists()).toBe(role === 'admin');
         // 같은 차량이라도 선택한 출입 건의 필증이 유효하면 상태 배지가 바뀝니다.
         await screen.findAll('tbody tr')[2].get('td').trigger('click');
         await flushPromises();
-        expect(screen.get('.vehicle-register__detail .vehicle-register__badge').text()).toBe('유효');
+        expect(badge().exists()).toBe(false);
+        expect(notice().text()).toBe('위 차량의 소독 완료 기록을 확인했습니다.');
+        expect(notice().classes()).not.toContain('disinfection-certificate__notice--unconfirmed');
         expect(screen.findAll('tbody tr')[2].get('.vehicle-visits__status').text()).toBe('확인');
         expect(screen.get('[aria-label="소독필증 상세"]').text()).toContain('TEST-73');
         screen.unmount();
@@ -295,6 +385,7 @@ describe('API 연동 화면의 기존 조작', () => {
         const detail = vi.fn()
             .mockResolvedValueOnce({
                 visitId: 21,
+                plateNumber: '99하0000', recognizedPlate: '99하0001', correctedPlate: '99하0000', registered: true,
                 hasVisitDraft: false,
                 vehicleCategory: 'VT01',
                 maskedDriverName: '홍**',
@@ -302,6 +393,7 @@ describe('API 연동 화면의 기존 조작', () => {
             })
             .mockResolvedValueOnce({
                 visitId: 21,
+                plateNumber: '88허 9999', recognizedPlate: '99하0001', correctedPlate: '88허 9999', registered: false,
                 hasVisitDraft: true,
                 vehicleCategory: null,
                 maskedDriverName: null,
@@ -319,7 +411,7 @@ describe('API 연동 화면의 기존 조작', () => {
             await flushPromises();
             screen.getComponent(HubCameraStream).vm.$emit('recognized', {
                 recognitionId: 21,
-                plateNumber: '99하0000',
+                plateNumber: '99하0001',
                 vehicleCategory: 'VT01',
                 maskedDriverName: '홍**',
                 maskedDriverPhone: '010-****-1234',
@@ -340,6 +432,105 @@ describe('API 연동 화면의 기존 조작', () => {
             expect(screen.get('.hub-plate__paper').text()).toContain('성명—');
             expect(screen.get('.hub-plate__paper').text()).toContain('연락처—');
             expect(screen.get('.hub-plate__paper').text()).toContain('차량용도—');
+            expect(screen.get('.hub-plate__number').text()).toBe('88허 9999');
+            expect(screen.get('.hub-plate__paper').text()).toContain('차량번호88허 9999');
+            expect(screen.get('.hub-plate__result-meta').text()).toContain('미등록');
+            expect(screen.get('.hub-plate__issue').attributes()).toHaveProperty('disabled');
+            expect(screen.get('.hub-plate__admission').text()).toContain('판정 API 연동 대기');
+        } finally {
+            screen.unmount();
+        }
+    });
+
+    // 목록에서는 미인식 건을 받지 않더라도 직접 인식 응답으로 수동 번호 입력을 계속할 수 있습니다.
+    it('실시간 인식 실패 후 수동 번호를 입력하고 상세의 최종 번호를 표시한다', async () => {
+        const detail = vi.fn().mockResolvedValueOnce({ plateNumber: null, registered: false, hasVisitDraft: false })
+            .mockResolvedValueOnce({ plateNumber: '00가 0004', correctedPlate: '00가 0004', registered: false,
+                hasVisitDraft: true, visitId: 24 });
+        vi.spyOn(operations, 'getData').mockImplementation(async (path) =>
+            path === '/hub/plate-events' ? { events: [] } : detail());
+        const save = vi.spyOn(operations, 'postData').mockResolvedValue({ plateNumber: '00가 0004', registered: false });
+        const screen = mount(HubPlateRecognitionView, { props: { facility: '합성 시설', facilityId: 1 } });
+        try {
+            await flushPromises();
+            screen.getComponent(HubCameraStream).vm.$emit('recognized', { recognitionId: 24, plateNumber: null,
+                recognitionStatus: 'FAIL', recognizedAt: '2026-12-17T09:00:01+09:00' });
+            await flushPromises();
+            expect(screen.get('.hub-plate__number').text()).toBe('—');
+            await screen.findAll('button').find((btn) => btn.text() === '차량 번호 정정').trigger('click');
+            await screen.get('[aria-label="차량번호 정정 입력"]').setValue('00가0004');
+            await screen.get('#plate-correction-form').trigger('submit');
+            await flushPromises();
+            expect(save).toHaveBeenCalledWith('/hub/visits', expect.objectContaining({ recognitionId: 24, plateNumber: '00가0004' }));
+            expect(screen.get('.hub-plate__number').text()).toBe('00가 0004');
+            expect(screen.get('.hub-plate__result-meta').text()).toContain('미등록');
+            expect(screen.get('.hub-plate__issue').attributes()).toHaveProperty('disabled');
+            expect(screen.get('.hub-plate__admission').text()).toContain('판정 API 연동 대기');
+        } finally {
+            screen.unmount();
+        }
+    });
+
+    // Mock 판정의 실패와 재시도 과정에서 동일 요청을 중복 실행하지 않고, 정정된 다른 차량에 승인 상태를 넘기지 않습니다.
+    it('미등록 판정 저장 실패와 재시도 및 번호 정정 후 승인 초기화를 처리한다', async () => {
+        vi.stubEnv('VITE_API_MODE', 'demo');
+        sessionStorage.setItem(hubPlateDemo.DEMO_PLATE_CORRECTION_KEY, '00가 0001');
+        sessionStorage.removeItem(hubPlateDemo.DEMO_ADMISSION_KEY);
+        const pending = Promise.withResolvers();
+        const submit = vi.spyOn(hubPlateDemo, 'submitDemoAdmission').mockReturnValueOnce(pending.promise);
+        const screen = mount(HubPlateRecognitionView, { props: { facility: '합성 시설' } });
+        try {
+            const button = (text) => screen.findAll('button').find((item) => item.text() === text);
+            await screen.get('[aria-label="방문 목적"]').setValue('합성 방문');
+            await screen.get('[aria-label="승인·거부 사유"]').setValue('합성 사유');
+            await screen.get('.hub-plate__admission form').trigger('submit');
+            await button('승인').trigger('click');
+            await button('승인').trigger('click');
+            expect(submit).toHaveBeenCalledTimes(1);
+            pending.reject(new Error('Mock 저장 실패'));
+            await flushPromises();
+            expect(screen.get('.ops-confirm-dialog').text()).toContain('출입 판정을 저장하지 못했습니다.');
+            expect(screen.get('.hub-plate__issue').attributes()).toHaveProperty('disabled');
+            await button('승인').trigger('click');
+            await flushPromises();
+            expect(screen.get('.hub-plate__admission [role="status"]').text()).toBe('출입 승인');
+            expect(screen.get('.hub-plate__issue').attributes()).not.toHaveProperty('disabled');
+            await button('차량 번호 정정').trigger('click');
+            await screen.get('[aria-label="차량번호 정정 입력"]').setValue('00가 0002');
+            await screen.get('#plate-correction-form').trigger('submit');
+            await flushPromises();
+            expect(screen.get('.hub-plate__admission [role="status"]').text()).toBe('판정 대기');
+            expect(screen.get('.hub-plate__issue').attributes()).toHaveProperty('disabled');
+        } finally {
+            screen.unmount();
+            sessionStorage.removeItem(hubPlateDemo.DEMO_PLATE_CORRECTION_KEY);
+            sessionStorage.removeItem(hubPlateDemo.DEMO_ADMISSION_KEY);
+        }
+    });
+
+    // 동일 이벤트에서 상세를 다시 받더라도 사용자가 입력 중인 정정값은 유지합니다.
+    it('동일 인식의 정정된 상세를 재조회하고 작성 중인 차량번호는 보존한다', async () => {
+        vi.useFakeTimers();
+        const event = { recognitionId: 22, plateNumber: '00가0001', registered: false,
+            recognitionStatus: 'LOW_CONFIDENCE', recognizedAt: '2026-12-17T09:00:01+09:00' };
+        const detail = vi.fn().mockResolvedValueOnce({ plateNumber: '00가0001', registered: false })
+            .mockResolvedValueOnce({ plateNumber: '00가0002', recognizedPlate: '00가0001',
+                correctedPlate: '00가0002', registered: true });
+        vi.spyOn(operations, 'getData').mockImplementation(async (path) =>
+            path === '/hub/plate-events' ? { events: [event] } : detail());
+        const screen = mount(HubPlateRecognitionView, { props: { facility: '합성 시설', facilityId: 1 } });
+        try {
+            await flushPromises();
+            await screen.findAll('button').find((btn) => btn.text() === '차량 번호 정정').trigger('click');
+            await screen.get('[aria-label="차량번호 정정 입력"]').setValue('00가0003');
+            await vi.advanceTimersByTimeAsync(5000);
+            await flushPromises();
+            expect(detail).toHaveBeenCalledTimes(2);
+            expect(screen.get('[aria-label="차량번호 정정 입력"]').element.value).toBe('00가0003');
+            await screen.findAll('button').find((btn) => btn.text() === '취소').trigger('click');
+            expect(screen.get('.hub-plate__number').text()).toBe('00가0002');
+            expect(screen.get('.hub-plate__result-meta').text()).toContain('등록됨');
+            expect(screen.get('.hub-plate__paper').text()).toContain('차량번호00가0002');
         } finally {
             screen.unmount();
         }
@@ -362,22 +553,28 @@ describe('API 연동 화면의 기존 조작', () => {
                     nextCursor: { since: '2026-12-10T12:00:00+09:00', afterEventId: 12 },
                 };
             }
-            if (path === '/hub/plate-recognitions/12') return { hasVisitDraft: true, visitId: 19 };
+            if (path === '/hub/plate-recognitions/12') return { hasVisitDraft: true, visitId: 19, routeFrom: '이전 출발지', routeTo: '이전 도착지' };
             return { items: [], pageInfo: { totalPages: 1 } };
         });
         let finish;
         const patch = vi.spyOn(api, 'patch').mockReturnValue(new Promise((resolve) => { finish = resolve; }));
         const screen = mount(HubPlateRecognitionView, { props: { facility: '합성 시설', facilityId: 1 } });
         await flushPromises();
+        expect(screen.get('[aria-label="차량이동경로"]').text()).toContain('합성 시설');
+        expect(screen.get('[aria-label="차량이동경로"]').text()).not.toContain('이전 출발지');
+        expect(screen.get('[aria-label="도착지"]').element.value).toBe('이전 도착지');
+        await screen.get('[aria-label="도착지"]').setValue('수정 도착지');
         await screen.get('#plate-visit-draft').trigger('submit');
         await screen.get('#plate-visit-draft').trigger('submit');
         expect(patch).toHaveBeenCalledTimes(1);
+        expect(patch).toHaveBeenCalledWith('/hub/visits/19', expect.objectContaining({ routeFrom: '합성 시설', routeTo: '수정 도착지' }));
         expect(screen.get('button[form="plate-visit-draft"]').attributes()).toHaveProperty('disabled');
         expect(screen.get('[aria-label="소독필증 작업 처리 중"] img').attributes('src')).toContain('session-loading.gif');
         expect(toast).not.toHaveBeenCalled();
         finish({ data: { registered: true, plateNumber: '합성 차량' } });
         await flushPromises();
         expect(toast).toHaveBeenCalledWith('방문 초안이 저장되었습니다. 등록 차량입니다.', 'success');
+        expect(screen.get('[aria-label="도착지"]').element.value).toBe('수정 도착지');
         expect(screen.text()).not.toContain('방문 초안이 저장되었습니다');
         screen.unmount();
     });
@@ -391,7 +588,7 @@ describe('API 연동 화면의 기존 조작', () => {
         vi.spyOn(operations, 'getData').mockImplementation(async (path) => {
             if (path === '/hub/plate-events') return { events: [recognitionEvent] };
             if (path === '/hub/plate-recognitions/12') return { hasVisitDraft: false };
-            if (path === '/hub/disinfection-certificates/28') return { certificateNo: 'TEST-28' };
+            if (path === '/hub/disinfection-certificates/28') return { certificateNo: 'TEST-28', disinfectionNote: '차량 외부 소독, 기타소독', routeFrom: '합성 시설', routeTo: '합성 목적지' };
             return { items: [], pageInfo: { totalPages: 1 } };
         });
         const firstIssue = Promise.withResolvers();
@@ -402,6 +599,11 @@ describe('API 연동 화면의 기존 조작', () => {
         const screen = mount(HubPlateRecognitionView, { props: { facility: '합성 시설', facilityId: 1 } });
         await flushPromises();
         const button = (text) => screen.findAll('button').find((item) => item.text() === text);
+        // API 모드에서도 중복 선택한 소독내용을 완료 요청에 같이 전달합니다.
+        await screen.get('[aria-label="소독내용"] input[value="차량 외부 소독"]').setValue(true);
+        await screen.get('[aria-label="소독내용"] input[value="기타소독"]').setValue(true);
+        expect(screen.get('[aria-label="차량이동경로"]').text()).toContain('합성 시설');
+        await screen.get('[aria-label="도착지"]').setValue('합성 목적지');
         await button('발급').trigger('click');
         expect(submit).not.toHaveBeenCalled();
         await button('완료 확인 및 발급').trigger('click');
@@ -411,12 +613,16 @@ describe('API 연동 화면의 기존 조작', () => {
         await flushPromises();
         expect(screen.get('.hub-plate__completion--pending').text()).toBe('진행중');
         expect(submit.mock.calls[0][0]).toBe('/hub/visits');
+        expect(submit.mock.calls[0][1]).toMatchObject({ routeFrom: '합성 시설', routeTo: '합성 목적지' });
         expect(submit.mock.calls[1][0]).toBe('/hub/visits/19/disinfection-completion');
+        expect(submit.mock.calls[1][1]).toMatchObject({ disinfectionNote: '차량 외부 소독, 기타소독' });
         await button('완료 확인 및 발급').trigger('click');
         await flushPromises();
         expect(submit.mock.calls[2]).toEqual(submit.mock.calls[1]);
         expect(screen.get('.hub-plate__paper').text()).toContain('소독완료여부완료');
         expect(screen.get('.hub-plate__paper').text()).toContain('TEST-28');
+        expect(screen.get('.hub-plate__paper').text()).toContain('차량 외부 소독, 기타소독');
+        expect(screen.get('.hub-plate__paper').text()).toContain('합성 시설 → 합성 목적지');
         expect(button('발급').attributes()).toHaveProperty('disabled');
         screen.unmount();
     });
@@ -629,173 +835,34 @@ describe('API 연동 화면의 기존 조작', () => {
         expect(placed[0]).toMatchObject({ x: 108, y: 100, position: 'hub-two', count: 4, memberIds: [1, 2, 3, 4] })
     })
 
-    // 지도 상태 체크박스와 목록 검색은 같은 서버 필터를 사용합니다.
-    it('GPS 지도에서 상태를 해제하면 목록과 지도 모두에 조회 조건을 적용한다', async () => {
-        const getData = vi.spyOn(operations, 'getData').mockResolvedValue({
-            kpi: {
-                receivingCount: 84_632, noSignalCount: 0, drivingCount: 1, stoppedCount: 0,
-                suspectedCount: 0, receivingRate: 100, noSignalRate: 0,
-                diffs: { receivingCount: 1982, noSignalCount: 0, drivingCount: 1, stoppedCount: 0, suspectedCount: 0 },
-            },
-            mapMarkers: [{
-                vehicleId: 8, plateNumber: '합성 차량', status: 'DRIVING', latitude: 36.5, longitude: 126.5,
-            }],
-            items: [],
-            pageInfo: { totalElements: 1, totalPages: 1 },
-        })
-        const screen = mount(AdminGpsMonitoring)
-        await flushPromises()
-        expect(screen.get('.gps-monitor__delta').text()).toBe('▲ 전일 대비 +1,982대 (+2.4%)')
-        expect(screen.get('button[aria-label="지도 차량 합성 차량"]').exists()).toBe(true)
-        await screen.get('.gps-map__filters input[value="moving"]').setValue(false)
-        await flushPromises()
-
-        expect(getData).toHaveBeenLastCalledWith('/admin/gps/realtime',
-            expect.objectContaining({ statuses: 'STOPPED,SUSPECTED,NO_SIGNAL' }), expect.any(AbortSignal))
-        expect(screen.find('button[aria-label="지도 차량 합성 차량"]').exists()).toBe(false)
-        screen.unmount()
-    })
-
-    // 상세 API의 좌표로 주소를 조회하며 이전 차량의 주소 응답이나 조회 실패로 현재 위치를 덮어쓰지 않습니다.
-    it('GPS 상세 좌표에서 주소를 조회하고 결과가 없으면 원본 좌표를 표시한다', async () => {
-        const callbacks = []
-        const coord2Address = vi.fn((longitude, latitude, callback) => callbacks.push(callback))
-        window.kakao.maps.services = {
-            Geocoder: class { coord2Address = coord2Address },
-            Status: { OK: 'OK' },
-        }
-        const vehicles = [
-            { vehicleId: 8, plateNumber: '합성 차량 A', status: 'DRIVING', latitude: 36.5, longitude: 126.5 },
-            { vehicleId: 9, plateNumber: '합성 차량 B', status: 'DRIVING', latitude: 36.6, longitude: 126.6 },
-        ]
-        vi.spyOn(operations, 'getData').mockImplementation(async (path) => {
-            if (path === '/admin/gps/realtime') return {
-                kpi: { receivingCount: 2, noSignalCount: 0, drivingCount: 2, stoppedCount: 0,
-                    suspectedCount: 0, receivingRate: 100, noSignalRate: 0 },
-                mapMarkers: vehicles, items: vehicles, pageInfo: { totalElements: 2, totalPages: 1 },
-            }
-            const vehicleId = Number(path.split('/').at(-1))
-            return {
-                vehicleId, latitude: 36.7, longitude: vehicleId === 8 ? 126.7 : 126.8,
-                currentSpeedKmh: 40, speedTrend: [],
-            }
-        })
-        const screen = mount(AdminGpsMonitoring)
-        await flushPromises()
-        expect(coord2Address).toHaveBeenLastCalledWith(126.7, 36.7, expect.any(Function))
-        expect(screen.get('.gps-detail__location').text()).toContain('36.7, 126.7')
-
-        await screen.get('[aria-label="지도 차량 합성 차량 B"]').trigger('click')
-        await flushPromises()
-        callbacks[0]([{ road_address: { address_name: '이전 차량 주소' } }], 'OK')
-        callbacks[1]([], 'ZERO_RESULT')
-        await flushPromises()
-        expect(screen.get('.gps-detail__location').text()).toContain('36.7, 126.8')
-        expect(screen.get('.gps-detail__location').text()).not.toContain('이전 차량 주소')
-
-        await screen.get('[aria-label="지도 차량 합성 차량 A"]').trigger('click')
-        await flushPromises()
-        callbacks[2]([{ road_address: { address_name: '합성 도로명 주소' } }], 'OK')
-        await flushPromises()
-        expect(screen.get('.gps-detail__location').text()).toContain('합성 도로명 주소')
-        screen.unmount()
-    })
-
-    // 관제 메뉴 안에서만 GPS를 구독하고, 재진입하면 최신 위치를 다시 불러옵니다.
-    it('실시간 GPS 관제 메뉴에 있을 때만 위치와 속도를 갱신한다', async () => {
-        let stream
-        const close = vi.fn()
-        const subscribe = vi.spyOn(sse, 'openSseStream').mockImplementation((path, callbacks) => {
-            stream = callbacks
-            return { close }
-        })
-        const original = { vehicleId: 8, plateNumber: '합성 차량 A', status: 'DRIVING', latitude: 36.5, longitude: 126.5 }
-        const other = { vehicleId: 9, plateNumber: '합성 차량 B', status: 'DRIVING', latitude: 36.4, longitude: 126.4 }
-        let records = [original, other]
-        let speed = 40
-        let failed = false
-        const getData = vi.spyOn(operations, 'getData').mockImplementation(async (path) => {
-            if (failed) throw new Error('합성 연결 오류')
-            if (path === '/admin/gps/realtime') return {
-                kpi: { receivingCount: 2, noSignalCount: 0, drivingCount: 2, stoppedCount: 0,
-                    suspectedCount: 0, receivingRate: 100, noSignalRate: 0 },
-                items: records, mapMarkers: records, pageInfo: { totalPages: 1, totalElements: 2 },
-            }
-            const vehicleId = Number(path.split('/').at(-1))
-            const recordedAt = '2026-12-17T13:30:00+09:00'
-            return {
-                ...records.find((item) => item.vehicleId === vehicleId), currentSpeedKmh: speed,
-                lastReceivedAt: recordedAt, speedTrend: [{ recordedAt, speedKmh: null }, { recordedAt, speedKmh: speed }],
-            }
-        })
+    // 이전 실시간 GPS 관제 메뉴가 저장돼 있거나 내부 메뉴 객체로 전달되어도 삭제된 화면과 API를 열지 않습니다.
+    it('삭제된 GPS 관제 화면을 복원하거나 실시간 GPS API를 호출하지 않는다', async () => {
+        const subscribe = vi.spyOn(sse, 'openSseStream').mockReturnValue({ close: vi.fn() })
+        const getData = vi.spyOn(operations, 'getData')
         vi.spyOn(operations, 'loadDashboard').mockResolvedValue({})
         vi.spyOn(operations, 'loadNotifications').mockResolvedValue({ items: [], unreadCount: 0 })
         const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: { template: '<div />' } }] })
         await router.push('/')
-        sessionStorage.removeItem(CONSOLE_MENU_KEY)
+        sessionStorage.setItem(CONSOLE_MENU_KEY, '실시간 GPS 관제')
         const screen = mount(AdminConsole, {
             props: { account: { name: '합성 관리자', role: 'CONTROL_ADMIN' } },
             global: { plugins: [router], stubs: { AdminOverviewView: true }, provide: { 'app-theme': { isDark: false } } },
         })
-        const marker = () => screen.get('[aria-label="지도 차량 합성 차량 A"]')
-        const detail = () => screen.get('.gps-monitor__detail')
-        const selectMenu = (name) => screen.findAll('.ops-sidebar__nav button').find((item) => item.text() === name).trigger('click')
         try {
             await flushPromises()
-            expect(subscribe).not.toHaveBeenCalled()
-
-            await selectMenu('실시간 GPS 관제')
+            expect(screen.get('h1').text()).toBe('종합현황')
+            expect(sessionStorage.getItem(CONSOLE_MENU_KEY)).toBeNull()
+            screen.getComponent(AdminConsoleSidebar).vm.$emit('select-page', {
+                label: '실시간 GPS 관제', api: 'GET /api/admin/gps/realtime',
+            })
             await flushPromises()
-            expect(subscribe).toHaveBeenCalledWith('/admin/gps/realtime/stream', expect.any(Object))
-            expect(screen.get('.gps-stream-status').text()).toBe('SSE 연결 중')
-            expect(detail().text()).toContain('40 km/h')
-
-            failed = true
-            stream.onEvent({ event: 'gps-updated', data: '{"vehicleId":8}' })
-            await flushPromises()
-            expect(marker().exists()).toBe(true)
-            expect(detail().text()).toContain('40 km/h')
-
-            failed = false
-            speed = 64
-            records = [other, { ...original, latitude: 36.6 }]
-            const calls = getData.mock.calls.length
-            await flushPromises()
-            expect(getData).toHaveBeenCalledTimes(calls)
-            stream.onError()
-            await flushPromises()
-            expect(screen.get('.gps-stream-status').text()).toBe('SSE 다시 연결 중')
-            stream.onEvent({ event: 'connected', data: 'true' })
-            await flushPromises()
-            expect(screen.get('.gps-stream-status').text()).toBe('SSE 연결됨')
-            expect(JSON.parse(marker().attributes('data-position')).latitude).toBe(36.6)
-            expect(detail().text()).toContain('합성 차량 A')
-            expect(detail().text()).toContain('64 km/h')
-            expect(detail().text()).toContain('36.6, 126.5')
-            expect(detail().get('.gps-chart__line').attributes('points').split(' ')).toHaveLength(1)
-
-            stream.onAuthError()
-            await flushPromises()
-            expect(screen.get('.gps-stream-status').text()).toBe('SSE 인증 필요')
-
-            await selectMenu('종합현황')
-            await flushPromises()
-            expect(close).toHaveBeenCalledOnce()
-            const callsAfterLeaving = getData.mock.calls.length
-            stream.onEvent({ event: 'gps-updated', data: '{"vehicleId":8}' })
-            await flushPromises()
-            expect(getData).toHaveBeenCalledTimes(callsAfterLeaving)
-
-            speed = 68
-            await selectMenu('실시간 GPS 관제')
-            await flushPromises()
-            expect(subscribe).toHaveBeenCalledTimes(2)
-            expect(detail().text()).toContain('68 km/h')
+            expect(screen.get('h1').text()).toBe('종합현황')
+            expect(getData.mock.calls.some(([path]) => path.includes('/admin/gps/realtime'))).toBe(false)
+            expect(subscribe.mock.calls.some(([path]) => path.includes('/admin/gps/realtime'))).toBe(false)
         } finally {
             screen.unmount()
             sessionStorage.removeItem(CONSOLE_MENU_KEY)
         }
-        expect(close).toHaveBeenCalledTimes(2)
     })
 
     // 서버 차량을 검색해 선택하고, 반환된 좌표와 시설 마커를 지도와 이벤트에서 확인합니다.
@@ -882,16 +949,14 @@ describe('API 연동 화면의 기존 조작', () => {
 
         expect(screen.get('.overview-gps__counts').text()).toContain('대 (90.0%)')
         expect(screen.get('.overview-gps__counts').text()).toContain('대 (10.0%)')
-        // 실제 GPS 응답에 시간대별 수치가 없으면 시연 그래프를 표시하지 않습니다.
-        expect(screen.get('.overview-gps__empty').text()).toContain('시간대별 GPS 추이 데이터가 없습니다.')
-        expect(screen.find('.overview-gps__trend').exists()).toBe(false)
-        await screen.setProps({ data: { ...screen.props('data'), gpsTrend: [
-            { measuredAt: '2026-12-18T13:00:00+09:00', drivingCount: 2 },
-            { measuredAt: '2026-12-18T14:00:00+09:00', drivingCount: 5 },
-        ] } })
-        await vi.dynamicImportSettled()
-        expect(screen.find('.overview-gps__trend').exists()).toBe(true)
-        expect(screen.find('.overview-gps__empty').exists()).toBe(false)
+        // 시간대별 이동 정보가 없어도 서버의 수신 집계로 도넛을 표시하고 집계 변경을 즉시 반영합니다.
+        expect(screen.get('.overview-gps__donut').text()).toContain('90.0%')
+        expect(screen.find('.overview-gps__donut-chart').exists()).toBe(true)
+        await screen.setProps({ data: { ...screen.props('data'), gpsSummary: { receivingCount: 15, noSignalCount: 5 } } })
+        expect(screen.get('.overview-gps__donut').text()).toContain('75.0%')
+        expect(screen.get('.overview-gps__counts').text()).toContain('대 (25.0%)')
+        await screen.setProps({ data: { ...screen.props('data'), gpsSummary: { receivingCount: 0, noSignalCount: 0 } } })
+        expect(screen.get('.overview-gps__donut').text()).toContain('—')
 
         expect(screen.get('.overview-compliance__bar').text()).toContain('미이행 20.0%')
         expect(screen.get('.overview-kpi:has(.overview-kpi__neutral) strong').text()).toBe('2')
@@ -1130,19 +1195,6 @@ describe('API 연동 화면의 기존 조작', () => {
         expect(bottomWheel.defaultPrevented).toBe(true);
 
         screen.unmount();
-    });
-
-    // API 응답 대기 중에도 모달 뒤의 상단 KPI 카드 틀이 비지 않고 유지되는지 확인합니다.
-    it('실시간 GPS 관제는 로딩 중에도 상단 KPI 카드 스켈레톤을 표시한다', () => {
-        vi.spyOn(operations, 'getData').mockReturnValue(new Promise(() => {}));
-
-        const gps = mount(AdminGpsMonitoring);
-        expect(gps.find('.loading-modal').exists()).toBe(true);
-        const gpsCards = gps.findAll('.gps-monitor__summary article');
-        expect(gpsCards).toHaveLength(5);
-        expect(gpsCards[0].text()).toContain('GPS 수신 차량');
-        expect(gpsCards[0].text()).toContain('—');
-        gps.unmount();
     });
 
     // 차종과 등록 지역은 결과에서 숨기고 차종 필터는 계속 서버 코드로 조회합니다.

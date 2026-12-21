@@ -54,20 +54,3 @@ export function mapCoordinate(point) {
     if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return null
     return { latitude, longitude }
 }
-
-// 도로명 주소가 있으면 우선 표시하고 없으면 지번 주소를 사용합니다.
-export async function lookupMapAddress(point) {
-    const maps = await loadKakaoMaps()
-    if (!maps.services?.Geocoder) return null
-
-    return new Promise((resolve) => {
-        new maps.services.Geocoder().coord2Address(point.longitude, point.latitude, (results, status) => {
-            if (status !== maps.services.Status.OK) {
-                resolve(null)
-                return
-            }
-            const address = results[0]
-            resolve(address?.road_address?.address_name ?? address?.address?.address_name ?? null)
-        })
-    })
-}
