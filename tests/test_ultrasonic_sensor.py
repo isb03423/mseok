@@ -1,9 +1,16 @@
 import unittest
 from collections import deque
 from types import SimpleNamespace
-from unittest.mock import MagicMock, PropertyMock, patch
+from unittest.mock import patch
 
-from ultrasonic_sensor import WINDOW_SIZE, distance_state, gauge, main, robust_cm
+from ultrasonic_sensor import (
+    WINDOW_SIZE,
+    UltrasonicReadings,
+    distance_state,
+    gauge,
+    robust_cm,
+    ultrasonic_readings,
+)
 
 
 class UltrasonicSensorTest(unittest.TestCase):
@@ -26,20 +33,48 @@ class UltrasonicSensorTest(unittest.TestCase):
         self.assertEqual(gauge(50), "#" * 15 + "." * 15)
         self.assertEqual(gauge(400), "#" * 30)
 
-    def test_reads_once_per_iteration_and_releases_sensor_on_interrupt(self) -> None:
-        device = MagicMock()
-        sensor = device.__enter__.return_value
-        distance = PropertyMock(return_value=0.25)
-        type(sensor).distance = distance
-        factory = MagicMock(return_value=device)
+    def test_only_fresh_samples_are_available(self) -> None:
+        readings = UltrasonicReadings()
+        self.assertIsNone(readings.latest())
+        readings.record(0.25)
+        self.assertEqual(readings.latest()["distanceM"], 0.25)
 
-        with (
-            patch.dict("sys.modules", {"gpiozero": SimpleNamespace(DistanceSensor=factory)}),
-            patch("ultrasonic_sensor.sleep", side_effect=KeyboardInterrupt),
-            patch("builtins.print"),
-        ):
-            main()
+        readings.record(None)
+        self.assertIsNone(readings.latest())
+        readings.record(0.5)
+        self.assertEqual(readings.latest()["distanceM"], 0.5)
+        with patch("ultrasonic_sensor.monotonic", return_value=float("inf")):
+            self.assertIsNone(readings.latest())
 
-        factory.assert_called_once_with(echo=21, trigger=20, max_distance=4.0, threshold_distance=0.3, queue_len=1)
-        distance.assert_called_once_with()
-        device.__exit__.assert_called_once()
+    def test_gpio_measurement_path_reports_echo_and_releases_device(self) -> None:
+        class FakeDistanceSensor:
+            instance = None
+
+            def __init__(self, **settings):
+                FakeDistanceSensor.instance = self
+                self.settings = settings
+                self.normalized = None
+                self.closed = False
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                self.closed = True
+
+            def _read(self):
+                return self.normalized
+
+        with patch.dict("sys.modules", {"gpiozero": SimpleNamespace(DistanceSensor=FakeDistanceSensor)}):
+            with ultrasonic_readings() as readings:
+                sensor = FakeDistanceSensor.instance
+                self.assertEqual(sensor.settings["echo"], 21)
+                self.assertEqual(sensor.settings["trigger"], 20)
+                self.assertTrue(sensor.settings["partial"])
+                sensor.normalized = 0.25
+                self.assertEqual(sensor._read(), 0.25)
+                self.assertEqual(readings.latest()["distanceM"], 1.0)
+                sensor.normalized = None
+                self.assertIsNone(sensor._read())
+                self.assertIsNone(readings.latest())
+            self.assertTrue(sensor.closed)

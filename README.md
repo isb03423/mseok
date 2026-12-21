@@ -5,8 +5,8 @@ Raspberry Pi 4에서 카메라 MJPEG 스트리밍과 HC-SR04 초음파 거리 �
 
 | 파일 | 역할 |
 | --- | --- |
-| `camera_server.py` | Picamera2 기반 카메라 서버와 MJPEG 영상 송출 |
-| `ultrasonic_sensor.py` | GPIO Zero 기반 거리 측정과 중앙값 보정 |
+| `camera_server.py` | 카메라와 센서를 함께 제공하는 FastAPI 서버 |
+| `ultrasonic_sensor.py` | GPIO Zero 기반 거리 측정, 중앙값 보정 및 독립 테스트 실행 |
 | `requirements.txt` | FastAPI 및 Uvicorn 버전 관리 |
 
 ## 설치
@@ -32,18 +32,35 @@ dpkg-query -W python3-picamera2 python3-gpiozero
 python -m pip show fastapi uvicorn
 ```
 
-## 카메라 서버 실행
+## 통합 서버 실행
+
+카메라와 초음파 센서를 모두 연결한 뒤 한 번만 실행합니다.
 
 ```bash
 source .venv/bin/activate
-python -m uvicorn camera_server:app --host 0.0.0.0 --port 8000 --workers 1
+python -m uvicorn camera_server:app --host 0.0.0.0 --port 8000 --workers 1 --timeout-graceful-shutdown 5
 ```
 
 - 브라우저 확인 주소 `http://<Pi LAN IP>:8000/`
 - MJPEG 송출 주소 `http://<Pi LAN IP>:8000/video`
+- 초음파 거리 조회 주소 `http://<Pi LAN IP>:8000/distance`
 - AI 백엔드의 `CAMERA_RELAY_SOURCE_URL`에는 위 MJPEG 주소를 설정합니다.
 - 카메라 설정은 기존과 동일한 640×480, 목표 62.5fps, 12Mbps입니다. 실제 센서 모드가 이를 지원해야 합니다.
 - 카메라를 점유하는 프로세스는 한 대당 하나만 실행합니다. 이 서버는 현장 내부망에서 사용합니다.
+
+`GET /distance` 응답 예시 (거리 단위 m)
+
+```json
+{
+    "rawDistanceM": 0.25,
+    "distanceM": 0.26,
+    "state": "가까움",
+    "measuredAt": "2026-12-21T18:00:00+09:00"
+}
+```
+
+반사파를 받지 못하거나 최신 측정값이 없으면 HTTP 503을 반환합니다.
+서버를 종료하면 센서 GPIO와 카메라를 해제합니다.
 
 ## HC-SR04 초음파 거리 센서
 
@@ -65,15 +82,16 @@ HC-SR04 ECHO ── 330Ω ──┬── GPIO21 (BCM21)
                       GND
 ```
 
-카메라 서버와 별도의 터미널에서 실행합니다.
+센서만 점검할 때는 통합 서버를 종료한 상태에서 실행합니다.
 
 ```bash
 source .venv/bin/activate
 python ultrasonic_sensor.py
 ```
 
-측정 범위는 최대 4m입니다. 원본 거리와 최근 7개 측정값의 중앙값을 cm 단위로 출력하고, 거리 상태와 막대를 표시합니다.
-Ctrl+C로 종료하면 점유한 GPIO 핀이 해제됩니다. 거리 측정 값은 현재 터미널에서 확인합니다.
+측정 범위는 최대 4m입니다. 최근 7개 측정값의 중앙값으로 보정합니다.
+독립 점검 모드에서는 원본과 보정값을 cm 단위로 출력하고, 거리 상태와 막대를 표시합니다.
+GPIO Zero 2.0.1의 실제 측정 경로를 사용해 무응답을 검출합니다. Ctrl+C로 종료하면 GPIO 핀이 해제됩니다.
 
 ## 코드 검증
 

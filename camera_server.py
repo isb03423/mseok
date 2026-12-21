@@ -4,8 +4,10 @@ from contextlib import asynccontextmanager
 from math import ceil
 from threading import Condition
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, StreamingResponse
+
+from ultrasonic_sensor import ultrasonic_readings
 
 WIDTH, HEIGHT = 640, 480
 TARGET_FPS = 62.5
@@ -91,7 +93,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         camera.start_recording(MJPEGEncoder(bitrate=BITRATE), FileOutput(output))
         app.state.frames = output
         try:
-            yield
+            with ultrasonic_readings() as readings:
+                app.state.ultrasonic = readings
+                yield
         finally:
             output.stop()
             camera.stop_recording()
@@ -111,6 +115,7 @@ def home() -> str:
 <body>
   <h2>Raspberry Pi 4 Camera</h2>
   <img src="/video" width="{WIDTH}" height="{HEIGHT}" alt="라즈베리파이 실시간 카메라">
+  <p><a href="/distance">초음파 거리 조회</a></p>
 </body>
 </html>"""
 
@@ -122,3 +127,11 @@ def video(request: Request) -> StreamingResponse:
         media_type="multipart/x-mixed-replace; boundary=frame",
         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
     )
+
+
+@app.get("/distance")
+def distance(request: Request) -> dict[str, float | str]:
+    sample = request.app.state.ultrasonic.latest()
+    if sample is None:
+        raise HTTPException(status_code=503, detail="초음파 거리 측정값을 사용할 수 없습니다.")
+    return sample
