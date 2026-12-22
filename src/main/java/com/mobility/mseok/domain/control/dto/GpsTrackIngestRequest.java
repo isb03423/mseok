@@ -8,7 +8,7 @@ import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 
-/** GPS 장비가 측정한 WGS84 좌표, 측정 시각, 속도(km/h)를 전달한다. */
+/** GPS 기기가 측정한 WGS84 좌표, 측정 시각, 속도(km/h)를 전달한다. */
 public record GpsTrackIngestRequest(
         @NotNull @Positive Long vehicleId,
         @NotNull @DecimalMin("-90") @DecimalMax("90") BigDecimal latitude,

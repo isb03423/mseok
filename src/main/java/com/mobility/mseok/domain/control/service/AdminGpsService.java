@@ -4,16 +4,20 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.mobility.mseok.domain.control.dto.AdminGpsRealtimeResponse;
 import com.mobility.mseok.domain.control.dto.AdminGpsVehicleDetailResponse;
+import com.mobility.mseok.domain.control.dto.AdminRouteVehicleListResponse;
 import com.mobility.mseok.domain.control.dto.AdminVehicleDetailResponse;
 import com.mobility.mseok.domain.control.dto.AdminVehicleGpsTracksResponse;
 import com.mobility.mseok.domain.control.repository.AdminGpsRepository;
@@ -123,47 +127,83 @@ public class AdminGpsService {
     }
 
     @Transactional(readOnly = true)
+    public AdminRouteVehicleListResponse getRouteVehicles(String from, String to, String region, String plateNumber,
+            int page, int size) {
+        long offset = PageInfo.offset(page, size);
+        ControlSupport.TimeRange range = routeTimeRange(from, to);
+        String trimmedRegion = ControlSupport.trimToNull(region);
+        String plate = ControlSupport.normalizeSearchPlate(plateNumber);
+        long total = gpsRepository.countRouteVehicles(range, trimmedRegion, plate);
+        List<AdminRouteVehicleListResponse.Item> items = total == 0
+                ? List.of()
+                : gpsRepository.findRouteVehicles(range, trimmedRegion, plate, offset, size);
+        return new AdminRouteVehicleListResponse(items, PageInfo.of(page, size, total));
+    }
+
+    @Transactional(readOnly = true)
     public AdminVehicleGpsTracksResponse getVehicleGpsTracks(long vehicleId, String from, String to, String region) {
         AdminGpsRepository.VehicleRealtimeRow state = gpsRepository
                 .findVehicleRealtimeState(vehicleId, clock.now().minusMinutes(NO_SIGNAL_THRESHOLD_MINUTES), false)
                 .orElseThrow(() -> ControlSupport.notFound("차량을 찾을 수 없습니다."));
 
-        ControlSupport.TimeRange timeRange = ControlSupport.parseFlexibleTimeRange(from, to);
-        if (timeRange.start() == null && timeRange.end() == null) {
-            LocalDate today = clock.today();
-            timeRange = new ControlSupport.TimeRange(
-                    clock.startOfDay(today), clock.startOfDay(today.plusDays(1)), true);
-        }
+        ControlSupport.TimeRange timeRange = routeTimeRange(from, to);
         String trimmedRegion = ControlSupport.trimToNull(region);
 
-        // GPS 좌표는 조회 기간으로 가져오고 방역 이행 여부는 시설 출입 기록을 기준으로 계산한다.
-        List<AdminVehicleGpsTracksResponse.Coordinate> coordinates = gpsRepository.findTrackCoordinates(
-                vehicleId, timeRange);
-        List<AdminGpsRepository.RouteEventRow> eventRows = gpsRepository.findRouteEvents(
-                vehicleId, timeRange, trimmedRegion);
-        if (coordinates.size() > 10000 || eventRows.size() > 10000) {
+        // 방문 지역은 차량 선택 기준이며 선택 차량의 해당 기간 경로는 전체를 반환한다.
+        boolean matchesRegion = trimmedRegion == null
+                || gpsRepository.matchesRouteRegion(vehicleId, timeRange, trimmedRegion);
+        List<AdminVehicleGpsTracksResponse.Coordinate> coordinates = matchesRegion
+                ? gpsRepository.findTrackCoordinates(vehicleId, timeRange)
+                : List.of();
+        List<AdminGpsRepository.RouteEventRow> eventRows = matchesRegion
+                ? gpsRepository.findRouteEvents(vehicleId, timeRange, null)
+                : List.of();
+        List<AdminVehicleGpsTracksResponse.TripGps> trips = matchesRegion
+                ? gpsRepository.findTripGpsBounds(vehicleId, timeRange)
+                : List.of();
+        if (coordinates.size() > 10000 || eventRows.size() > 10000 || trips.size() > 10000) {
             throw ControlSupport.invalidInput("이동 경로 조회 기간을 줄여 주세요.");
         }
+        coordinates = fillMissingTripCoordinates(coordinates, eventRows);
 
         double totalDistanceKm = calculateTotalDistanceKm(coordinates);
         long totalDurationMin = calculateTotalDurationMinutes(coordinates);
         long visitedFacilityCount = eventRows.stream().map(AdminGpsRepository.RouteEventRow::facilityId)
                 .distinct().count();
-        boolean hasViolation = eventRows.stream().anyMatch(e -> !"FULFILLED".equals(e.judgment()));
-        String biosecurityStatus = eventRows.isEmpty() ? "NONE" : (hasViolation ? "SUSPECTED" : "FULFILLED");
-        String origin = eventRows.isEmpty() ? null : eventRows.getFirst().facilityName();
-        String destination = eventRows.isEmpty() ? null : eventRows.getLast().facilityName();
+        boolean hasViolation = eventRows.stream().anyMatch(e -> e.violationType() != null);
+        List<AdminGpsRepository.RouteEventRow> farmEntries = eventRows.stream()
+                .filter(e -> "LIVESTOCK_FACILITY".equals(e.facilityType()) && "FARM".equals(e.facilitySubtype())
+                        && "ENTERED".equals(e.entryResult()))
+                .toList();
+        boolean allFarmEntriesFulfilled = !farmEntries.isEmpty()
+                && farmEntries.stream().allMatch(e -> "FULFILLED".equals(e.judgment()));
+        String biosecurityStatus = hasViolation ? "SUSPECTED" : allFarmEntriesFulfilled ? "FULFILLED" : "NONE";
+        boolean hasTripEvent = eventRows.stream()
+                .anyMatch(e -> "DEPARTURE".equals(e.eventCode()) || "ARRIVAL".equals(e.eventCode()));
+        String origin = hasTripEvent
+                ? eventRows.stream().filter(e -> "DEPARTURE".equals(e.eventCode()))
+                        .map(AdminGpsRepository.RouteEventRow::facilityName).findFirst().orElse(null)
+                : eventRows.isEmpty() ? null : eventRows.getFirst().facilityName();
+        String destination = hasTripEvent
+                ? eventRows.reversed().stream().filter(e -> "ARRIVAL".equals(e.eventCode()))
+                        .map(AdminGpsRepository.RouteEventRow::facilityName).findFirst().orElse(null)
+                : eventRows.isEmpty() ? null : eventRows.getLast().facilityName();
         int stopoverCount = Math.max(0, eventRows.size() - 2);
         String statusMessage = switch (biosecurityStatus) {
-            case "FULFILLED" -> "모든 방문 시설의 방역 이행이 확인되었습니다.";
-            case "SUSPECTED" -> "방역 미이행 또는 확인 필요 이력이 포함되어 있습니다.";
-            default -> "조회 기간 내 시설 출입 이력이 없습니다.";
+            case "FULFILLED" -> "농가 진입 시 방역 이행이 확인되었습니다.";
+            case "SUSPECTED" -> "농가 방역 미이행 탐지 이력이 포함되어 있습니다.";
+            default -> "조회 기간 내 방역 이행이 확인된 농가 진입 또는 미이행 탐지 기록이 없습니다.";
         };
 
         List<AdminVehicleGpsTracksResponse.RouteEvent> events = new ArrayList<>(eventRows.size());
         for (int i = 0; i < eventRows.size(); i++) {
             AdminGpsRepository.RouteEventRow row = eventRows.get(i);
-            String eventType = "CHECKPOINT".equals(row.facilityType()) ? "통과" : "시설 방문";
+            String eventType = switch (row.eventCode()) {
+                case "DEPARTURE" -> "이동 시작";
+                case "ARRIVAL" -> "도착";
+                case "PASS" -> "통과";
+                default -> "시설 방문";
+            };
             events.add(new AdminVehicleGpsTracksResponse.RouteEvent(
                     i + 1,
                     row.occurredAt(),
@@ -172,7 +212,8 @@ public class AdminGpsService {
                     row.judgment() + " (" + row.judgmentReason() + ")",
                     row.biosecurityLinked(),
                     row.latitude(),
-                    row.longitude()));
+                    row.longitude(), row.entryId(), row.facilityId(), row.planId(), row.eventCode(),
+                    row.violationType(), row.entryResult(), row.disinfectionId()));
         }
 
         return new AdminVehicleGpsTracksResponse(
@@ -192,7 +233,17 @@ public class AdminGpsService {
                         state.vehicleStatus(),
                         state.region()),
                 coordinates,
-                events);
+                events,
+                trips);
+    }
+
+    private ControlSupport.TimeRange routeTimeRange(String from, String to) {
+        ControlSupport.TimeRange range = ControlSupport.parseFlexibleTimeRange(from, to);
+        if (range.start() != null || range.end() != null) {
+            return range;
+        }
+        LocalDate today = clock.today();
+        return new ControlSupport.TimeRange(clock.startOfDay(today), clock.startOfDay(today.plusDays(1)), true);
     }
 
     private Set<String> parseStatuses(List<String> rawStatuses) {
@@ -214,6 +265,34 @@ public class AdminGpsService {
         return result;
     }
 
+    // shortcut: GPS 단말 미연동 운행은 방문 시설 좌표로 이동 경로를 대체한다. 모든 차량에 GPS가 연동되면 제거한다.
+    static List<AdminVehicleGpsTracksResponse.Coordinate> fillMissingTripCoordinates(
+            List<AdminVehicleGpsTracksResponse.Coordinate> coordinates,
+            List<AdminGpsRepository.RouteEventRow> eventRows) {
+        Set<Long> plansWithGps = coordinates.stream()
+                .map(AdminVehicleGpsTracksResponse.Coordinate::planId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        List<AdminVehicleGpsTracksResponse.Coordinate> fallback = eventRows.stream()
+                .filter(row -> row.planId() != null && !plansWithGps.contains(row.planId())
+                        && row.latitude() != null && row.longitude() != null)
+                .map(row -> new AdminVehicleGpsTracksResponse.Coordinate(
+                        row.latitude(), row.longitude(), row.occurredAt(), null, row.planId(), false))
+                .toList();
+        if (fallback.isEmpty()) {
+            return coordinates;
+        }
+        if (coordinates.isEmpty()) {
+            return fallback;
+        }
+        List<AdminVehicleGpsTracksResponse.Coordinate> merged = new ArrayList<>(coordinates.size() + fallback.size());
+        merged.addAll(coordinates);
+        merged.addAll(fallback);
+        merged.sort(Comparator.comparing(AdminVehicleGpsTracksResponse.Coordinate::recordedAt,
+                Comparator.nullsLast(Comparator.naturalOrder())));
+        return merged;
+    }
+
     static double calculateTotalDistanceKm(List<AdminVehicleGpsTracksResponse.Coordinate> coordinates) {
         if (coordinates.size() < 2) {
             return 0.0;
@@ -222,7 +301,7 @@ public class AdminGpsService {
         for (int i = 1; i < coordinates.size(); i++) {
             AdminVehicleGpsTracksResponse.Coordinate prev = coordinates.get(i - 1);
             AdminVehicleGpsTracksResponse.Coordinate curr = coordinates.get(i);
-            if (prev.latitude() == null || prev.longitude() == null
+            if (!Objects.equals(prev.planId(), curr.planId()) || prev.latitude() == null || prev.longitude() == null
                     || curr.latitude() == null || curr.longitude() == null) {
                 continue;
             }
@@ -247,11 +326,15 @@ public class AdminGpsService {
         if (coordinates.size() < 2) {
             return 0L;
         }
-        OffsetDateTime first = coordinates.getFirst().recordedAt();
-        OffsetDateTime last = coordinates.getLast().recordedAt();
-        if (first == null || last == null || last.isBefore(first)) {
-            return 0L;
+        Duration duration = Duration.ZERO;
+        for (int i = 1; i < coordinates.size(); i++) {
+            AdminVehicleGpsTracksResponse.Coordinate previous = coordinates.get(i - 1);
+            AdminVehicleGpsTracksResponse.Coordinate current = coordinates.get(i);
+            if (Objects.equals(previous.planId(), current.planId()) && previous.recordedAt() != null
+                    && current.recordedAt() != null && !current.recordedAt().isBefore(previous.recordedAt())) {
+                duration = duration.plus(Duration.between(previous.recordedAt(), current.recordedAt()));
+            }
         }
-        return Duration.between(first, last).toMinutes();
+        return duration.toMinutes();
     }
 }

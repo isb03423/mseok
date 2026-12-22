@@ -91,9 +91,9 @@ FROM seed_facilities f JOIN user_account u USING (facility_id)
 WHERE u.login_id = 'seed.hub' || lpad(f.seq::text,2,'0');
 CREATE UNIQUE INDEX ON seed_hub_admins(seq);
 
-INSERT INTO judgment_policy (disinfect_valid_hours, redisinfect_window_hours, min_confidence,
+INSERT INTO judgment_policy (disinfect_valid_hours, redisinfect_window_hours, min_detection_confidence, min_ocr_confidence,
                              duplicate_window_sec, effective_from, created_by)
-SELECT 24, 72, 0.80, 10,
+SELECT 24, 72, 0.50, 0.80, 10,
        CASE WHEN EXISTS (SELECT 1 FROM judgment_policy) THEN ctx.as_of ELSE ctx.as_of - interval '120 days' END,
        u.user_id
 FROM seed_context ctx CROSS JOIN user_account u
@@ -105,12 +105,11 @@ SELECT policy_id, disinfect_valid_hours AS valid_hours
 FROM judgment_policy WHERE effective_to IS NULL;
 
 INSERT INTO vehicle (owner_user_id, plate_no, vehicle_type, registration_no, home_facility_id, status,
-                     registered_at, memo, vehicle_class, created_at, updated_at)
+                     registered_at, memo, created_at, updated_at)
 SELECT d.user_id, '가상99가' || lpad(n::text,4,'0'), 'VT' || lpad(((n-1)%19+1)::text,2,'0'),
        'SEED-REG-' || lpad(n::text,4,'0'), f.facility_id,
        CASE WHEN n%53 = 0 THEN 'CANCELLED' WHEN n%17 = 0 THEN 'SUSPENDED' ELSE 'ACTIVE' END,
        ctx.as_of - (130 + n%225) * interval '1 day', '[시드] 합성 등록 차량',
-       (ARRAY['TRUCK','VAN','TRAILER','OTHER'])[(n-1)%4+1],
        ctx.as_of - (130 + n%225) * interval '1 day', ctx.as_of - interval '1 day'
 FROM generate_series(1,2400) AS g(n)
 JOIN seed_drivers d ON d.seq = (n-1)%800+1
@@ -191,11 +190,13 @@ CROSS JOIN LATERAL (SELECT v.attempted_at - CASE
     ELSE interval '30 minutes' END - v.seq * interval '10 microseconds' AS completed_at) timing
 WHERE v.scenario <= 8 OR v.scenario IN (11,12,15);
 
-INSERT INTO plate_recognition (facility_id, camera_code, recognized_at, recognized_plate, confidence, result,
+INSERT INTO plate_recognition (facility_id, camera_code, recognized_at, recognized_plate,
+                               detection_confidence, ocr_confidence, result,
                                corrected_plate, corrected_by, corrected_at, event_key)
 SELECT facility_id, 'SEED-CAM-' || lpad(facility_seq::text,2,'0'), attempted_at,
        CASE WHEN scenario = 14 AND seq%2 = 0 THEN NULL
             WHEN scenario = 14 OR seq%43 = 0 THEN '가상97다' || lpad((seq%10000)::text,4,'0') ELSE plate_no END,
+       CASE WHEN scenario = 14 AND seq%2 = 0 THEN NULL ELSE 0.96 END,
        CASE WHEN scenario = 14 AND seq%2 = 0 THEN NULL
             WHEN scenario = 14 THEN 0.45 ELSE 0.90 + (seq%10)*0.01 END,
        CASE WHEN scenario <> 14 THEN 'SUCCESS' WHEN seq%2 = 0 THEN 'FAIL' ELSE 'LOW_CONFIDENCE' END,
@@ -211,8 +212,9 @@ SELECT v.*, f.facility_id AS risk_facility_id, v.attempted_at - interval '3 hour
 FROM seed_visits v JOIN seed_facilities f ON f.seq = 26 + 4*(v.seq%3)
 WHERE v.scenario IN (8,15);
 
-INSERT INTO plate_recognition (facility_id, camera_code, recognized_at, recognized_plate, confidence, result, event_key)
-SELECT risk_facility_id, 'SEED-CAM-RISK', risk_at, plate_no, 0.96, 'SUCCESS', 'seed-v1-risk-' || seq
+INSERT INTO plate_recognition (facility_id, camera_code, recognized_at, recognized_plate,
+                               detection_confidence, ocr_confidence, result, event_key)
+SELECT risk_facility_id, 'SEED-CAM-RISK', risk_at, plate_no, 0.96, 0.97, 'SUCCESS', 'seed-v1-risk-' || seq
 FROM seed_risk_rows;
 
 INSERT INTO vehicle_entry (recognition_id, facility_id, vehicle_id, plate_no, attempted_at, entry_direction,
@@ -258,19 +260,20 @@ JOIN vehicle_entry e USING (recognition_id);
 CREATE UNIQUE INDEX ON seed_entries(seq);
 
 INSERT INTO plate_recognition (duplicate_of_id, facility_id, camera_code, recognized_at,
-                               recognized_plate, confidence, result, event_key)
+                               recognized_plate, detection_confidence, ocr_confidence, result, event_key)
 SELECT r.recognition_id, r.facility_id, r.camera_code, r.recognized_at + interval '2 seconds',
-       r.recognized_plate, r.confidence, 'SUCCESS', 'seed-v1-duplicate-' || e.seq
+       r.recognized_plate, r.detection_confidence, r.ocr_confidence, 'SUCCESS', 'seed-v1-duplicate-' || e.seq
 FROM seed_entries e
 JOIN plate_recognition r ON r.facility_id = e.facility_id AND r.event_key = 'seed-v1-visit-' || e.seq
 WHERE e.seq%47 = 0 AND r.result = 'SUCCESS';
 
--- 거점 방문에서 발급한 필증, 발급 전 초안, 재출력 이력을 연결한다.
-INSERT INTO disinfection (vehicle_id, plate_no, facility_id, started_at, completed_at, valid_until,
-                          disinfection_note, certificate_no, certificate_at, driver_name, driver_phone,
+-- 거점 방문에서 발급한 필증과 재출력 이력을 연결한다.
+INSERT INTO disinfection (entry_id, completion_key, vehicle_id, plate_no, facility_id, started_at, completed_at,
+                          valid_until, disinfection_note, certificate_no, certificate_at, driver_name, driver_phone,
                           route_from, route_to, confirmed_by, created_at, vehicle_type)
-SELECT e.vehicle_id, e.plate_no, e.facility_id, e.attempted_at + interval '2 seconds',
-       timing.completed_at, timing.completed_at + p.valid_hours * interval '1 hour',
+SELECT e.entry_id, 'seed-completion-' || e.seq, e.vehicle_id, e.plate_no, e.facility_id,
+       e.attempted_at + interval '2 seconds', timing.completed_at,
+       timing.completed_at + p.valid_hours * interval '1 hour',
        '[시드] 거점 소독 완료', 'SEED-C-' || e.seq, timing.completed_at + interval '2 seconds',
        e.driver_name, e.driver_phone, '테스트 출발지 ' || e.region, '테스트 도착지 ' || e.region,
        e.reviewer_id, timing.completed_at, e.vehicle_type
@@ -280,18 +283,6 @@ CROSS JOIN LATERAL (SELECT e.attempted_at + interval '30 seconds'
                                             + e.seq * interval '10 microseconds' AS completed_at) timing
 WHERE e.facility_seq <= 12 AND e.plate_no IS NOT NULL AND e.seq%3 <> 0
   AND timing.completed_at < ctx.as_of - interval '2 seconds';
-
-INSERT INTO visit_disinfection_draft (entry_id, driver_name, driver_phone, vehicle_type, species_or_cargo,
-                                      disinfected_at, route_from, route_to, disinfection_note,
-                                      disinfection_zone_type, region_name, issued_disinfection_id, completion_key)
-SELECT e.entry_id, e.driver_name, e.driver_phone, e.vehicle_type,
-       (ARRAY['사료','축산물','가축','분뇨'])[e.seq%4+1],
-       d.completed_at, '테스트 출발지 ' || e.region, '테스트 도착지 ' || e.region,
-       CASE WHEN d.disinfection_id IS NULL THEN '[시드] 소독 예정' ELSE '[시드] 소독 완료' END,
-       CASE WHEN e.seq%3 = 0 THEN '차량 외부' ELSE '차량 외부 및 바퀴' END, e.region, d.disinfection_id,
-       CASE WHEN d.disinfection_id IS NOT NULL THEN 'seed-completion-' || e.seq END
-FROM seed_entries e LEFT JOIN disinfection d ON d.certificate_no = 'SEED-C-' || e.seq
-WHERE e.facility_seq <= 12 AND e.plate_no IS NOT NULL AND (d.disinfection_id IS NOT NULL OR e.seq%5 <> 0);
 
 INSERT INTO certificate_reprint (disinfection_id, reason, actor_id, printed_at)
 SELECT d.disinfection_id, '[시드] 운전자 요청', e.reviewer_id, d.certificate_at + interval '1 minute'

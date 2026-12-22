@@ -1,6 +1,9 @@
 package com.mobility.mseok.domain.operations.controller;
 
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItems;
+import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -40,6 +43,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import com.mobility.mseok.domain.equipment.controller.EquipmentController;
@@ -55,13 +59,15 @@ import com.mobility.mseok.domain.operations.dto.OperationRequests.Completion;
 import com.mobility.mseok.domain.operations.dto.OperationRequests.EntryResult;
 import com.mobility.mseok.domain.operations.dto.OperationRequests.GateCommand;
 import com.mobility.mseok.domain.operations.dto.OperationRequests.GateResult;
+import com.mobility.mseok.domain.operations.dto.OperationRequests.PlateCorrection;
 import com.mobility.mseok.domain.operations.dto.OperationRequests.PlateEvent;
 import com.mobility.mseok.domain.operations.dto.OperationRequests.RecognitionResult;
 import com.mobility.mseok.domain.operations.dto.OperationRequests.VisitCreate;
-import com.mobility.mseok.domain.operations.dto.OperationRequests.VisitUpdate;
 import com.mobility.mseok.domain.operations.service.CertificateService;
 import com.mobility.mseok.domain.operations.service.FieldServiceClient;
 import com.mobility.mseok.domain.operations.service.FieldServiceClient.CameraRecognition;
+import com.mobility.mseok.domain.operations.service.PlateEventStream;
+import com.mobility.mseok.domain.operations.service.PlateEventStream.PlateEventStored;
 import com.mobility.mseok.domain.operations.service.RecognitionQueryService;
 import com.mobility.mseok.domain.operations.service.VisitCommandService;
 import com.mobility.mseok.global.exception.BusinessException;
@@ -88,7 +94,8 @@ import com.mobility.mseok.global.security.UserRole;
         SecurityConfig.class,
         JwtTokenProvider.class,
         SecurityExceptionHandler.class,
-        GlobalExceptionHandler.class
+        GlobalExceptionHandler.class,
+        PlateEventStream.class
 })
 @ActiveProfiles("test")
 @TestPropertySource(properties = "app.field.service-key=" + CrossVerifiedFieldApiTest.SERVICE_KEY)
@@ -127,6 +134,9 @@ class CrossVerifiedFieldApiTest {
 
     @MockitoBean
     private RecognitionQueryService recognitionQueryService;
+
+    @Autowired
+    private PlateEventStream plateEventStream;
 
     @MockitoBean
     private EquipmentService equipmentService;
@@ -327,12 +337,14 @@ class CrossVerifiedFieldApiTest {
     @Test
     @DisplayName("카메라 수동 인식은 시설 권한을 확인하고 저장된 번호판을 응답한다")
     void manualRecognitionChecksFacilityAndReturnsStoredEvent() throws Exception {
-        BigDecimal confidence = new BigDecimal("0.91");
+        BigDecimal ocrConfidence = new BigDecimal("0.91");
+        BigDecimal detectionConfidence = new BigDecimal("0.97");
         PlateEvent event = new PlateEvent(HUB_FACILITY_ID, "CAM-61", SAMPLE_TIME, RecognitionResult.SUCCESS,
-                SYNTHETIC_PLATE, confidence, null, "manual-test");
+                SYNTHETIC_PLATE, detectionConfidence, ocrConfidence, null, "manual-test");
         when(fieldServiceClient.cameraCode(HUB_FACILITY_ID, 61L)).thenReturn("CAM-61");
         when(fieldServiceClient.recognizeCamera(61L))
-                .thenReturn(new CameraRecognition("SUCCESS", SYNTHETIC_PLATE, confidence, SAMPLE_TIME, "manual-test"));
+                .thenReturn(new CameraRecognition("SUCCESS", SYNTHETIC_PLATE, detectionConfidence,
+                        ocrConfidence, SAMPLE_TIME, "manual-test"));
         when(visitCommandService.ingest(event)).thenReturn(Map.of("eventId", 17L));
         when(recognitionQueryService.event(HUB_FACILITY_ID, 17L))
                 .thenReturn(Map.of("eventId", 17L, "plateNumber", SYNTHETIC_PLATE, "recognitionStatus", "SUCCESS"));
@@ -355,13 +367,79 @@ class CrossVerifiedFieldApiTest {
     void manualRecognitionWithoutFrameDoesNotIngestEvent() throws Exception {
         when(fieldServiceClient.cameraCode(HUB_FACILITY_ID, 61L)).thenReturn("CAM-61");
         when(fieldServiceClient.recognizeCamera(61L))
-                .thenReturn(new CameraRecognition("NO_FRAME", null, null, null, null));
+                .thenReturn(new CameraRecognition("NO_FRAME", null, null, null, null, null));
 
         mockMvc.perform(post("/api/hub/cameras/61/plate-recognitions")
                 .header(HttpHeaders.AUTHORIZATION, bearer(HUB_ADMIN_ID, UserRole.HUB_ADMIN)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.recognitionStatus").value("NO_FRAME"));
         verifyNoInteractions(visitCommandService);
+    }
+
+    @Test
+    @DisplayName("초음파 감지 ID를 전달하고 만료된 감지 이벤트는 저장하지 않는다")
+    void ultrasonicRecognitionForwardsTriggerAndIgnoresExpiredEvent() throws Exception {
+        String triggerId = "a".repeat(32);
+        String path = "/api/hub/cameras/61/plate-recognitions";
+        String token = bearer(HUB_ADMIN_ID, UserRole.HUB_ADMIN);
+        when(fieldServiceClient.cameraCode(HUB_FACILITY_ID, 61L)).thenReturn("CAM-61");
+        when(fieldServiceClient.recognizeCamera(61L, triggerId))
+                .thenReturn(new CameraRecognition("TRIGGER_EXPIRED", null, null, null, null, null));
+
+        mockMvc.perform(post(path).param("triggerId", "invalid").header(HttpHeaders.AUTHORIZATION, token))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(fieldServiceClient, visitCommandService);
+
+        mockMvc.perform(post(path).param("triggerId", triggerId).header(HttpHeaders.AUTHORIZATION, token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.recognitionStatus").value("TRIGGER_EXPIRED"));
+        verify(fieldServiceClient).recognizeCamera(61L, triggerId);
+        verifyNoInteractions(visitCommandService);
+    }
+
+    @Test
+    @DisplayName("초음파 인식 결과를 기존 출입 이벤트 처리에 전달한다")
+    void ultrasonicRecognitionUsesExistingEventIngest() throws Exception {
+        String triggerId = "b".repeat(32);
+        String eventKey = "ultrasonic-61-" + triggerId;
+        BigDecimal detectionConfidence = new BigDecimal("0.91");
+        BigDecimal ocrConfidence = new BigDecimal("0.98");
+        PlateEvent event = new PlateEvent(HUB_FACILITY_ID, "CAM-61", SAMPLE_TIME, RecognitionResult.SUCCESS,
+                SYNTHETIC_PLATE, detectionConfidence, ocrConfidence, null, eventKey);
+        when(fieldServiceClient.cameraCode(HUB_FACILITY_ID, 61L)).thenReturn("CAM-61");
+        when(fieldServiceClient.recognizeCamera(61L, triggerId))
+                .thenReturn(new CameraRecognition("SUCCESS", SYNTHETIC_PLATE, detectionConfidence,
+                        ocrConfidence, SAMPLE_TIME, eventKey));
+        when(visitCommandService.ingest(event)).thenReturn(Map.of("eventId", 17L));
+        when(recognitionQueryService.event(HUB_FACILITY_ID, 17L))
+                .thenReturn(Map.of("eventId", 17L, "plateNumber", SYNTHETIC_PLATE));
+
+        mockMvc.perform(post("/api/hub/cameras/61/plate-recognitions").param("triggerId", triggerId)
+                .header(HttpHeaders.AUTHORIZATION, bearer(HUB_ADMIN_ID, UserRole.HUB_ADMIN)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.eventId").value(17L));
+        verify(visitCommandService).ingest(event);
+    }
+
+    @Test
+    @DisplayName("번호판 SSE 구독은 요청 시설 권한을 확인한다")
+    void plateEventStreamChecksFacilityScope() throws Exception {
+        String path = "/api/hub/plate-events/stream";
+        String token = bearer(HUB_ADMIN_ID, UserRole.HUB_ADMIN);
+        mockMvc.perform(get(path)).andExpect(status().isUnauthorized());
+        mockMvc.perform(get(path).param("facilityId", String.valueOf(OTHER_FACILITY_ID))
+                .header(HttpHeaders.AUTHORIZATION, token)).andExpect(status().isForbidden());
+        MvcResult connection = mockMvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, token))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.request().asyncStarted())
+                .andReturn();
+        plateEventStream.onPlateEventStored(
+                new PlateEventStored(OTHER_FACILITY_ID, 701L, SAMPLE_TIME, "SUCCESS", true, true));
+        plateEventStream.onPlateEventStored(
+                new PlateEventStored(HUB_FACILITY_ID, 702L, SAMPLE_TIME, "SUCCESS", true, true));
+        assertThat(connection.getResponse().getContentAsString(), containsString("plate-event"));
+        assertThat(connection.getResponse().getContentAsString(), containsString("702"));
+        assertThat(connection.getResponse().getContentAsString(), not(containsString("701")));
     }
 
     @Test
@@ -412,42 +490,60 @@ class CrossVerifiedFieldApiTest {
     }
 
     @Test
-    @DisplayName("HUB-07,08,10: 차량 방문 등록, 수정, 소독 완료 API가 정상 상태 코드와 본문을 반환한다")
-    void hub07And08And10VisitLifecycleEndpoints() throws Exception {
+    @DisplayName("HUB-07~08: 방문 등록 및 번호판 정정 API가 정상 상태 코드와 본문을 반환한다")
+    void hub07And08VisitCreateAndPlateCorrectionEndpoints() throws Exception {
         Scope hubScope = new Scope(HUB_ADMIN_ID, HUB_FACILITY_ID);
-        when(visitCommandService.create(eq(hubScope), any(VisitCreate.class)))
+        VisitCreate createRequest = new VisitCreate(HUB_FACILITY_ID, 301L, SYNTHETIC_PLATE);
+        PlateCorrection correctionRequest = new PlateCorrection(SYNTHETIC_PLATE);
+        when(visitCommandService.create(hubScope, createRequest))
                 .thenReturn(Map.of("visitId", 401L, "plateNumber", SYNTHETIC_PLATE, "registered", true));
-        when(visitCommandService.update(eq(hubScope), eq(401L), any(VisitUpdate.class)))
-                .thenReturn(Map.of("visitId", 401L, "draftCertificate", Map.of("routeFrom", "시험 출발지")));
-        when(certificateService.complete(eq(hubScope), eq(401L), any(Completion.class)))
-                .thenReturn(Map.of("certificateId", 501L, "certificateNo", "CERT-TEST-001"));
+        when(visitCommandService.correctPlate(hubScope, 401L, correctionRequest))
+                .thenReturn(Map.of("visitId", 401L, "plateNumber", SYNTHETIC_PLATE, "registered", true));
 
         mockMvc.perform(post("/api/hub/visits")
                 .header(HttpHeaders.AUTHORIZATION, bearer(HUB_ADMIN_ID, UserRole.HUB_ADMIN))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
-                        {"facilityId":100,"plateNumber":"99하0000"}
+                        {"facilityId":100,"recognitionId":301,"plateNumber":"99하0000",
+                         "routeFrom":"시험 출발지","routeTo":"시험 도착지"}
                         """))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.code").value("SUCCESS"))
-                .andExpect(jsonPath("$.data.visitId").value(401));
+                .andExpect(jsonPath("$.data.visitId").value(401))
+                .andExpect(jsonPath("$.data.plateNumber").value(SYNTHETIC_PLATE))
+                .andExpect(jsonPath("$.data.registered").value(true));
 
         mockMvc.perform(patch("/api/hub/visits/{visitId}", 401L)
                 .header(HttpHeaders.AUTHORIZATION, bearer(HUB_ADMIN_ID, UserRole.HUB_ADMIN))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
-                        {"routeFrom":"시험 출발지"}
+                        {"plateNumber":"99하0000"}
                         """))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.draftCertificate.routeFrom").value("시험 출발지"));
+                .andExpect(jsonPath("$.code").value("SUCCESS"))
+                .andExpect(jsonPath("$.data.visitId").value(401))
+                .andExpect(jsonPath("$.data.plateNumber").value(SYNTHETIC_PLATE));
+
+        verify(visitCommandService).create(hubScope, createRequest);
+        verify(visitCommandService).correctPlate(hubScope, 401L, correctionRequest);
+    }
+
+    @Test
+    @DisplayName("HUB-10: 소독 완료 및 필증 발급 API가 정상 상태 코드와 본문을 반환한다")
+    void hub10DisinfectionCompletionEndpoint() throws Exception {
+        Scope hubScope = new Scope(HUB_ADMIN_ID, HUB_FACILITY_ID);
+        when(certificateService.complete(eq(hubScope), eq(401L), any(Completion.class)))
+                .thenReturn(Map.of("certificateId", 501L, "certificateNo", "CERT-TEST-001"));
 
         mockMvc.perform(post("/api/hub/visits/{visitId}/disinfection-completion", 401L)
                 .header(HttpHeaders.AUTHORIZATION, bearer(HUB_ADMIN_ID, UserRole.HUB_ADMIN))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
-                        {"completedAt":"2026-12-14T10:00:00+09:00","idempotencyKey":"cross-key-01"}
+                        {"completedAt":"2026-12-14T10:00:00+09:00","plateNumber":"99하0000",
+                         "routeFrom":"시험 출발지","idempotencyKey":"cross-key-01"}
                         """))
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.code").value("SUCCESS"))
                 .andExpect(jsonPath("$.data.certificateId").value(501));
     }
 
@@ -611,7 +707,8 @@ class CrossVerifiedFieldApiTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                         {"facilityId":100,"cameraCode":"CAM-01","detectedAt":"2026-12-14T10:00:00+09:00",
-                         "recognitionResult":"SUCCESS","plateNumber":"99하0000","confidence":0.95,
+                         "recognitionResult":"SUCCESS","plateNumber":"99하0000",
+                         "detectionConfidence":0.96,"ocrConfidence":0.95,
                          "eventKey":"evt-cross-01"}
                         """))
                 .andExpect(status().isCreated())
@@ -638,7 +735,8 @@ class CrossVerifiedFieldApiTest {
                 .andExpect(jsonPath("$.data.alertTriggered").value(false));
 
         verify(visitCommandService).ingest(new PlateEvent(100L, "CAM-01", SAMPLE_TIME, RecognitionResult.SUCCESS,
-                SYNTHETIC_PLATE, new BigDecimal("0.95"), null, "evt-cross-01"));
+                SYNTHETIC_PLATE, new BigDecimal("0.96"), new BigDecimal("0.95"), null,
+                "evt-cross-01"));
         verify(visitCommandService).recordGate(1001L, new GateResult(GateCommand.OPEN, EntryResult.ENTERED,
                 SAMPLE_TIME.plusSeconds(5)));
         verify(equipmentService).ingest(701L, new Telemetry(SAMPLE_TIME, new BigDecimal("-2.5"),
@@ -695,8 +793,6 @@ class CrossVerifiedFieldApiTest {
     private static Stream<Arguments> wrongRoleMatrix() {
         LocalDate futureDate = LocalDate.now().plusDays(1);
         LocalDate pastDate = LocalDate.now().minusDays(1);
-        String visitBody = "{\"facilityId\":100,\"plateNumber\":\"99하0000\"}";
-        String updateBody = "{\"routeFrom\":\"시험 출발지\"}";
         String completionBody = "{\"completedAt\":\"2026-12-14T10:00:00+09:00\"}";
         String inspectionBody = "{\"scheduledDate\":\"" + futureDate + "\",\"assigneeName\":\"점검 담당자\"}";
         String maintenanceBody = "{\"performedDate\":\"" + pastDate
@@ -708,8 +804,10 @@ class CrossVerifiedFieldApiTest {
                 Arguments.of("HUB-03", HttpMethod.POST, "/api/hub/cameras/61/live-sessions", UserRole.DRIVER, null),
                 Arguments.of("HUB-04", HttpMethod.GET, "/api/hub/plate-events", UserRole.DRIVER, null),
                 Arguments.of("HUB-06", HttpMethod.GET, "/api/hub/plate-recognitions/301", UserRole.DRIVER, null),
-                Arguments.of("HUB-07", HttpMethod.POST, "/api/hub/visits", UserRole.DRIVER, visitBody),
-                Arguments.of("HUB-08", HttpMethod.PATCH, "/api/hub/visits/401", UserRole.DRIVER, updateBody),
+                Arguments.of("HUB-07", HttpMethod.POST, "/api/hub/visits", UserRole.DRIVER,
+                        "{\"facilityId\":100,\"plateNumber\":\"99하0000\"}"),
+                Arguments.of("HUB-08", HttpMethod.PATCH, "/api/hub/visits/401", UserRole.DRIVER,
+                        "{\"plateNumber\":\"99하0000\"}"),
                 Arguments.of("HUB-10", HttpMethod.POST, "/api/hub/visits/401/disinfection-completion",
                         UserRole.DRIVER, completionBody),
 
@@ -764,14 +862,14 @@ class CrossVerifiedFieldApiTest {
         LocalDate futureDate = LocalDate.now().plusDays(2);
         return Stream.of(
                 Arguments.of("HUB-07", HttpMethod.POST, "/api/hub/visits", false,
-                        "{\"facilityId\":0,\"plateNumber\":\" \"}",
-                        new String[]{"facilityId", "plateNumber"}),
+                        "{\"facilityId\":0,\"recognitionId\":0,\"plateNumber\":\"\"}",
+                        new String[]{"facilityId", "recognitionId", "plateNumber"}),
                 Arguments.of("HUB-08", HttpMethod.PATCH, "/api/hub/visits/401", false,
                         "{\"plateNumber\":\"" + over20 + "\"}",
                         new String[]{"plateNumber"}),
                 Arguments.of("HUB-10", HttpMethod.POST, "/api/hub/visits/401/disinfection-completion", false,
-                        "{\"disinfectionNote\":\"완료 시각 누락\"}",
-                        new String[]{"completedAt"}),
+                        "{\"plateNumber\":\"" + over20 + "\",\"disinfectionNote\":\"완료 시각 누락\"}",
+                        new String[]{"completedAt", "plateNumber"}),
                 Arguments.of("HUB-14", HttpMethod.POST, "/api/hub/disinfection-certificates/501/reprint", false,
                         "{\"reason\":\"" + over255 + "\"}",
                         new String[]{"reason"}),
@@ -782,9 +880,10 @@ class CrossVerifiedFieldApiTest {
                         "{\"performedDate\":\"" + futureDate + "\",\"workDescription\":\"\",\"result\":\"\"}",
                         new String[]{"performedDate", "workDescription", "result"}),
                 Arguments.of("INT-01", HttpMethod.POST, "/internal/plate-events", true,
-                        "{\"facilityId\":0,\"cameraCode\":\"\",\"confidence\":1.5,\"eventKey\":\"\"}",
-                        new String[]{"facilityId", "cameraCode", "detectedAt", "recognitionResult", "confidence",
-                                "eventKey"}),
+                        "{\"facilityId\":0,\"cameraCode\":\"\",\"detectionConfidence\":-0.1,"
+                                + "\"ocrConfidence\":1.1,\"eventKey\":\"\"}",
+                        new String[]{"facilityId", "cameraCode", "detectedAt", "recognitionResult",
+                                "detectionConfidence", "ocrConfidence", "eventKey"}),
                 Arguments.of("INT-02", HttpMethod.POST, "/internal/plate-events/1001/gate-results", true,
                         "{}",
                         new String[]{"gateCommand", "entryResult", "occurredAt"}),

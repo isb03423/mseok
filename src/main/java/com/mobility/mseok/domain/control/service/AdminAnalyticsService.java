@@ -281,10 +281,7 @@ public class AdminAnalyticsService {
     private static Map<String, String> buildViolationLabels() {
         Map<String, String> map = new LinkedHashMap<>();
         map.put("NO_RECORD", "소독 이력 없음");
-        map.put("EXPIRED", "소독 유효기간 만료");
         map.put("UNREGISTERED", "미등록 차량");
-        map.put("NO_REDISINFECT_AFTER_RISK", "고위험시설 방문 후 재소독 미이행");
-        map.put("RECOGNITION_FAIL", "번호판 인식 실패");
         return map;
     }
 }

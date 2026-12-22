@@ -76,7 +76,7 @@ class PortOneIdentityClientTest {
     }
 
     @Test
-    void notFoundTranslatesToPassRequestNotFound() {
+    void notFoundTranslatesToIdentityRequestNotFound() {
         mockServer.expect(requestTo(BASE_URL + "/identity-verifications/missing?storeId=" + STORE_ID))
                 .andRespond(withResourceNotFound());
 

@@ -30,7 +30,9 @@ public class FieldServiceClient {
             client = null;
             return;
         }
-        HttpClient httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
+        // Uvicorn은 평문 HTTP/2 업그레이드를 지원하지 않아 내부 요청은 HTTP/1.1로 전송한다.
+        HttpClient httpClient = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
+                .connectTimeout(Duration.ofSeconds(3)).build();
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
         factory.setReadTimeout(Duration.ofSeconds(7));
         client = RestClient.builder().baseUrl(baseUrl).defaultHeader("X-Service-Key", serviceKey)
@@ -70,7 +72,12 @@ public class FieldServiceClient {
     }
 
     public CameraRecognition recognizeCamera(long cameraId) {
-        return exchange("/internal/cameras/{id}/plate-recognitions", cameraId, Map.of(),
+        return recognizeCamera(cameraId, null);
+    }
+
+    public CameraRecognition recognizeCamera(long cameraId, String triggerId) {
+        Map<String, Object> payload = triggerId == null ? Map.of() : Map.of("triggerId", triggerId);
+        return exchange("/internal/cameras/{id}/plate-recognitions", cameraId, payload,
                 new ParameterizedTypeReference<FieldResponse<CameraRecognition>>() {
                 });
     }
@@ -101,7 +108,8 @@ public class FieldServiceClient {
         }
     }
 
-    public record CameraRecognition(String status, String plateNumber, BigDecimal confidence,
+    public record CameraRecognition(String status, String plateNumber,
+            BigDecimal detectionConfidence, BigDecimal ocrConfidence,
             OffsetDateTime detectedAt, String eventKey) {
     }
 

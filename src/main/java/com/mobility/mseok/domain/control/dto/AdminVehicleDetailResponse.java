@@ -9,7 +9,6 @@ public record AdminVehicleDetailResponse(
         long vehicleId,
         String plateNumber,
         String status,
-        String vehicleClass,
         String vehicleType,
         String region,
         OffsetDateTime registeredAt,

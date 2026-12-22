@@ -26,6 +26,13 @@ public class VisitRepository {
                 AND COALESCE(pr.corrected_plate, ve.plate_no, pr.recognized_plate) IS NOT NULL
             """;
 
+    private static final String ISSUED_CERTIFICATE_JOIN = """
+            LEFT JOIN disinfection di
+                   ON di.entry_id = ve.entry_id
+                  AND di.certificate_no IS NOT NULL
+            """;
+    private static final String CONFIRMED_CONDITION = "(ve.judgment = 'FULFILLED' OR di.disinfection_id IS NOT NULL)";
+
     private final NamedParameterJdbcTemplate jdbc;
 
     public VisitSummaryCounts findSummaryCounts(Long facilityId, String facilityType, String region,
@@ -56,23 +63,23 @@ public class VisitRepository {
                            AS yesterday_count,
                        COUNT(*) FILTER (
                            WHERE ve.attempted_at >= :todayStart AND ve.attempted_at < :tomorrowStart
-                             AND ve.judgment = 'FULFILLED'
+                             AND %1$s
                        ) AS today_confirmed,
                        COUNT(*) FILTER (
                            WHERE ve.attempted_at >= :yesterdayStart AND ve.attempted_at < :todayStart
-                             AND ve.judgment = 'FULFILLED'
+                             AND %1$s
                        ) AS yesterday_confirmed,
                        COUNT(*) FILTER (
                            WHERE ve.attempted_at >= :todayStart AND ve.attempted_at < :tomorrowStart
-                             AND ve.judgment <> 'FULFILLED'
+                             AND NOT %1$s
                        ) AS today_unconfirmed,
                        COUNT(*) FILTER (
                            WHERE ve.attempted_at >= :yesterdayStart AND ve.attempted_at < :todayStart
-                             AND ve.judgment <> 'FULFILLED'
+                             AND NOT %1$s
                        ) AS yesterday_unconfirmed,
                        COUNT(*) AS cumulative_count
                 FROM vehicle_entry ve
-                """ + RECOGNIZED_PLATE_JOIN + """
+                """.formatted(CONFIRMED_CONDITION) + RECOGNIZED_PLATE_JOIN + ISSUED_CERTIFICATE_JOIN + """
                 JOIN facility f ON f.facility_id = ve.facility_id
                 """ + where;
 
@@ -94,7 +101,7 @@ public class VisitRepository {
         String sql = """
                 SELECT COUNT(*)
                 FROM vehicle_entry ve
-                """ + RECOGNIZED_PLATE_JOIN + """
+                """ + RECOGNIZED_PLATE_JOIN + ISSUED_CERTIFICATE_JOIN + """
                 JOIN facility f ON f.facility_id = ve.facility_id
                 """ + where;
         Long count = jdbc.queryForObject(sql, params, Long.class);
@@ -115,20 +122,16 @@ public class VisitRepository {
                 SELECT ve.entry_id,
                        ve.attempted_at,
                        COALESCE(pr.corrected_plate, ve.plate_no, pr.recognized_plate) AS plate_no,
-                       COALESCE(v.vehicle_type, vdd.vehicle_type) AS vehicle_type,
+                       COALESCE(v.vehicle_type, di.vehicle_type) AS vehicle_type,
                        f.facility_name,
                        f.facility_type,
-                       CASE WHEN ve.judgment = 'FULFILLED' THEN 'CONFIRMED' ELSE 'UNCONFIRMED' END
+                       CASE WHEN %s THEN 'CONFIRMED' ELSE 'UNCONFIRMED' END
                            AS disinfection_status,
                        COALESCE(di.disinfection_id, de.disinfection_id) AS certificate_id
                 FROM vehicle_entry ve
-                """ + RECOGNIZED_PLATE_JOIN + """
+                """.formatted(CONFIRMED_CONDITION) + RECOGNIZED_PLATE_JOIN + ISSUED_CERTIFICATE_JOIN + """
                 JOIN facility f ON f.facility_id = ve.facility_id
                 LEFT JOIN vehicle v ON v.vehicle_id = ve.vehicle_id
-                LEFT JOIN visit_disinfection_draft vdd ON vdd.entry_id = ve.entry_id
-                LEFT JOIN disinfection di
-                       ON di.disinfection_id = vdd.issued_disinfection_id
-                      AND di.certificate_no IS NOT NULL
                 LEFT JOIN disinfection de
                        ON de.disinfection_id = ve.disinfection_id
                       AND de.certificate_no IS NOT NULL
@@ -179,9 +182,9 @@ public class VisitRepository {
             params.addValue("platePattern", "%" + ControlSupport.escapeLike(plateNumber) + "%");
         }
         if ("CONFIRMED".equals(disinfectionStatus)) {
-            where.append(" AND ve.judgment = 'FULFILLED'");
+            where.append(" AND ").append(CONFIRMED_CONDITION);
         } else if ("UNCONFIRMED".equals(disinfectionStatus)) {
-            where.append(" AND ve.judgment <> 'FULFILLED'");
+            where.append(" AND NOT ").append(CONFIRMED_CONDITION);
         }
         return where.toString();
     }

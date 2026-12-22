@@ -14,7 +14,6 @@ import com.mobility.mseok.domain.control.dto.AdminVehicleListResponse;
 import com.mobility.mseok.domain.control.dto.VehicleVisitListResponse;
 import com.mobility.mseok.domain.control.repository.AdminVehicleRepository;
 import com.mobility.mseok.domain.control.support.ControlSupport;
-import com.mobility.mseok.domain.vehicle.enums.VehicleClass;
 import com.mobility.mseok.domain.vehicle.enums.VehicleStatus;
 import com.mobility.mseok.domain.vehicle.enums.VehicleType;
 import com.mobility.mseok.global.exception.BusinessException;
@@ -49,7 +48,7 @@ public class AdminVehicleService {
     private final AdminVehicleRepository vehicleRepository;
 
     @Transactional(readOnly = true)
-    public AdminVehicleListResponse getVehicles(FacilityAccess.Scope scope, String region, String vehicleClass,
+    public AdminVehicleListResponse getVehicles(FacilityAccess.Scope scope, String region,
             String vehicleType, String status, Boolean gpsEquipped, String plateNumber, String registeredFrom,
             String registeredTo, String sort, int page, int size) {
         long offset = PageInfo.offset(page, size);
@@ -71,17 +70,15 @@ public class AdminVehicleService {
                 counts.needsCheckCount(),
                 ControlSupport.calculateRate(counts.needsCheckCount(), counts.totalCount()));
 
-        String category = VehicleClass.normalizeCode(ControlSupport.trimToNull(vehicleClass));
         long total = vehicleRepository.countVehicles(
-                scope.facilityId(), trimmedRegion, category, validatedType, validatedStatus,
+                scope.facilityId(), trimmedRegion, validatedType, validatedStatus,
                 gpsEquipped, normalizedPlate, registeredRange);
         List<AdminVehicleListResponse.Item> items = total == 0
                 ? List.of()
                 : vehicleRepository.findVehicles(
-                        scope.facilityId(), trimmedRegion, category, validatedType, validatedStatus,
+                        scope.facilityId(), trimmedRegion, validatedType, validatedStatus,
                         gpsEquipped, normalizedPlate, registeredRange, orderBy, offset, size);
-        return new AdminVehicleListResponse(summary, items, PageInfo.of(page, size, total),
-                vehicleRepository.findVehicleClasses(scope.facilityId()));
+        return new AdminVehicleListResponse(summary, items, PageInfo.of(page, size, total));
     }
 
     @Transactional(readOnly = true)
@@ -109,7 +106,6 @@ public class AdminVehicleService {
                 detail.vehicleId(),
                 detail.plateNo(),
                 detail.status(),
-                detail.vehicleClass(),
                 detail.vehicleType(),
                 detail.region(),
                 detail.registeredAt(),

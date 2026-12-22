@@ -6,6 +6,7 @@ import org.springframework.stereotype.Component;
 
 import com.mobility.mseok.domain.auth.entity.UserAccount;
 import com.mobility.mseok.domain.auth.repository.UserAccountRepository;
+import com.mobility.mseok.domain.facility.enums.FacilityType;
 import com.mobility.mseok.global.exception.BusinessException;
 import com.mobility.mseok.global.exception.ErrorCode;
 
@@ -28,6 +29,7 @@ public class FacilityAccess {
             return new Scope(account.getUserId(), null);
         }
         if (account.getRole() == UserRole.HUB_ADMIN && account.getFacility() != null
+                && account.getFacility().getFacilityType() == FacilityType.DISINFECTION_HUB
                 && account.getFacility().isActive()) {
             return new Scope(account.getUserId(), account.getFacility().getFacilityId());
         }

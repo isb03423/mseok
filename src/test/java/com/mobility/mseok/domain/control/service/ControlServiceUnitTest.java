@@ -56,9 +56,13 @@ class ControlServiceUnitTest {
         OffsetDateTime t2 = OffsetDateTime.parse("2026-12-11T09:10:00+09:00");
         double km = AdminGpsService.calculateTotalDistanceKm(List.of(
                 new AdminVehicleGpsTracksResponse.Coordinate(
-                        new BigDecimal("36.601300"), new BigDecimal("126.660800"), t1, new BigDecimal("50.00")),
+                        new BigDecimal("36.601300"), new BigDecimal("126.660800"), t1, new BigDecimal("50.00"), 1L,
+                        true),
                 new AdminVehicleGpsTracksResponse.Coordinate(
-                        new BigDecimal("36.691300"), new BigDecimal("126.660800"), t2, new BigDecimal("55.00"))));
+                        new BigDecimal("36.691300"), new BigDecimal("126.660800"), t2, new BigDecimal("55.00"), 1L,
+                        true),
+                new AdminVehicleGpsTracksResponse.Coordinate(
+                        new BigDecimal("37.000000"), new BigDecimal("127.000000"), t2.plusHours(2), null, 2L, true)));
         assertThat(km).isBetween(9.5, 10.5);
 
         AdminGpsService gpsService = new AdminGpsService(
@@ -67,5 +71,39 @@ class ControlServiceUnitTest {
                 .isInstanceOf(BusinessException.class);
         assertThatThrownBy(() -> gpsService.getRealtimeVehicleDetail(1L, 100))
                 .isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    void fillsMissingTripCoordinatesOnlyWhenTripHasNoGps() {
+        OffsetDateTime base = OffsetDateTime.parse("2026-12-11T09:00:00+09:00");
+        List<AdminVehicleGpsTracksResponse.Coordinate> gps = List.of(
+                new AdminVehicleGpsTracksResponse.Coordinate(
+                        new BigDecimal("36.601300"), new BigDecimal("126.660800"), base.plusMinutes(5),
+                        new BigDecimal("40.00"), 1L, true));
+        List<AdminGpsRepository.RouteEventRow> events = List.of(
+                routeEvent(1L, base, "36.600000", "126.660000", 1L, "DEPARTURE"),
+                routeEvent(2L, base.plusMinutes(10), "36.610000", "126.670000", null, "VISIT"),
+                routeEvent(3L, base.plusMinutes(30), "36.700000", "126.700000", 2L, "DEPARTURE"),
+                routeEvent(4L, base.plusMinutes(35), null, null, 2L, "PASS"),
+                routeEvent(5L, base.plusMinutes(45), "36.790000", "126.700000", 2L, "ARRIVAL"));
+
+        List<AdminVehicleGpsTracksResponse.Coordinate> merged = AdminGpsService.fillMissingTripCoordinates(gps, events);
+
+        assertThat(merged).hasSize(3);
+        assertThat(merged).extracting(AdminVehicleGpsTracksResponse.Coordinate::planId).containsExactly(1L, 2L, 2L);
+        assertThat(merged).extracting(AdminVehicleGpsTracksResponse.Coordinate::gpsRecorded)
+                .containsExactly(true, false, false);
+        assertThat(merged.get(0).latitude()).isEqualByComparingTo("36.601300");
+        assertThat(merged.get(1).latitude()).isEqualByComparingTo("36.700000");
+        assertThat(merged.get(1).speedKmh()).isNull();
+        assertThat(merged.get(2).latitude()).isEqualByComparingTo("36.790000");
+        assertThat(AdminGpsService.calculateTotalDistanceKm(merged)).isBetween(9.5, 10.5);
+    }
+
+    private static AdminGpsRepository.RouteEventRow routeEvent(long entryId, OffsetDateTime at, String lat, String lon,
+            Long planId, String eventCode) {
+        return new AdminGpsRepository.RouteEventRow(entryId, entryId, at, "DISINFECTION_HUB", null, "거점",
+                "FULFILLED", "DISINFECT_OK", true, lat == null ? null : new BigDecimal(lat),
+                lon == null ? null : new BigDecimal(lon), planId, eventCode, null, "ENTERED", null);
     }
 }

@@ -31,16 +31,21 @@ public class HubDashboardRepository {
                 .addValue("startAt", start, Types.TIMESTAMP_WITH_TIMEZONE)
                 .addValue("endAt", end, Types.TIMESTAMP_WITH_TIMEZONE);
         StringBuilder sql = new StringBuilder("""
-                SELECT COUNT(*) AS total_count,
-                       COUNT(*) FILTER (WHERE ve.judgment = 'FULFILLED') AS fulfilled_count,
-                       COUNT(*) FILTER (WHERE ve.judgment = 'UNFULFILLED') AS unfulfilled_count,
-                       COUNT(*) FILTER (WHERE ve.judgment = 'NEEDS_CHECK') AS needs_check_count,
-                       COUNT(*) FILTER (WHERE ve.judgment <> 'FULFILLED') AS suspected_count,
-                       COUNT(*) FILTER (WHERE ve.entry_result = 'WAITING') AS waiting_count
+                SELECT COUNT(*) FILTER (WHERE ve.attempted_at >= :startAt AND ve.attempted_at < :endAt) AS total_count,
+                       COUNT(*) FILTER (WHERE ve.attempted_at >= :startAt AND ve.attempted_at < :endAt
+                           AND ve.judgment = 'FULFILLED') AS fulfilled_count,
+                       COUNT(*) FILTER (WHERE ve.attempted_at >= :startAt AND ve.attempted_at < :endAt
+                           AND ve.judgment = 'UNFULFILLED') AS unfulfilled_count,
+                       COUNT(*) FILTER (WHERE ve.attempted_at >= :startAt AND ve.attempted_at < :endAt
+                           AND ve.judgment = 'NEEDS_CHECK') AS needs_check_count,
+                       COUNT(*) FILTER (WHERE ve.violation_detected_at >= :startAt
+                           AND ve.violation_detected_at < :endAt) AS suspected_count,
+                       COUNT(*) FILTER (WHERE ve.attempted_at >= :startAt AND ve.attempted_at < :endAt
+                           AND ve.entry_result = 'WAITING') AS waiting_count
                 FROM vehicle_entry ve
                 """ + VisitRepository.RECOGNIZED_PLATE_JOIN + """
-                WHERE ve.attempted_at >= :startAt
-                  AND ve.attempted_at < :endAt
+                WHERE (ve.attempted_at >= :startAt AND ve.attempted_at < :endAt
+                    OR ve.violation_detected_at >= :startAt AND ve.violation_detected_at < :endAt)
                 """);
         if (facilityId != null) {
             sql.append(" AND ve.facility_id = :facilityId");
@@ -130,14 +135,13 @@ public class HubDashboardRepository {
                 SELECT d.disinfection_id,
                        d.completed_at,
                        d.plate_no,
-                       COALESCE(v.vehicle_type, vdd.vehicle_type) AS vehicle_type,
+                       COALESCE(v.vehicle_type, d.vehicle_type) AS vehicle_type,
                        d.certificate_no,
                        d.valid_until,
                        f.facility_name
                 FROM disinfection d
                 JOIN facility f ON f.facility_id = d.facility_id
                 LEFT JOIN vehicle v ON v.vehicle_id = d.vehicle_id
-                LEFT JOIN visit_disinfection_draft vdd ON vdd.issued_disinfection_id = d.disinfection_id
                 WHERE 1 = 1
                 """);
         if (facilityId != null) {
@@ -160,31 +164,30 @@ public class HubDashboardRepository {
         MapSqlParameterSource params = new MapSqlParameterSource("limit", limit);
         StringBuilder sql = new StringBuilder("""
                 SELECT ve.entry_id,
-                       ve.attempted_at,
+                       ve.violation_detected_at,
                        COALESCE(pr.corrected_plate, ve.plate_no, pr.recognized_plate) AS plate_no,
-                       COALESCE(v.vehicle_type, vdd.vehicle_type) AS vehicle_type,
-                       ve.judgment_reason,
-                       ve.judgment,
+                       COALESCE(v.vehicle_type, di.vehicle_type) AS vehicle_type,
+                       ve.violation_type,
+                       CASE WHEN ve.violation_type = 'NO_RECORD' THEN 'UNFULFILLED' ELSE 'NEEDS_CHECK' END AS judgment,
                        ve.review_status
                 FROM vehicle_entry ve
                 """ + VisitRepository.RECOGNIZED_PLATE_JOIN + """
                 LEFT JOIN vehicle v ON v.vehicle_id = ve.vehicle_id
-                LEFT JOIN visit_disinfection_draft vdd ON vdd.entry_id = ve.entry_id
-                WHERE ve.judgment <> 'FULFILLED'
-                  AND ve.review_status <> 'NONE'
+                LEFT JOIN disinfection di ON di.entry_id = ve.entry_id
+                WHERE ve.violation_type IS NOT NULL
                 """);
         if (facilityId != null) {
             sql.append(" AND ve.facility_id = :facilityId");
             params.addValue("facilityId", facilityId);
         }
-        sql.append(" ORDER BY ve.attempted_at DESC, ve.entry_id DESC LIMIT :limit");
+        sql.append(" ORDER BY ve.violation_detected_at DESC, ve.entry_id DESC LIMIT :limit");
 
         return jdbc.query(sql.toString(), params, (rs, rowNum) -> new HubDashboardResponse.RecentViolation(
                 rs.getLong("entry_id"),
-                ControlSupport.toKst(rs, "attempted_at"),
+                ControlSupport.toKst(rs, "violation_detected_at"),
                 rs.getString("plate_no"),
                 rs.getString("vehicle_type"),
-                rs.getString("judgment_reason"),
+                rs.getString("violation_type"),
                 rs.getString("judgment"),
                 rs.getString("review_status")));
     }
@@ -207,14 +210,13 @@ public class HubDashboardRepository {
                 .addValue("startAt", start, Types.TIMESTAMP_WITH_TIMEZONE)
                 .addValue("endAt", end, Types.TIMESTAMP_WITH_TIMEZONE);
         StringBuilder sql = new StringBuilder("""
-                SELECT (ve.attempted_at AT TIME ZONE 'Asia/Seoul')::DATE AS day_date,
+                SELECT (ve.violation_detected_at AT TIME ZONE 'Asia/Seoul')::DATE AS day_date,
                        COUNT(*) AS cnt
                 FROM vehicle_entry ve
                 """ + VisitRepository.RECOGNIZED_PLATE_JOIN + """
-                WHERE ve.judgment <> 'FULFILLED'
-                  AND ve.review_status <> 'NONE'
-                  AND ve.attempted_at >= :startAt
-                  AND ve.attempted_at < :endAt
+                WHERE ve.violation_type IS NOT NULL
+                  AND ve.violation_detected_at >= :startAt
+                  AND ve.violation_detected_at < :endAt
                 """);
         if (facilityId != null) {
             sql.append(" AND ve.facility_id = :facilityId");

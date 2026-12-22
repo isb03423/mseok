@@ -39,6 +39,7 @@ import com.mobility.mseok.domain.facility.repository.FacilityRepository;
 import com.mobility.mseok.domain.vehicle.entity.Vehicle;
 import com.mobility.mseok.domain.vehicle.enums.VehicleType;
 import com.mobility.mseok.domain.vehicle.repository.VehicleRepository;
+import com.mobility.mseok.domain.vehicle.service.DriverTravelPlanService;
 import com.mobility.mseok.global.security.JwtTokenProvider;
 import com.mobility.mseok.global.security.UserRole;
 
@@ -79,6 +80,9 @@ class ControlApiIntegrationTest {
 
     @Autowired
     private VehicleRepository vehicleRepository;
+
+    @Autowired
+    private DriverTravelPlanService driverTravelPlans;
 
     @Autowired
     private ControlClock clock;
@@ -224,8 +228,8 @@ class ControlApiIntegrationTest {
         long rec1 = insertRecognition(hubA.getFacilityId(), todayMorning, "12가3456", "SUCCESS");
         fulfilledEntryAId = insertEntry(rec1, hubA.getFacilityId(), vehicleA.getVehicleId(), "12가3456",
                 todayMorning, "IN", "FULFILLED", "DISINFECT_OK", null, "ENTERED", "NONE", null);
-        // visit_disinfection_draft 경유 발급 필증 연결 검증
-        insertDraft(fulfilledEntryAId, "홍길동", "01099998888", "VT01", validDisinfectionId);
+        // 방문(entry_id)에 직접 연결된 발급 필증 검증
+        linkIssuedDisinfection(fulfilledEntryAId, validDisinfectionId, "VT01");
 
         long rec2 = insertRecognition(hubA.getFacilityId(), todayMorning.plusMinutes(10), "12가3456", "SUCCESS");
         violationEntryAId = insertEntry(rec2, hubA.getFacilityId(), vehicleA.getVehicleId(), "12가3456",
@@ -279,92 +283,64 @@ class ControlApiIntegrationTest {
         mockMvc.perform(get("/api/biosecurity-violations").header(HttpHeaders.AUTHORIZATION, driverToken))
                 .andExpect(status().isForbidden());
 
-        // COM-01: HUB_ADMIN A sees only hub A violations
-        MvcResult hubList = mockMvc.perform(get("/api/biosecurity-violations")
-                .header(HttpHeaders.AUTHORIZATION, hubAToken))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.items.length()").value(1))
-                .andExpect(jsonPath("$.data.items[0].violationId").value(violationEntryAId))
-                .andExpect(jsonPath("$.data.pageInfo.totalElements").value(1))
-                .andReturn();
-        // KST +09:00 check
-        String detectedAt = readData(hubList).get("items").get(0).get("detectedAt").asString();
-        assertThat(detectedAt).endsWith("+09:00");
-
-        mockMvc.perform(get("/api/biosecurity-violations")
-                .header(HttpHeaders.AUTHORIZATION, hubBToken))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.items.length()").value(1))
-                .andExpect(jsonPath("$.data.items[0].violationId").value(violationEntryBId));
-
-        // Cross-facility query by HUB_ADMIN A -> 403
-        mockMvc.perform(get("/api/biosecurity-violations")
-                .param("facilityId", String.valueOf(hubB.getFacilityId()))
-                .header(HttpHeaders.AUTHORIZATION, hubAToken))
-                .andExpect(status().isForbidden());
-
-        // COM-02: Detail works for own facility, 403 for cross-facility, 404 for fulfilled entry
-        mockMvc.perform(get("/api/biosecurity-violations/" + violationEntryAId)
-                .header(HttpHeaders.AUTHORIZATION, hubAToken))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.violationId").value(violationEntryAId))
-                .andExpect(jsonPath("$.data.registered").value(true))
-                .andExpect(jsonPath("$.data.certificateStatus").value("VALID"));
-
-        mockMvc.perform(get("/api/biosecurity-violations/" + violationEntryBId)
-                .header(HttpHeaders.AUTHORIZATION, hubAToken))
-                .andExpect(status().isForbidden());
-
-        mockMvc.perform(get("/api/biosecurity-violations/" + fulfilledEntryAId)
+        long farmId = insertFarm();
+        OffsetDateTime at = clock.now().minusMinutes(1);
+        long recognition = insertRecognition(farmId, at, "12가3456", "SUCCESS");
+        long farmViolation = insertEntry(recognition, farmId, vehicleA.getVehicleId(), "12가3456", at,
+                "IN", "UNFULFILLED", "NO_RECORD", null, "ENTERED", "PENDING", null);
+        markViolation(farmViolation, "NO_RECORD", at);
+        MvcResult list = mockMvc.perform(get("/api/biosecurity-violations")
                 .header(HttpHeaders.AUTHORIZATION, controlToken))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items.length()").value(1))
+                .andExpect(jsonPath("$.data.items[0].violationId").value(farmViolation))
+                .andExpect(jsonPath("$.data.pageInfo.totalElements").value(1)).andReturn();
+        assertThat(readData(list).get("items").get(0).get("detectedAt").asString()).endsWith("+09:00");
 
-        // COM-03: Validation error when DONE without reviewResult
-        mockMvc.perform(post("/api/biosecurity-violations/" + violationEntryAId + "/actions")
-                .header(HttpHeaders.AUTHORIZATION, hubAToken)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"reviewStatus\":\"DONE\",\"actionType\":\"REDISINFECT\",\"note\":\"확인\"}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+        mockMvc.perform(get("/api/biosecurity-violations").header(HttpHeaders.AUTHORIZATION, hubAToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.items").isEmpty());
+        mockMvc.perform(get("/api/biosecurity-violations").param("facilityId", String.valueOf(farmId))
+                .header(HttpHeaders.AUTHORIZATION, hubAToken)).andExpect(status().isForbidden());
+        mockMvc.perform(
+                get("/api/biosecurity-violations/" + farmViolation).header(HttpHeaders.AUTHORIZATION, hubAToken))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/biosecurity-violations/" + violationEntryAId)
+                .header(HttpHeaders.AUTHORIZATION, controlToken)).andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/biosecurity-violations/" + violationEntryBId)
+                .header(HttpHeaders.AUTHORIZATION, controlToken)).andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/biosecurity-violations/" + farmViolation)
+                .header(HttpHeaders.AUTHORIZATION, controlToken)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.detectedReason").value("NO_RECORD"));
 
-        // COM-03: PENDING -> IN_PROGRESS -> DONE (append-only actions)
-        mockMvc.perform(post("/api/biosecurity-violations/" + violationEntryAId + "/actions")
-                .header(HttpHeaders.AUTHORIZATION, hubAToken)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"reviewStatus\":\"IN_PROGRESS\",\"actionType\":\"REDISINFECT\",\"note\":\"현장 확인중\"}"))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.reviewStatus").value("IN_PROGRESS"))
-                .andExpect(jsonPath("$.data.actorName").value("홍성거점장"));
-
-        mockMvc.perform(post("/api/biosecurity-violations/" + violationEntryAId + "/actions")
-                .header(HttpHeaders.AUTHORIZATION, hubAToken)
+        String action = "/api/biosecurity-violations/" + farmViolation + "/actions";
+        mockMvc.perform(post(action).header(HttpHeaders.AUTHORIZATION, controlToken)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
-                        {
-                          "reviewStatus": "DONE",
-                          "reviewResult": "VIOLATION",
-                          "actionType": "RESTRICT_ENTRY",
-                          "note": "재소독 후 진입 제한 완료"
-                        }
-                        """))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.reviewStatus").value("DONE"))
-                .andExpect(jsonPath("$.data.reviewResult").value("VIOLATION"));
-
-        // Verify append-only 2 action rows in COM-02
-        mockMvc.perform(get("/api/biosecurity-violations/" + violationEntryAId)
-                .header(HttpHeaders.AUTHORIZATION, controlToken))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.actions.length()").value(2));
-
-        // Invalid transition DONE -> IN_PROGRESS returns 409 STATE_CONFLICT
-        mockMvc.perform(post("/api/biosecurity-violations/" + violationEntryAId + "/actions")
-                .header(HttpHeaders.AUTHORIZATION, hubAToken)
+                        {"reviewStatus":"DONE","actionType":"REDISINFECT"}
+                        """)).andExpect(status().isBadRequest());
+        mockMvc.perform(post(action).header(HttpHeaders.AUTHORIZATION, hubAToken)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"reviewStatus\":\"IN_PROGRESS\",\"actionType\":\"OTHER\",\"note\":\"재오픈\"}"))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("STATE_CONFLICT"));
+                .content("""
+                        {"reviewStatus":"IN_PROGRESS","actionType":"REDISINFECT"}
+                        """)).andExpect(status().isForbidden());
+        mockMvc.perform(post(action).header(HttpHeaders.AUTHORIZATION, controlToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"reviewStatus":"IN_PROGRESS","actionType":"REDISINFECT"}
+                        """)).andExpect(status().isCreated());
+        mockMvc.perform(post(action).header(HttpHeaders.AUTHORIZATION, controlToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"reviewStatus":"DONE","reviewResult":"VIOLATION","actionType":"OTHER"}
+                        """)).andExpect(status().isCreated()).andExpect(jsonPath("$.data.reviewStatus").value("DONE"));
+        mockMvc.perform(get("/api/biosecurity-violations/" + farmViolation)
+                .header(HttpHeaders.AUTHORIZATION, controlToken)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.actions.length()").value(2));
+        mockMvc.perform(post(action).header(HttpHeaders.AUTHORIZATION, controlToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"reviewStatus":"IN_PROGRESS","actionType":"OTHER"}
+                        """)).andExpect(status().isConflict());
     }
 
     @Test
@@ -533,6 +509,47 @@ class ControlApiIntegrationTest {
     }
 
     @Test
+    void streamsAutomaticTripStartAndCorrectionOnlyToOwner() throws Exception {
+        jdbc.update("DELETE FROM driver_travel_plan", new MapSqlParameterSource());
+        String path = "/api/me/travel-plans/stream";
+        UserAccount otherDriver = userAccountRepository.save(UserAccount.builder()
+                .userName("합성 다른 운전자").role(UserRole.DRIVER).phone("01000001111").active(true).build());
+        String otherToken = "Bearer " + jwtTokenProvider.issueAccessToken(otherDriver.getUserId(), UserRole.DRIVER);
+        mockMvc.perform(get(path).accept(MediaType.TEXT_EVENT_STREAM, MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get(path).accept(MediaType.TEXT_EVENT_STREAM, MediaType.APPLICATION_PROBLEM_JSON)
+                .header(HttpHeaders.AUTHORIZATION, controlToken)).andExpect(status().isForbidden());
+        MvcResult ownerStream = mockMvc.perform(get(path).accept(MediaType.TEXT_EVENT_STREAM)
+                .header(HttpHeaders.AUTHORIZATION, driverToken)).andExpect(status().isOk())
+                .andExpect(request().asyncStarted()).andReturn();
+        MvcResult otherStream = mockMvc.perform(get(path).accept(MediaType.TEXT_EVENT_STREAM)
+                .header(HttpHeaders.AUTHORIZATION, otherToken)).andExpect(status().isOk())
+                .andExpect(request().asyncStarted()).andReturn();
+        try {
+            assertThat(ownerStream.getResponse().getContentAsString()).contains("event:connected");
+            // 번호판 인식 처리에서 호출하는 서비스가 새 운행을 커밋하면 소유자에게만 신호를 보낸다.
+            OffsetDateTime attemptedAt = jdbc.queryForObject(
+                    "SELECT attempted_at FROM vehicle_entry WHERE entry_id = :id",
+                    new MapSqlParameterSource("id", fulfilledEntryAId), OffsetDateTime.class);
+            driverTravelPlans.linkEntry(fulfilledEntryAId, vehicleA.getVehicleId(), attemptedAt, true);
+            assertThat(ownerStream.getResponse().getContentAsString()).contains("event:travel-plan-changed");
+            assertThat(otherStream.getResponse().getContentAsString()).doesNotContain("event:travel-plan-changed");
+            mockMvc.perform(get("/api/me/travel-plans").header(HttpHeaders.AUTHORIZATION, driverToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data[0].vehicleId").value(vehicleA.getVehicleId()));
+
+            driverTravelPlans.unlinkEntry(fulfilledEntryAId, vehicleA.getVehicleId());
+            mockMvc.perform(get("/api/me/travel-plans").header(HttpHeaders.AUTHORIZATION, driverToken))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data").isEmpty());
+            assertThat(ownerStream.getResponse().getContentAsString().split("event:travel-plan-changed")).hasSize(3);
+            assertThat(otherStream.getResponse().getContentAsString()).doesNotContain("event:travel-plan-changed");
+        } finally {
+            ownerStream.getRequest().getAsyncContext().complete();
+            otherStream.getRequest().getAsyncContext().complete();
+        }
+    }
+
+    @Test
     void adminVehiclesAndVisitsScopeMaskingAndDraftJoinWork() throws Exception {
         // ADM-02: CONTROL_ADMIN sees 2 vehicles; HUB_ADMIN A sees only vehicleA
         mockMvc.perform(get("/api/admin/vehicles").header(HttpHeaders.AUTHORIZATION, controlToken))
@@ -605,6 +622,65 @@ class ControlApiIntegrationTest {
     }
 
     @Test
+    void confirmsVisitAfterIssuingCertificateInListsSummariesAndFilters() throws Exception {
+        mockMvc.perform(get("/api/hub/visits").param("disinfectionStatus", "UNCONFIRMED")
+                .header(HttpHeaders.AUTHORIZATION, hubAToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.summary.confirmedCount").value(1))
+                .andExpect(jsonPath("$.data.summary.unconfirmedCount").value(1))
+                .andExpect(jsonPath("$.data.pageInfo.totalElements").value(1))
+                .andExpect(jsonPath("$.data.items[0].entryId").value(violationEntryAId))
+                .andExpect(jsonPath("$.data.items[0].disinfectionStatus").value("UNCONFIRMED"));
+
+        OffsetDateTime completedAt = clock.startOfDay(clock.today()).plusHours(10);
+        long certificateId = insertDisinfection(vehicleA.getVehicleId(), "12가3456", hubA.getFacilityId(),
+                completedAt, completedAt.plusHours(24), "CERT-NEW-VISIT", completedAt, null, null, null, null);
+        linkIssuedDisinfection(violationEntryAId, certificateId, "VT01");
+
+        mockMvc.perform(get("/api/hub/visits").header(HttpHeaders.AUTHORIZATION, hubAToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.summary.todayCount").value(2))
+                .andExpect(jsonPath("$.data.summary.confirmedCount").value(2))
+                .andExpect(jsonPath("$.data.summary.unconfirmedCount").value(0))
+                .andExpect(jsonPath("$.data.items[0].entryId").value(violationEntryAId))
+                .andExpect(jsonPath("$.data.items[0].disinfectionStatus").value("CONFIRMED"))
+                .andExpect(jsonPath("$.data.items[0].certificateId").value(certificateId));
+
+        mockMvc.perform(get("/api/hub/visits").param("disinfectionStatus", "CONFIRMED")
+                .header(HttpHeaders.AUTHORIZATION, hubAToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.pageInfo.totalElements").value(2))
+                .andExpect(jsonPath("$.data.items[0].entryId").value(violationEntryAId));
+
+        mockMvc.perform(get("/api/hub/visits").param("disinfectionStatus", "UNCONFIRMED")
+                .header(HttpHeaders.AUTHORIZATION, hubAToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.pageInfo.totalElements").value(0))
+                .andExpect(jsonPath("$.data.items").isEmpty());
+
+        mockMvc.perform(get("/api/admin/visits").param("disinfectionStatus", "CONFIRMED").param("size", "1")
+                .header(HttpHeaders.AUTHORIZATION, controlToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.summary.confirmedCount").value(2))
+                .andExpect(jsonPath("$.data.summary.confirmedDiff").value(1))
+                .andExpect(jsonPath("$.data.summary.unconfirmedCount").value(1))
+                .andExpect(jsonPath("$.data.summary.unconfirmedDiff").value(1))
+                .andExpect(jsonPath("$.data.summary.cumulativeCount").value(4))
+                .andExpect(jsonPath("$.data.pageInfo.totalElements").value(3))
+                .andExpect(jsonPath("$.data.pageInfo.totalPages").value(3))
+                .andExpect(jsonPath("$.data.items[0].entryId").value(violationEntryAId))
+                .andExpect(jsonPath("$.data.items[0].disinfectionStatus").value("CONFIRMED"));
+
+        mockMvc.perform(get("/api/admin/visits").param("disinfectionStatus", "UNCONFIRMED")
+                .header(HttpHeaders.AUTHORIZATION, controlToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.pageInfo.totalElements").value(1))
+                .andExpect(jsonPath("$.data.items[0].entryId").value(violationEntryBId))
+                .andExpect(jsonPath("$.data.items[0].disinfectionStatus").value("UNCONFIRMED"))
+                .andExpect(jsonPath("$.data.items[0].certificateId").value(expiredDisinfectionId));
+    }
+
+    @Test
     void excludesUnrecognizedPlatesFromListsAndStatisticsButRetainsRecognitionErrors() throws Exception {
         long facilityId = hubA.getFacilityId();
         OffsetDateTime at = clock.startOfDay(clock.today()).plusHours(9).plusMinutes(30);
@@ -667,18 +743,10 @@ class ControlApiIntegrationTest {
                 .andExpect(jsonPath("$.data.items[0].entryId").value(lowConfidenceEntry));
 
         mockMvc.perform(get("/api/biosecurity-violations").param("violationType", "RECOGNITION_FAIL")
-                .header(HttpHeaders.AUTHORIZATION, controlToken))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.pageInfo.totalElements").value(1))
-                .andExpect(jsonPath("$.data.items[0].plateNumber").value(lowConfidencePlate));
-
+                .header(HttpHeaders.AUTHORIZATION, controlToken)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.pageInfo.totalElements").value(0));
         mockMvc.perform(get("/api/biosecurity-violations/{id}", lowConfidenceEntry)
-                .header(HttpHeaders.AUTHORIZATION, hubAToken))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.plateNumber").value(lowConfidencePlate))
-                .andExpect(jsonPath("$.data.registered").value(false))
-                .andExpect(jsonPath("$.data.latestDisinfectionAt").isEmpty())
-                .andExpect(jsonPath("$.data.certificateStatus").value("NONE"));
+                .header(HttpHeaders.AUTHORIZATION, controlToken)).andExpect(status().isNotFound());
 
         mockMvc.perform(get("/api/admin/biosecurity-statistics").header(HttpHeaders.AUTHORIZATION, controlToken))
                 .andExpect(status().isOk())
@@ -698,20 +766,18 @@ class ControlApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.kpi.todayEntries").value(5))
                 .andExpect(jsonPath("$.data.hourlyTrend[9].entryCount").value(5))
-                .andExpect(jsonPath("$.data.recentViolations.length()").value(4))
-                .andExpect(jsonPath("$.data.recentViolations[0].plateNumber").value(lowConfidencePlate));
+                .andExpect(jsonPath("$.data.recentViolations").isEmpty());
 
         mockMvc.perform(get("/api/admin/biosecurity-violations/summary")
                 .header(HttpHeaders.AUTHORIZATION, controlToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.kpi.todayDetectedCount").value(5))
-                .andExpect(jsonPath("$.data.byType[4].violationType").value("RECOGNITION_FAIL"))
-                .andExpect(jsonPath("$.data.byType[4].count").value(1));
+                .andExpect(jsonPath("$.data.kpi.todayDetectedCount").value(0))
+                .andExpect(jsonPath("$.data.byType.length()").value(2));
 
         mockMvc.perform(get("/api/hub/biosecurity-violations/summary").header(HttpHeaders.AUTHORIZATION, hubAToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.kpi.suspectedCount").value(4))
-                .andExpect(jsonPath("$.data.dailyTrend[6].count").value(4));
+                .andExpect(jsonPath("$.data.kpi.suspectedCount").value(0))
+                .andExpect(jsonPath("$.data.dailyTrend[6].count").value(0));
 
         mockMvc.perform(get("/api/admin/facilities").param("facilityType", "CHECKPOINT")
                 .header(HttpHeaders.AUTHORIZATION, controlToken))
@@ -722,8 +788,10 @@ class ControlApiIntegrationTest {
         mockMvc.perform(get("/api/hub/plate-events").param("since", clock.startOfDay(clock.today()).toString())
                 .header(HttpHeaders.AUTHORIZATION, hubAToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.events.length()").value(5))
-                .andExpect(jsonPath("$.data.events[4].recognitionId").value(lowConfidence));
+                .andExpect(jsonPath("$.data.events.length()").value(6))
+                .andExpect(jsonPath("$.data.events[4].recognitionId").value(lowConfidence))
+                .andExpect(jsonPath("$.data.events[5].recognitionId").value(unrecognized))
+                .andExpect(jsonPath("$.data.events[5].recognitionStatus").value("FAIL"));
 
         mockMvc.perform(get("/api/hub/plate-recognitions/{id}", unrecognized)
                 .header(HttpHeaders.AUTHORIZATION, hubAToken))
@@ -748,7 +816,6 @@ class ControlApiIntegrationTest {
                 """, new MapSqlParameterSource("plate", correctedPlate)
                 .addValue("user", hubAdminA.getUserId()).addValue("at", at, Types.TIMESTAMP_WITH_TIMEZONE)
                 .addValue("id", recognition));
-        insertDraft(entryId, null, null, "VT01", null);
 
         mockMvc.perform(get("/api/admin/visits").param("plateNumber", correctedPlate)
                 .header(HttpHeaders.AUTHORIZATION, controlToken))
@@ -766,16 +833,22 @@ class ControlApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.recentEntries[0].plateNumber").value(correctedPlate));
         mockMvc.perform(get("/api/hub/dashboard").header(HttpHeaders.AUTHORIZATION, hubAToken))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.recentViolations[0].plateNumber").value(correctedPlate));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.recentViolations").isEmpty());
+        long farmId = insertFarm();
+        long farmRecognition = insertRecognition(farmId, at, originalPlate, "SUCCESS");
+        jdbc.update("UPDATE plate_recognition SET corrected_plate = :plate, corrected_by = :user, corrected_at = :at "
+                + "WHERE recognition_id = :id",
+                new MapSqlParameterSource("plate", correctedPlate)
+                        .addValue("user", controlAdmin.getUserId()).addValue("at", at).addValue("id", farmRecognition));
+        long farmEntry = insertEntry(farmRecognition, farmId, null, originalPlate, at, "IN", "NEEDS_CHECK",
+                "UNREGISTERED", null, "ENTERED", "PENDING", null);
+        markViolation(farmEntry, "UNREGISTERED", at);
         mockMvc.perform(get("/api/biosecurity-violations").param("plateNumber", correctedPlate)
-                .header(HttpHeaders.AUTHORIZATION, controlToken))
-                .andExpect(status().isOk())
+                .header(HttpHeaders.AUTHORIZATION, controlToken)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.pageInfo.totalElements").value(1))
                 .andExpect(jsonPath("$.data.items[0].plateNumber").value(correctedPlate));
-        mockMvc.perform(get("/api/biosecurity-violations/{id}", entryId)
-                .header(HttpHeaders.AUTHORIZATION, controlToken))
-                .andExpect(status().isOk())
+        mockMvc.perform(get("/api/biosecurity-violations/{id}", farmEntry)
+                .header(HttpHeaders.AUTHORIZATION, controlToken)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.plateNumber").value(correctedPlate));
     }
 
@@ -849,7 +922,7 @@ class ControlApiIntegrationTest {
         mockMvc.perform(get("/api/admin/gps/realtime").header(HttpHeaders.AUTHORIZATION, controlToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.kpi.receivingCount").value(2))
-                .andExpect(jsonPath("$.data.kpi.suspectedCount").value(2))
+                .andExpect(jsonPath("$.data.kpi.suspectedCount").value(0))
                 .andExpect(jsonPath("$.data.kpi.noSignalCount").value(0))
                 .andExpect(jsonPath("$.data.kpi.diffs.receivingCount").value(2))
                 .andExpect(jsonPath("$.data.items.length()").value(2));
@@ -859,7 +932,7 @@ class ControlApiIntegrationTest {
                 .param("hours", "3")
                 .header(HttpHeaders.AUTHORIZATION, controlToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.drivingStatus").value("SUSPECTED"))
+                .andExpect(jsonPath("$.data.drivingStatus").value("DRIVING"))
                 .andExpect(jsonPath("$.data.gpsStatus").value("RECEIVING"))
                 .andExpect(jsonPath("$.data.latitude").value(36.62))
                 .andExpect(jsonPath("$.data.longitude").value(126.67))
@@ -869,7 +942,7 @@ class ControlApiIntegrationTest {
                 .param("hours", "3")
                 .header(HttpHeaders.AUTHORIZATION, controlToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.drivingStatus").value("SUSPECTED"))
+                .andExpect(jsonPath("$.data.drivingStatus").value("DRIVING"))
                 .andExpect(jsonPath("$.data.gpsStatus").value("RECEIVING"))
                 .andExpect(jsonPath("$.data.latitude").value(36.82))
                 .andExpect(jsonPath("$.data.longitude").value(127.12))
@@ -884,7 +957,7 @@ class ControlApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.coordinates.length()").value(2))
                 .andExpect(jsonPath("$.data.events.length()").value(2))
-                .andExpect(jsonPath("$.data.summary.biosecurityStatus").value("SUSPECTED"));
+                .andExpect(jsonPath("$.data.summary.biosecurityStatus").value("NONE"));
 
         mockMvc.perform(get("/api/admin/vehicles/" + vehicleB.getVehicleId() + "/gps-tracks")
                 .param("from", clock.startOfDay(clock.today()).minusHours(3).toString())
@@ -922,9 +995,9 @@ class ControlApiIntegrationTest {
         mockMvc.perform(get("/api/admin/biosecurity-violations/summary")
                 .header(HttpHeaders.AUTHORIZATION, controlToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.kpi.todayDetectedCount").value(2))
-                .andExpect(jsonPath("$.data.kpi.needsCheckCount").value(2))
-                .andExpect(jsonPath("$.data.byType.length()").value(5));
+                .andExpect(jsonPath("$.data.kpi.todayDetectedCount").value(0))
+                .andExpect(jsonPath("$.data.kpi.needsCheckCount").value(0))
+                .andExpect(jsonPath("$.data.byType.length()").value(2));
 
         // ADM-14
         mockMvc.perform(get("/api/admin/biosecurity-statistics")
@@ -937,6 +1010,20 @@ class ControlApiIntegrationTest {
                 .andExpect(jsonPath("$.data.regionStats.length()").value(2));
     }
 
+    private long insertFarm() {
+        return jdbc.queryForObject("""
+                INSERT INTO facility (facility_name, facility_type, facility_subtype, region)
+                VALUES ('Test Farm', 'LIVESTOCK_FACILITY', 'FARM', 'Test Region') RETURNING facility_id
+                """, new MapSqlParameterSource(), Long.class);
+    }
+
+    private void markViolation(long entryId, String type, OffsetDateTime at) {
+        jdbc.update("""
+                UPDATE vehicle_entry SET entry_result_at = :at, violation_type = :type, violation_detected_at = :at
+                WHERE entry_id = :id
+                """, new MapSqlParameterSource("id", entryId).addValue("type", type).addValue("at", at));
+    }
+
     private void cleanTables() {
         jdbc.update("DELETE FROM driver_travel_plan", new MapSqlParameterSource());
         jdbc.update("DELETE FROM notification_read", new MapSqlParameterSource());
@@ -944,7 +1031,7 @@ class ControlApiIntegrationTest {
         jdbc.update("DELETE FROM violation_action", new MapSqlParameterSource());
         jdbc.update("DELETE FROM gps_track", new MapSqlParameterSource());
         jdbc.update("DELETE FROM certificate_reprint", new MapSqlParameterSource());
-        jdbc.update("DELETE FROM visit_disinfection_draft", new MapSqlParameterSource());
+        jdbc.update("UPDATE disinfection SET entry_id = NULL", new MapSqlParameterSource());
         jdbc.update("DELETE FROM vehicle_entry", new MapSqlParameterSource());
         jdbc.update("DELETE FROM disinfection", new MapSqlParameterSource());
         jdbc.update("DELETE FROM plate_recognition", new MapSqlParameterSource());
@@ -963,9 +1050,9 @@ class ControlApiIntegrationTest {
                 .addValue("createdBy", createdBy);
         return jdbc.queryForObject("""
                 INSERT INTO judgment_policy (
-                    disinfect_valid_hours, redisinfect_window_hours, min_confidence,
+                    disinfect_valid_hours, redisinfect_window_hours, min_detection_confidence, min_ocr_confidence,
                     duplicate_window_sec, effective_from, created_by
-                ) VALUES (24, 12, 0.8500, 60, :effectiveFrom, :createdBy)
+                ) VALUES (24, 12, 0.5000, 0.8500, 60, :effectiveFrom, :createdBy)
                 RETURNING policy_id
                 """, params, Long.class);
     }
@@ -977,8 +1064,9 @@ class ControlApiIntegrationTest {
                 .addValue("plate", plate, Types.VARCHAR)
                 .addValue("result", result);
         return jdbc.queryForObject("""
-                INSERT INTO plate_recognition (facility_id, recognized_at, recognized_plate, confidence, result)
-                VALUES (:facilityId, :recognizedAt, :plate, 0.9800, :result)
+                INSERT INTO plate_recognition (facility_id, recognized_at, recognized_plate,
+                    detection_confidence, ocr_confidence, result)
+                VALUES (:facilityId, :recognizedAt, :plate, 0.9800, 0.9800, :result)
                 RETURNING recognition_id
                 """, params, Long.class);
     }
@@ -1041,18 +1129,15 @@ class ControlApiIntegrationTest {
                 """, params, Long.class);
     }
 
-    private void insertDraft(long entryId, String driverName, String driverPhone, String vehicleType,
-            Long issuedDisinfectionId) {
+    private void linkIssuedDisinfection(long entryId, long disinfectionId, String vehicleType) {
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("entryId", entryId)
-                .addValue("driverName", driverName)
-                .addValue("driverPhone", driverPhone)
-                .addValue("vehicleType", vehicleType)
-                .addValue("issuedDisinfectionId", issuedDisinfectionId, Types.BIGINT);
+                .addValue("disinfectionId", disinfectionId)
+                .addValue("vehicleType", vehicleType);
         jdbc.update("""
-                INSERT INTO visit_disinfection_draft (
-                    entry_id, driver_name, driver_phone, vehicle_type, issued_disinfection_id
-                ) VALUES (:entryId, :driverName, :driverPhone, :vehicleType, :issuedDisinfectionId)
+                UPDATE disinfection
+                SET entry_id = :entryId, vehicle_type = :vehicleType
+                WHERE disinfection_id = :disinfectionId
                 """, params);
     }
 

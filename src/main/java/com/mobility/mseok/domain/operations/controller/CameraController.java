@@ -75,17 +75,23 @@ public class CameraController {
         return ApiResponse.success(field.session(cameraId, scope.userId()));
     }
 
-    @Operation(summary = "카메라 번호판 수동 인식", description = "버튼을 누른 시점의 영상에서 번호판을 읽고 결과를 반환합니다.")
+    @Operation(summary = "카메라 번호판 인식", description = "수동 요청 또는 초음파 감지 ID에 해당하는 영상의 번호판을 읽고 결과를 반환합니다.")
     @PostMapping("/cameras/{cameraId}/plate-recognitions")
     public ApiResponse<Map<String, Object>> recognize(@AuthenticationPrincipal Jwt jwt, @PathVariable long cameraId,
-            @RequestParam(required = false) Long facilityId) {
+            @RequestParam(required = false) Long facilityId, @RequestParam(required = false) String triggerId) {
         Long facility = access.resolve(jwt).restrict(facilityId);
         if (facility == null || facility <= 0 || cameraId <= 0) {
             throw new BusinessException(ErrorCode.INVALID_INPUT, "인식할 시설과 카메라를 선택해 주세요.");
         }
+        if (triggerId != null && !triggerId.matches("[0-9a-f]{32}")) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT, "초음파 감지 ID가 올바르지 않습니다.");
+        }
         String cameraCode = field.cameraCode(facility, cameraId);
-        CameraRecognition capture = field.recognizeCamera(cameraId);
-        if ("NO_FRAME".equals(capture.status()) || "BUSY".equals(capture.status())) {
+        CameraRecognition capture = triggerId == null
+                ? field.recognizeCamera(cameraId)
+                : field.recognizeCamera(cameraId, triggerId);
+        if ("NO_FRAME".equals(capture.status()) || "BUSY".equals(capture.status())
+                || "TRIGGER_EXPIRED".equals(capture.status())) {
             return ApiResponse.success(Map.of("recognitionStatus", capture.status()));
         }
         RecognitionResult result = switch (capture.status()) {
@@ -94,9 +100,9 @@ public class CameraController {
             case "FAIL" -> RecognitionResult.FAIL;
             case null, default -> throw new BusinessException(ErrorCode.FIELD_SERVICE_UNAVAILABLE);
         };
-        // 버튼 요청도 외부 인식 이벤트와 같은 판정 및 중복 방지 규칙을 사용합니다.
+        // 수동 요청과 초음파 감지 요청 모두 동일한 판정 및 이벤트 중복 방지 규칙을 사용합니다.
         PlateEvent event = new PlateEvent(facility, cameraCode, capture.detectedAt(), result, capture.plateNumber(),
-                capture.confidence(), null, capture.eventKey());
+                capture.detectionConfidence(), capture.ocrConfidence(), null, capture.eventKey());
         if (!validator.validate(event).isEmpty()) {
             throw new BusinessException(ErrorCode.FIELD_SERVICE_UNAVAILABLE);
         }

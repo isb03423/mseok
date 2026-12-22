@@ -10,10 +10,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.math.BigDecimal;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,6 +40,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.transaction.annotation.Transactional;
 
 import com.mobility.mseok.TestcontainersConfiguration;
+import com.mobility.mseok.domain.control.support.ControlClock;
 import com.mobility.mseok.global.security.JwtTokenProvider;
 import com.mobility.mseok.global.security.UserRole;
 import com.sun.net.httpserver.HttpServer;
@@ -102,37 +107,40 @@ class VisitCertificateIntegrationTest {
                 INSERT INTO vehicle (owner_user_id, plate_no, vehicle_type, registered_at)
                 VALUES (:owner, :plate, 'VT01', now() - interval '1 day') RETURNING vehicle_id
                 """).param("owner", owner).param("plate", PLATE).query(Long.class).single();
+        jdbc.sql("DELETE FROM judgment_policy").update();
         jdbc.sql("""
                 INSERT INTO judgment_policy
-                    (disinfect_valid_hours, redisinfect_window_hours, min_confidence, duplicate_window_sec,
-                     effective_from, created_by)
-                VALUES (24, 72, 0.8, 10, now() - interval '1 year', :actor)
+                    (disinfect_valid_hours, redisinfect_window_hours, min_detection_confidence,
+                     min_ocr_confidence, duplicate_window_sec, effective_from, created_by)
+                VALUES (24, 72, 0.5, 0.8, 10, now() - interval '1 year', :actor)
                 """).param("actor", controller).update();
     }
 
     @Test
     void issuesOnceAndExposesCertificateOnlyToAssignedHubAndDriver() throws Exception {
-        long visit = data(mvc.perform(post("/api/hub/visits").header(HttpHeaders.AUTHORIZATION, admin)
-                .contentType(MediaType.APPLICATION_JSON).content("""
-                        {"facilityId":%d,"plateNumber":"%s","vehicleType":"VT01",
-                        "driverName":"테스트","driverPhone":"01000000000"}
-                        """.formatted(hub, PLATE))).andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.registered").value(true)).andReturn()).get("visitId").asLong();
+        JsonNode event = plateEvent(hub, OffsetDateTime.now().minusSeconds(5), "SUCCESS", PLATE, 0.98,
+                "issue-once-event");
+        long visit = event.get("entryId").asLong();
 
         assertThat(jdbc.sql("SELECT judgment_reason FROM vehicle_entry WHERE entry_id = :id")
                 .param("id", visit).query(String.class).single()).isEqualTo("NO_RECORD");
-        mvc.perform(patch("/api/hub/visits/{id}", visit).header(HttpHeaders.AUTHORIZATION, admin)
-                .contentType(MediaType.APPLICATION_JSON).content("{\"routeFrom\":\"테스트 출발지\"}"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.draftCertificate.routeFrom").value("테스트 출발지"));
         String payload = """
-                {"completedAt":"%s","idempotencyKey":"synthetic-key","disinfectionNote":"local-test"}
+                {"completedAt":"%s","vehicleType":"VT01","driverName":"테스트","driverPhone":"01000000000",
+                 "routeFrom":"테스트 출발지","idempotencyKey":"synthetic-key","disinfectionNote":"local-test"}
                 """.formatted(OffsetDateTime.now());
-        long certificate = data(complete(visit, admin, payload)).get("certificateId").asLong();
-        assertThat(data(complete(visit, admin, payload)).get("certificateId").asLong()).isEqualTo(certificate);
+        JsonNode issued = data(complete(visit, admin, payload));
+        String number = issued.get("certificateNo").asString();
+        long certificate = issued.get("certificateId").asLong();
+        assertThat(issued.get("qrPayload").asString()).isEqualTo(number);
+        JsonNode retried = data(complete(visit, admin, payload));
+        assertThat(retried.get("certificateId").asLong()).isEqualTo(certificate);
+        assertThat(retried.get("certificateNo").asString()).isEqualTo(number);
 
         mvc.perform(get("/api/hub/disinfection-certificates/{id}", certificate)
                 .header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.status").value("VALID"));
+                .andExpect(jsonPath("$.data.status").value("VALID"))
+                .andExpect(jsonPath("$.data.routeFrom").value("테스트 출발지"))
+                .andExpect(jsonPath("$.data.maskedDriverName").value("테**"));
         mvc.perform(get("/api/hub/disinfection-certificates/{id}", certificate)
                 .header(HttpHeaders.AUTHORIZATION, otherAdmin)).andExpect(status().isNotFound());
         mvc.perform(get("/api/me/disinfection-certificates/{id}", certificate)
@@ -145,12 +153,13 @@ class VisitCertificateIntegrationTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.items").isEmpty());
         mvc.perform(post("/api/hub/disinfection-certificates/{id}/reprint", certificate)
                 .header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.reprintCount").value(1));
+                .andExpect(jsonPath("$.data.reprintCount").value(1))
+                .andExpect(jsonPath("$.data.certificateNo").value(number));
 
         // 타 거점에 유효 필증으로 출입한 경우, 해당 거점도 출입 미리보기 조회는 가능하지만 재출력은 불가하다.
         String otherEvent = """
                 {"facilityId":%d,"cameraCode":"mock-camera","detectedAt":"%s","recognitionResult":"SUCCESS",
-                 "plateNumber":"%s","confidence":0.98,"eventKey":"cross-hub-visit"}
+                 "plateNumber":"%s","detectionConfidence":0.98,"ocrConfidence":0.98,"eventKey":"cross-hub-visit"}
                 """.formatted(otherHub, OffsetDateTime.now(), PLATE);
         ingest(otherEvent);
         mvc.perform(get("/api/hub/visits").header(HttpHeaders.AUTHORIZATION, otherAdmin))
@@ -167,11 +176,43 @@ class VisitCertificateIntegrationTest {
     }
 
     @Test
+    void certificateNumbersUseFacilityAndKoreanIssueDateWithAnIndependentDailySequence() throws Exception {
+        LocalDate today = LocalDate.now(ControlClock.KST_ZONE);
+        String date = today.format(DateTimeFormatter.BASIC_ISO_DATE);
+        jdbc.sql("""
+                INSERT INTO certificate_issue_counter (facility_id, issue_date, last_number)
+                VALUES (:facility, :yesterday, 99)
+                """).param("facility", hub).param("yesterday", today.minusDays(1)).update();
+        OffsetDateTime time = OffsetDateTime.now().minusMinutes(2).withNano(0);
+        long firstVisit = plateEvent(hub, time, "SUCCESS", PLATE, 0.98, "daily-first").get("entryId").asLong();
+        long secondVisit = plateEvent(hub, time.plusSeconds(30), "SUCCESS", PLATE, 0.98, "daily-second")
+                .get("entryId").asLong();
+        long otherVisit = plateEvent(otherHub, time.plusSeconds(60), "SUCCESS", PLATE, 0.98, "daily-other")
+                .get("entryId").asLong();
+        String firstPayload = """
+                {"completedAt":"%s","idempotencyKey":"daily-first"}
+                """.formatted(time.plusSeconds(5));
+        assertThat(data(complete(firstVisit, admin, firstPayload)).get("certificateNo").asString())
+                .isEqualTo(hub + date + "000001");
+        assertThat(data(complete(firstVisit, admin, firstPayload)).get("certificateNo").asString())
+                .isEqualTo(hub + date + "000001");
+        assertThat(data(complete(secondVisit, admin, """
+                {"completedAt":"%s","idempotencyKey":"daily-second"}
+                """.formatted(time.plusSeconds(35)))).get("certificateNo").asString())
+                .isEqualTo(hub + date + "000002");
+        assertThat(data(complete(otherVisit, otherAdmin, """
+                {"completedAt":"%s","idempotencyKey":"daily-other"}
+                """.formatted(time.plusSeconds(65)))).get("certificateNo").asString())
+                .isEqualTo(otherHub + date + "000001");
+    }
+
+    @Test
     void retriesDeduplicateAndGateResultPreservesJudgment() throws Exception {
         OffsetDateTime time = OffsetDateTime.now().minusMinutes(1).withNano(0);
         String event = """
                 {"facilityId":%d,"cameraCode":"mock-camera","detectedAt":"%s","recognitionResult":"SUCCESS",
-                 "plateNumber":"%s","confidence":0.98,"eventKey":"unit-event"}
+                 "plateNumber":"%s","detectionConfidence":0.99,"ocrConfidence":0.98,
+                 "eventKey":"unit-event"}
                 """.formatted(hub, time, PLATE);
         mvc.perform(post("/internal/plate-events").contentType(MediaType.APPLICATION_JSON).content(event))
                 .andExpect(status().isUnauthorized());
@@ -179,8 +220,14 @@ class VisitCertificateIntegrationTest {
         assertThat(first.get("judgmentReason").asString()).isEqualTo("NO_RECORD");
         long eventId = first.get("eventId").asLong();
         assertThat(data(ingest(event)).get("eventId").asLong()).isEqualTo(eventId);
+        assertThat(jdbc.sql("SELECT detection_confidence FROM plate_recognition WHERE recognition_id = :id")
+                .param("id", eventId).query(BigDecimal.class).single()).isEqualByComparingTo("0.99");
+        assertThat(jdbc.sql("SELECT ocr_confidence FROM plate_recognition WHERE recognition_id = :id")
+                .param("id", eventId).query(BigDecimal.class).single()).isEqualByComparingTo("0.98");
         assertThat(data(ingest(event.replace("unit-event", "duplicate-event"))).get("entryId").asLong())
                 .isEqualTo(first.get("entryId").asLong());
+        assertThat(data(ingest(event.replace("unit-event", "late-delivery").replace(time.toString(),
+                time.minusSeconds(1).toString()))).get("entryId").asLong()).isEqualTo(first.get("entryId").asLong());
 
         String outcome = """
                 {"gateCommand":"HOLD","entryResult":"ENTERED","occurredAt":"%s"}
@@ -193,6 +240,8 @@ class VisitCertificateIntegrationTest {
                 .andExpect(status().isConflict());
         mvc.perform(get("/api/hub/plate-recognitions/{id}", eventId).header(HttpHeaders.AUTHORIZATION, admin))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.detectionConfidence").value(0.99))
+                .andExpect(jsonPath("$.data.ocrConfidence").value(0.98))
                 .andExpect(jsonPath("$.data.recognizedPlate").value(PLATE))
                 .andExpect(jsonPath("$.data.vehicleCategory").value("VT01"))
                 .andExpect(jsonPath("$.data.maskedDriverName").value("o**"))
@@ -201,7 +250,9 @@ class VisitCertificateIntegrationTest {
                 .andExpect(status().isNotFound());
         mvc.perform(get("/api/hub/plate-events").header(HttpHeaders.AUTHORIZATION, admin))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.events.length()").value(2))
+                .andExpect(jsonPath("$.data.events.length()").value(3))
+                .andExpect(jsonPath("$.data.events[0].detectionConfidence").value(0.99))
+                .andExpect(jsonPath("$.data.events[0].ocrConfidence").value(0.98))
                 .andExpect(jsonPath("$.data.events[0].maskedDriverName").value("o**"))
                 .andExpect(jsonPath("$.data.events[0].maskedDriverPhone").value("010-****-0000"));
         mvc.perform(get("/api/hub/plate-events").header(HttpHeaders.AUTHORIZATION, admin)
@@ -214,100 +265,454 @@ class VisitCertificateIntegrationTest {
         mvc.perform(post("/api/biosecurity-violations/{id}/actions", entryId).header(HttpHeaders.AUTHORIZATION, admin)
                 .contentType(MediaType.APPLICATION_JSON).content("""
                         {"reviewStatus":"DONE","reviewResult":"VIOLATION","actionType":"RESTRICT_ENTRY"}
-                        """)).andExpect(status().isCreated());
-        mvc.perform(get("/api/biosecurity-violations/{id}", entryId).header(HttpHeaders.AUTHORIZATION, admin))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.entryRecord.reviewStatus").value("DONE"));
-        mvc.perform(get("/api/biosecurity-violations/{id}", entryId).header(HttpHeaders.AUTHORIZATION, otherAdmin))
+                        """)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/biosecurity-violations/{id}", entryId).header(HttpHeaders.AUTHORIZATION, controlAdmin))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void manualRecognitionStoresBothModelConfidences() throws Exception {
+        long id = data(mvc.perform(post("/api/hub/cameras/61/plate-recognitions")
+                .header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.confidence").doesNotExist())
+                .andExpect(jsonPath("$.data.detectionConfidence").value(0.91))
+                .andExpect(jsonPath("$.data.ocrConfidence").value(0.96))
+                .andReturn()).get("eventId").asLong();
+        assertThat(jdbc.sql("SELECT detection_confidence FROM plate_recognition WHERE recognition_id = :id")
+                .param("id", id).query(BigDecimal.class).single()).isEqualByComparingTo("0.91");
+        assertThat(jdbc.sql("SELECT ocr_confidence FROM plate_recognition WHERE recognition_id = :id")
+                .param("id", id).query(BigDecimal.class).single()).isEqualByComparingTo("0.96");
+    }
+
+    @Test
+    void appliesDetectionAndOcrThresholdsIndependently() throws Exception {
+        OffsetDateTime time = OffsetDateTime.now().minusMinutes(1).withNano(0);
+        JsonNode accepted = plateEvent(hub, time, "SUCCESS", PLATE, 0.5, 0.8, "split-accepted");
+        JsonNode weakDetection = plateEvent(hub, time.plusSeconds(15), "SUCCESS", PLATE, 0.49, 0.98,
+                "split-low-detection");
+        JsonNode weakOcr = plateEvent(hub, time.plusSeconds(30), "SUCCESS", PLATE, 0.95, 0.79,
+                "split-low-ocr");
+
+        assertThat(accepted.get("registered").asBoolean()).isTrue();
+        assertThat(accepted.get("gateCommand").asString()).isEqualTo("OPEN");
+        for (JsonNode event : List.of(weakDetection, weakOcr)) {
+            assertThat(event.get("registered").asBoolean()).isTrue();
+            assertThat(event.get("gateCommand").asString()).isEqualTo("OPEN");
+            mvc.perform(get("/api/hub/plate-recognitions/{id}", event.get("eventId").asLong())
+                    .header(HttpHeaders.AUTHORIZATION, admin))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.result").value("LOW_CONFIDENCE"));
+        }
+        mvc.perform(get("/api/hub/plate-recognitions/{id}", accepted.get("eventId").asLong())
+                .header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.result").value("SUCCESS"))
+                .andExpect(jsonPath("$.data.detectionConfidence").value(0.5))
+                .andExpect(jsonPath("$.data.ocrConfidence").value(0.8))
+                .andExpect(jsonPath("$.data.confidence").doesNotExist());
+    }
+
+    @Test
+    void plateEventsIncludeUnreadableAutomaticRecognition() throws Exception {
+        OffsetDateTime time = OffsetDateTime.now().minusMinutes(1).withNano(0);
+        JsonNode success = plateEvent(hub, time, "SUCCESS", PLATE, 0.98, "ultrasonic-success");
+        JsonNode failed = plateEvent(hub, time.plusSeconds(1), "FAIL", null, 0, "ultrasonic-failed");
+        JsonNode uncertain = plateEvent(hub, time.plusSeconds(2), "LOW_CONFIDENCE", null, 0, "ultrasonic-uncertain");
+        plateEvent(otherHub, time.plusSeconds(3), "FAIL", null, 0, "ultrasonic-other");
+        mvc.perform(get("/api/hub/plate-events").header(HttpHeaders.AUTHORIZATION, admin)
+                .param("since", time.toString()).param("afterEventId", success.get("eventId").asString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.events.length()").value(2))
+                .andExpect(jsonPath("$.data.events[0].eventId").value(failed.get("eventId").asLong()))
+                .andExpect(jsonPath("$.data.events[0].plateNumber").isEmpty())
+                .andExpect(jsonPath("$.data.events[0].recognitionStatus").value("FAIL"))
+                .andExpect(jsonPath("$.data.events[0].visitId").value(failed.get("entryId").asLong()))
+                .andExpect(jsonPath("$.data.events[1].eventId").value(uncertain.get("eventId").asLong()))
+                .andExpect(jsonPath("$.data.events[1].plateNumber").isEmpty())
+                .andExpect(jsonPath("$.data.events[1].recognitionStatus").value("LOW_CONFIDENCE"))
+                .andExpect(jsonPath("$.data.nextCursor.afterEventId").value(uncertain.get("eventId").asLong()));
+    }
+
+    @Test
+    void lowConfidenceHubPlateUsesRegisteredVehicleFlow() throws Exception {
+        OffsetDateTime time = OffsetDateTime.now().minusMinutes(1).withNano(0);
+        JsonNode matching = plateEvent(hub, time, "SUCCESS", PLATE, 0.4, "candidate-registered");
+        JsonNode unknown = plateEvent(hub, time.plusSeconds(1), "LOW_CONFIDENCE", "88허9999", 0.4,
+                "candidate-unregistered");
+        assertThat(matching.get("registered").asBoolean()).isTrue();
+        assertThat(matching.get("gateCommand").asString()).isEqualTo("OPEN");
+        assertThat(unknown.get("registered").asBoolean()).isFalse();
+        assertThat(unknown.get("judgmentReason").asString()).isEqualTo("UNREGISTERED");
+        assertThat(unknown.get("gateCommand").asString()).isEqualTo("HOLD");
+        long recognitionId = matching.get("eventId").asLong();
+
+        mvc.perform(get("/api/hub/plate-events").header(HttpHeaders.AUTHORIZATION, admin)
+                .param("since", time.minusSeconds(1).toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.events[0].recognitionStatus").value("LOW_CONFIDENCE"))
+                .andExpect(jsonPath("$.data.events[0].registered").value(true))
+                .andExpect(jsonPath("$.data.events[1].registered").value(false));
+        mvc.perform(get("/api/hub/plate-recognitions/{id}", recognitionId)
+                .header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.registered").value(true))
+                .andExpect(jsonPath("$.data.maskedDriverName").isNotEmpty());
+
+        long visitId = matching.get("entryId").asLong();
+        long certificateId = data(complete(visitId, admin, """
+                {"completedAt":"%s","idempotencyKey":"low-confidence-certificate"}
+                """.formatted(OffsetDateTime.now()))).get("certificateId").asLong();
+        mvc.perform(get("/api/hub/plate-recognitions/{id}", recognitionId)
+                .header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.candidateRegistered").isEmpty())
+                .andExpect(jsonPath("$.data.registered").value(true))
+                .andExpect(jsonPath("$.data.plateNumber").value(PLATE))
+                .andExpect(jsonPath("$.data.certificateId").value(certificateId))
+                .andExpect(jsonPath("$.data.hasVisitDraft").doesNotExist())
+                .andExpect(jsonPath("$.data.correctedPlate").isEmpty());
+    }
+
+    @Test
+    void detectsOnlyActualFarmEntriesAndScopesNotifications() throws Exception {
+        long farm = farm("Farm A");
+        long checkpoint = checkpoint("Checkpoint A");
+        OffsetDateTime time = OffsetDateTime.now().minusHours(2).withNano(0);
+        JsonNode hubEntry = plateEvent(hub, time, "SUCCESS", PLATE, 0.98, "hub");
+        assertThat(hubEntry.get("gateCommand").asString()).isEqualTo("OPEN");
+        gate(hubEntry, "OPEN", "ENTERED", time.plusSeconds(1));
+        JsonNode checkpointEntry = plateEvent(checkpoint, time.plusMinutes(1), "SUCCESS", PLATE, 0.98, "checkpoint");
+        gate(checkpointEntry, "HOLD", "ENTERED", time.plusMinutes(1).plusSeconds(1));
+        JsonNode rejectedFarm = plateEvent(farm, time.plusMinutes(2), "SUCCESS", PLATE, 0.98, "rejected");
+        assertThat(rejectedFarm.get("gateCommand").asString()).isEqualTo("HOLD");
+        gate(rejectedFarm, "HOLD", "NOT_ENTERED", time.plusMinutes(2).plusSeconds(1));
+        mvc.perform(get("/api/biosecurity-violations").header(HttpHeaders.AUTHORIZATION, controlAdmin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.items").isEmpty());
+        mvc.perform(get("/api/notifications").header(HttpHeaders.AUTHORIZATION, controlAdmin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.unreadCount").value(0));
+
+        JsonNode farmEntry = plateEvent(farm, time.plusMinutes(3), "SUCCESS", PLATE, 0.98, "entered");
+        gate(farmEntry, "HOLD", "ENTERED", time.plusMinutes(3).plusSeconds(1));
+        gate(farmEntry, "HOLD", "ENTERED", time.plusMinutes(3).plusSeconds(1));
+        JsonNode unregistered = plateEvent(farm, time.plusMinutes(4), "SUCCESS", "88허9999", 0.98, "unregistered");
+        gate(unregistered, "HOLD", "ENTERED", time.plusMinutes(4).plusSeconds(1));
+        JsonNode lowConfidence = plateEvent(farm, time.plusMinutes(5), "SUCCESS", PLATE, 0.4, "uncertain");
+        gate(lowConfidence, "HOLD", "ENTERED", time.plusMinutes(5).plusSeconds(1));
+        JsonNode failed = plateEvent(farm, time.plusMinutes(6), "FAIL", null, 0, "failed");
+        gate(failed, "HOLD", "ENTERED", time.plusMinutes(6).plusSeconds(1));
+        mvc.perform(get("/api/biosecurity-violations").header(HttpHeaders.AUTHORIZATION, controlAdmin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.pageInfo.totalElements").value(2))
+                .andExpect(jsonPath("$.data.items[0].violationType").value("UNREGISTERED"))
+                .andExpect(jsonPath("$.data.items[1].violationType").value("NO_RECORD"));
+        mvc.perform(get("/api/biosecurity-violations").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.items").isEmpty());
+        mvc.perform(get("/api/admin/biosecurity-violations/summary").header(HttpHeaders.AUTHORIZATION, controlAdmin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.byType.length()").value(2));
+
+        jdbc.sql("""
+                INSERT INTO disinfection (vehicle_id, plate_no, facility_id, completed_at, valid_until,
+                    certificate_no, certificate_at)
+                VALUES (:vehicle, :plate, :hub, :at, :validUntil, 'FARM-TEST-CERT', :at)
+                """).param("vehicle", vehicle).param("plate", PLATE).param("hub", hub)
+                .param("at", time.plusMinutes(7)).param("validUntil", time.plusMinutes(8)).update();
+        JsonNode expired = plateEvent(farm, time.plusMinutes(9), "SUCCESS", PLATE, 0.98, "expired");
+        assertThat(expired.get("judgmentReason").asString()).isEqualTo("EXPIRED");
+        gate(expired, "HOLD", "ENTERED", time.plusMinutes(9).plusSeconds(1));
+        long otherFarm = farm("Farm B");
+        JsonNode risk = plateEvent(otherFarm, time.plusMinutes(10), "SUCCESS", PLATE, 0.98, "risk");
+        assertThat(risk.get("judgmentReason").asString()).isEqualTo("NO_REDISINFECT_AFTER_RISK");
+        gate(risk, "HOLD", "ENTERED", time.plusMinutes(10).plusSeconds(1));
+
+        jdbc.sql("""
+                INSERT INTO disinfection (vehicle_id, plate_no, facility_id, completed_at, valid_until,
+                    certificate_no, certificate_at)
+                VALUES (:vehicle, :plate, :hub, :at, :validUntil, 'FARM-VALID-CERT', :at)
+                """).param("vehicle", vehicle).param("plate", PLATE).param("hub", hub)
+                .param("at", time.plusMinutes(11)).param("validUntil", time.plusDays(1)).update();
+        JsonNode valid = plateEvent(farm, time.plusMinutes(12), "SUCCESS", PLATE, 0.98, "valid");
+        assertThat(valid.get("gateCommand").asString()).isEqualTo("OPEN");
+        gate(valid, "OPEN", "ENTERED", time.plusMinutes(12).plusSeconds(1));
+
+        mvc.perform(get("/api/biosecurity-violations").header(HttpHeaders.AUTHORIZATION, controlAdmin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.pageInfo.totalElements").value(2));
+        JsonNode central = data(mvc.perform(get("/api/notifications").header(HttpHeaders.AUTHORIZATION, controlAdmin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.unreadCount").value(2)).andReturn());
+        long notificationId = central.get("items").get(0).get("notificationId").asLong();
+        mvc.perform(patch("/api/notifications/{id}/read", notificationId).header(HttpHeaders.AUTHORIZATION, admin))
                 .andExpect(status().isForbidden());
     }
 
     @Test
-    void sendsOnlyActionableBiosecurityNotificationsToTheirIntendedAdmins() throws Exception {
-        long firstCheckpoint = checkpoint("시험 통제초소 1");
-        long secondCheckpoint = checkpoint("시험 통제초소 2");
-        OffsetDateTime time = OffsetDateTime.now().minusHours(2).withNano(0);
-        String success = "SUCCESS";
-
-        plateEvent(hub, time, "FAIL", null, 0, "failed");
-        JsonNode lowConfidence = plateEvent(hub, time, success, PLATE, 0.4, "uncertain");
-        assertThat(lowConfidence.get("judgmentReason").asString()).isEqualTo("RECOGNITION_FAIL");
-        plateEvent(hub, time, success, PLATE, 0.98, "hub-no-record");
+    void unregisteredHubManualDecisionIsScopedAndIdempotent() throws Exception {
+        OffsetDateTime time = OffsetDateTime.now().minusMinutes(1).withNano(0);
+        JsonNode first = plateEvent(hub, time, "LOW_CONFIDENCE", "88허9999", 0.4, "manual-approval");
+        assertThat(first.get("gateCommand").asString()).isEqualTo("HOLD");
+        long id = first.get("entryId").asLong();
+        String path = "/api/hub/visits/" + id + "/entry-decision";
+        String body = """
+                {"decision":"APPROVED","reason":"Confirmed"}
+                """;
+        mvc.perform(patch(path).header(HttpHeaders.AUTHORIZATION, admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"decision\":\"APPROVED\"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(patch(path).header(HttpHeaders.AUTHORIZATION, otherAdmin)
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isNotFound());
+        mvc.perform(patch(path).header(HttpHeaders.AUTHORIZATION, admin)
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.gateCommand").value("OPEN"))
+                .andExpect(jsonPath("$.data.manualDecision").value("APPROVED"))
+                .andExpect(jsonPath("$.data.visitPurpose").isEmpty())
+                .andExpect(jsonPath("$.data.reason").value("Confirmed"));
+        mvc.perform(patch(path).header(HttpHeaders.AUTHORIZATION, admin)
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk());
+        mvc.perform(patch(path).header(HttpHeaders.AUTHORIZATION, admin)
+                .contentType(MediaType.APPLICATION_JSON).content(body.replace("APPROVED", "REJECTED")))
+                .andExpect(status().isConflict());
+        gate(first, "OPEN", "ENTERED", time.plusSeconds(5));
         mvc.perform(get("/api/notifications").header(HttpHeaders.AUTHORIZATION, admin))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.unreadCount").value(0));
-        mvc.perform(get("/api/notifications").header(HttpHeaders.AUTHORIZATION, controlAdmin))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.unreadCount").value(0));
-
-        // 저신뢰 번호를 정확한 미등록 번호로 정정할 때 처음 시설 알림을 생성한다.
-        mvc.perform(post("/api/hub/visits").header(HttpHeaders.AUTHORIZATION, admin)
-                .contentType(MediaType.APPLICATION_JSON).content("""
-                        {"facilityId":%d,"recognitionId":%d,"plateNumber":"88허9999"}
-                        """.formatted(hub, lowConfidence.get("eventId").asLong())))
-                .andExpect(status().isCreated());
-        JsonNode local = data(mvc.perform(get("/api/notifications").header(HttpHeaders.AUTHORIZATION, admin))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.unreadCount").value(1))
-                .andExpect(jsonPath("$.data.items[0].title").value("미등록 차량 감지")).andReturn());
-        long localId = local.get("items").get(0).get("notificationId").asLong();
-        mvc.perform(get("/api/notifications").header(HttpHeaders.AUTHORIZATION, otherAdmin))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.unreadCount").value(0));
+                .andExpect(jsonPath("$.data.items[0].category").value("FACILITY"));
         mvc.perform(get("/api/notifications").header(HttpHeaders.AUTHORIZATION, controlAdmin))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.unreadCount").value(0));
-        mvc.perform(patch("/api/notifications/{id}/read", localId).header(HttpHeaders.AUTHORIZATION, controlAdmin))
-                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/biosecurity-violations").header(HttpHeaders.AUTHORIZATION, controlAdmin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.items").isEmpty());
 
-        JsonNode first = plateEvent(firstCheckpoint, time.plusMinutes(1), success, PLATE, 0.98, "checkpoint-one");
-        mvc.perform(post("/internal/plate-events/{event}/gate-results", first.get("eventId").asLong())
-                .header("X-Service-Key", KEY).contentType(MediaType.APPLICATION_JSON).content("""
-                        {"gateCommand":"HOLD","entryResult":"ENTERED","occurredAt":"%s"}
-                        """.formatted(time.plusMinutes(1).plusSeconds(1)))).andExpect(status().isOk());
-        JsonNode second = plateEvent(secondCheckpoint, time.plusMinutes(2), success, PLATE, 0.98, "checkpoint-two");
-        assertThat(second.get("judgmentReason").asString()).isEqualTo("NO_REDISINFECT_AFTER_RISK");
-        JsonNode central = data(mvc.perform(get("/api/notifications").header(HttpHeaders.AUTHORIZATION, controlAdmin))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.unreadCount").value(2))
-                .andExpect(jsonPath("$.data.items[0].title").value("위험시설 방문 후 재소독 미이행")).andReturn());
-        long centralId = central.get("items").get(0).get("notificationId").asLong();
-        mvc.perform(patch("/api/notifications/{id}/read", centralId).header(HttpHeaders.AUTHORIZATION, admin))
-                .andExpect(status().isForbidden());
-        mvc.perform(patch("/api/notifications/read-all").header(HttpHeaders.AUTHORIZATION, admin))
-                .andExpect(status().isNoContent());
-        mvc.perform(get("/api/notifications").header(HttpHeaders.AUTHORIZATION, admin))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.unreadCount").value(0))
-                .andExpect(jsonPath("$.data.items.length()").value(1));
-        mvc.perform(get("/api/notifications").header(HttpHeaders.AUTHORIZATION, controlAdmin))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.unreadCount").value(2));
-
-        jdbc.sql("""
-                INSERT INTO disinfection (vehicle_id, plate_no, facility_id, completed_at, valid_until)
-                VALUES (:vehicle, :plate, :hub, :at, :validUntil)
-                """).param("vehicle", vehicle).param("plate", PLATE).param("hub", hub)
-                .param("at", time.plusMinutes(3)).param("validUntil", time.plusDays(1)).update();
-        JsonNode afterDisinfection = plateEvent(secondCheckpoint, time.plusMinutes(4), success, PLATE,
-                0.98, "after-disinfection");
-        assertThat(afterDisinfection.get("judgment").asString()).isEqualTo("FULFILLED");
-        mvc.perform(get("/api/notifications").header(HttpHeaders.AUTHORIZATION, controlAdmin))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.unreadCount").value(2));
-
-        jdbc.sql("UPDATE disinfection SET valid_until = :at WHERE vehicle_id = :vehicle")
-                .param("at", time.plusMinutes(5)).param("vehicle", vehicle).update();
-        JsonNode expiredAtHub = plateEvent(hub, time.plusMinutes(6), success, PLATE, 0.98, "expired-at-hub");
-        assertThat(expiredAtHub.get("judgmentReason").asString()).isEqualTo("EXPIRED");
-        mvc.perform(get("/api/notifications").header(HttpHeaders.AUTHORIZATION, controlAdmin))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.unreadCount").value(2));
-        JsonNode expiredAtCheckpoint = plateEvent(secondCheckpoint, time.plusMinutes(7), success, PLATE,
-                0.98, "expired-at-checkpoint");
-        assertThat(expiredAtCheckpoint.get("judgmentReason").asString()).isEqualTo("EXPIRED");
-        mvc.perform(get("/api/notifications").header(HttpHeaders.AUTHORIZATION, controlAdmin))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.unreadCount").value(3))
-                .andExpect(jsonPath("$.data.items[0].title").value("소독필증 유효기간 만료"));
-        mvc.perform(get("/api/notifications").header(HttpHeaders.AUTHORIZATION, admin))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.unreadCount").value(0));
+        JsonNode rejected = plateEvent(hub, time.plusSeconds(20), "LOW_CONFIDENCE", "88허0000", 0.4, "manual-rejection");
+        long rejectedId = rejected.get("entryId").asLong();
+        mvc.perform(patch("/api/hub/visits/{visitId}/entry-decision", rejectedId)
+                .header(HttpHeaders.AUTHORIZATION, admin).contentType(MediaType.APPLICATION_JSON)
+                .content(body.replace("APPROVED", "REJECTED"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.gateCommand").value("HOLD"))
+                .andExpect(jsonPath("$.data.visitPurpose").isEmpty());
+        gate(rejected, "HOLD", "NOT_ENTERED", time.plusSeconds(21));
+        assertThat(jdbc.sql("SELECT count(*) FROM vehicle WHERE plate_no = '88허0000'").query(Long.class).single())
+                .isZero();
     }
 
-    private JsonNode plateEvent(long facility, OffsetDateTime at, String result, String plate, double confidence,
+    @Test
+    void tripsConnectGpsAndFacilityEventsWithoutPreRegistration() throws Exception {
+        long farm = farm("Trip Farm");
+        String path = "/api/me/vehicles/" + vehicle + "/travel-plan";
+        mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, driver)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("NOT_STARTED"));
+        mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, otherDriver)).andExpect(status().isNotFound());
+        JsonNode started = data(mvc.perform(post(path).header(HttpHeaders.AUTHORIZATION, driver))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("DRIVING")).andReturn());
+        long planId = started.get("planId").asLong();
+        assertThat(data(mvc.perform(post(path).header(HttpHeaders.AUTHORIZATION, driver))
+                .andExpect(status().isOk()).andReturn()).get("planId").asLong()).isEqualTo(planId);
+        OffsetDateTime startedAt = OffsetDateTime.parse(started.get("startedAt").asString());
+        gpsPoint(startedAt.minusSeconds(2), "35.1");
+        gpsPoint(startedAt, "35.2");
+        JsonNode hubEntry = plateEvent(hub, OffsetDateTime.now(), "SUCCESS", PLATE, 0.98, "trip-hub");
+        JsonNode farmEntry = plateEvent(farm, OffsetDateTime.now(), "SUCCESS", PLATE, 0.98, "trip-farm");
+        mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, driver)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("ARRIVED"))
+                .andExpect(jsonPath("$.data.departureEntryId").value(hubEntry.get("entryId").asLong()))
+                .andExpect(jsonPath("$.data.arrivalEntryId").value(farmEntry.get("entryId").asLong()));
+        gate(farmEntry, "HOLD", "ENTERED", OffsetDateTime.now());
+
+        String tracks = "/api/admin/vehicles/" + vehicle + "/gps-tracks";
+        String from = startedAt.minusMinutes(1).toString();
+        mvc.perform(get("/api/admin/gps/route-vehicles").param("from", from).param("region", "Test Region")
+                .header(HttpHeaders.AUTHORIZATION, controlAdmin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.pageInfo.totalElements").value(1))
+                .andExpect(jsonPath("$.data.items[0].vehicleId").value(vehicle));
+        mvc.perform(get(tracks).param("from", from).param("region", "Test Region")
+                .header(HttpHeaders.AUTHORIZATION, controlAdmin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.coordinates.length()").value(1))
+                .andExpect(jsonPath("$.data.events.length()").value(2))
+                .andExpect(jsonPath("$.data.events[0].eventCode").value("DEPARTURE"))
+                .andExpect(jsonPath("$.data.events[1].eventCode").value("ARRIVAL"))
+                .andExpect(jsonPath("$.data.events[1].planId").value(planId))
+                .andExpect(jsonPath("$.data.coordinates[0].planId").value(planId))
+                .andExpect(jsonPath("$.data.trips[0].startLatitude").value(35.2))
+                .andExpect(jsonPath("$.data.trips[0].startFacilityName").isEmpty())
+                .andExpect(jsonPath("$.data.summary.biosecurityStatus").value("SUSPECTED"));
+        mvc.perform(get("/api/admin/gps/route-vehicles").param("from", from).param("region", "No Match")
+                .header(HttpHeaders.AUTHORIZATION, controlAdmin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items").isEmpty());
+        mvc.perform(get(tracks).param("from", from).param("region", "No Match")
+                .header(HttpHeaders.AUTHORIZATION, controlAdmin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.coordinates").isEmpty()).andExpect(jsonPath("$.data.events").isEmpty());
+
+        JsonNode nextHub = plateEvent(otherHub, OffsetDateTime.now(), "SUCCESS", PLATE, 0.98, "next-trip");
+        JsonNode next = data(mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, driver))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("DRIVING"))
+                .andExpect(jsonPath("$.data.departureEntryId").value(nextHub.get("entryId").asLong())).andReturn());
+        assertThat(next.get("planId").asLong()).isNotEqualTo(planId);
+        assertThat(jdbc.sql("SELECT ended_at IS NOT NULL FROM driver_travel_plan WHERE plan_id = :id")
+                .param("id", planId).query(Boolean.class).single()).isTrue();
+        long secondOwner = jdbc.sql("SELECT user_id FROM user_account WHERE user_name = 'other-driver-test'")
+                .query(Long.class).single();
+        jdbc.sql("""
+                INSERT INTO vehicle (owner_user_id, plate_no, vehicle_type, registered_at)
+                VALUES (:owner, '99하0002', 'VT02', now() - interval '1 day')
+                """).param("owner", secondOwner).update();
+        complete(nextHub.get("entryId").asLong(), otherAdmin, """
+                {"completedAt":"%s","plateNumber":"99하0002","idempotencyKey":"correct-next-trip"}
+                """.formatted(OffsetDateTime.now()));
+        mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, driver)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.planId").value(planId))
+                .andExpect(jsonPath("$.data.status").value("ARRIVED"));
+    }
+
+    @Test
+    void hubRecognitionStartsTripAtFacilityBeforeGpsArrives() throws Exception {
+        jdbc.sql("UPDATE facility SET latitude = 36.601300, longitude = 126.660800 WHERE facility_id = :id")
+                .param("id", hub).update();
+        OffsetDateTime at = OffsetDateTime.now().minusMinutes(3).withNano(0);
+        JsonNode entry = plateEvent(hub, at, "SUCCESS", PLATE, 0.98, "automatic-hub-start");
+        String planPath = "/api/me/vehicles/" + vehicle + "/travel-plan";
+        JsonNode plan = data(mvc.perform(get(planPath).header(HttpHeaders.AUTHORIZATION, driver))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("DRIVING"))
+                .andReturn());
+        long planId = plan.get("planId").asLong();
+        String tracks = "/api/admin/vehicles/" + vehicle + "/gps-tracks";
+        MvcResult withoutGps = mvc.perform(get(tracks).param("from", at.minusMinutes(1).toString())
+                .header(HttpHeaders.AUTHORIZATION, controlAdmin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.events.length()").value(1))
+                .andExpect(jsonPath("$.data.events[0].entryId").value(entry.get("entryId").asLong()))
+                .andExpect(jsonPath("$.data.summary.visitedFacilityCount").value(1))
+                .andExpect(jsonPath("$.data.trips.length()").value(1))
+                .andExpect(jsonPath("$.data.trips[0].planId").value(planId))
+                .andExpect(jsonPath("$.data.trips[0].startLatitude").value(36.6013))
+                .andExpect(jsonPath("$.data.trips[0].startLongitude").value(126.6608))
+                .andReturn();
+        JsonNode route = data(withoutGps);
+        assertThat(route.get("trips").get(0).get("startedAt").asText())
+                .isEqualTo(route.get("events").get(0).get("occurredAt").asText());
+        assertThat(route.get("trips").get(0).get("startFacilityName").asText())
+                .isEqualTo(route.get("events").get(0).get("facilityName").asText());
+
+        // GPS가 나중에 들어오고 운행이 종료되어도 실제 자동 시작 위치는 거점이다.
+        gpsPoint(at.plusMinutes(1), "36.620000");
+        mvc.perform(post(planPath + "/" + planId + "/finish").header(HttpHeaders.AUTHORIZATION, driver))
+                .andExpect(status().isOk());
+        mvc.perform(get(tracks).param("from", at.minusMinutes(1).toString())
+                .header(HttpHeaders.AUTHORIZATION, controlAdmin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.trips[0].startLatitude").value(36.6013))
+                .andExpect(jsonPath("$.data.trips[0].endLatitude").value(36.62));
+        mvc.perform(get(tracks).param("from", at.plusSeconds(1).toString())
+                .header(HttpHeaders.AUTHORIZATION, controlAdmin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.events").isEmpty())
+                .andExpect(jsonPath("$.data.trips[0].startedAt").isEmpty())
+                .andExpect(jsonPath("$.data.trips[0].startFacilityName").isEmpty())
+                .andExpect(jsonPath("$.data.trips[0].endLatitude").value(36.62));
+    }
+
+    @Test
+    void fallsBackToVisitedFacilityCoordinatesUntilGpsArrives() throws Exception {
+        jdbc.sql("""
+                UPDATE facility SET latitude = 36.601300, longitude = 126.660800, region = 'Test Region'
+                WHERE facility_id = :id
+                """).param("id", hub).update();
+        jdbc.sql("""
+                UPDATE facility SET latitude = 36.815100, longitude = 127.113900, region = 'Test Region'
+                WHERE facility_id = :id
+                """).param("id", otherHub).update();
+        long checkpoint = checkpoint("Trip Checkpoint");
+        jdbc.sql("""
+                UPDATE facility SET latitude = 36.645000, longitude = 126.660800, region = 'Test Region'
+                WHERE facility_id = :id
+                """).param("id", checkpoint).update();
+        long farm = farm("Fallback Farm");
+        jdbc.sql("UPDATE facility SET latitude = 36.691300, longitude = 126.660800 WHERE facility_id = :id")
+                .param("id", farm).update();
+
+        String planPath = "/api/me/vehicles/" + vehicle + "/travel-plan";
+        JsonNode started = data(mvc.perform(post(planPath).header(HttpHeaders.AUTHORIZATION, driver))
+                .andExpect(status().isOk()).andReturn());
+        long planId = started.get("planId").asLong();
+        OffsetDateTime startedAt = OffsetDateTime.parse(started.get("startedAt").asString()).minusMinutes(10);
+        jdbc.sql("UPDATE driver_travel_plan SET started_at = :at WHERE plan_id = :id")
+                .param("at", startedAt).param("id", planId).update();
+        // 운행 시작 전 방문은 폴백 좌표에서 제외되어야 한다.
+        plateEvent(checkpoint, startedAt.minusMinutes(5), "SUCCESS", PLATE, 0.98, "fallback-before");
+        plateEvent(hub, startedAt.plusMinutes(1), "SUCCESS", PLATE, 0.98, "fallback-hub");
+        plateEvent(checkpoint, startedAt.plusMinutes(5), "SUCCESS", PLATE, 0.98, "fallback-checkpoint");
+        plateEvent(farm, startedAt.plusMinutes(10), "SUCCESS", PLATE, 0.98, "fallback-farm");
+
+        String tracks = "/api/admin/vehicles/" + vehicle + "/gps-tracks";
+        String from = startedAt.minusMinutes(10).toString();
+        mvc.perform(get("/api/admin/gps/route-vehicles").param("from", from).param("region", "Test Region")
+                .header(HttpHeaders.AUTHORIZATION, controlAdmin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].vehicleId").value(vehicle));
+        MvcResult fallbackResult = mvc.perform(get(tracks).param("from", from).param("region", "Test Region")
+                .header(HttpHeaders.AUTHORIZATION, controlAdmin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.coordinates.length()").value(3))
+                .andExpect(jsonPath("$.data.coordinates[0].latitude").value(36.6013))
+                .andExpect(jsonPath("$.data.coordinates[0].gpsRecorded").value(false))
+                .andExpect(jsonPath("$.data.coordinates[0].planId").value(planId))
+                .andExpect(jsonPath("$.data.coordinates[1].latitude").value(36.645))
+                .andExpect(jsonPath("$.data.coordinates[1].planId").value(planId))
+                .andExpect(jsonPath("$.data.coordinates[2].latitude").value(36.6913))
+                .andExpect(jsonPath("$.data.coordinates[2].planId").value(planId))
+                .andExpect(jsonPath("$.data.summary.totalDurationMin").value(9))
+                .andExpect(jsonPath("$.data.events[1].planId").value(planId))
+                .andExpect(jsonPath("$.data.events[2].planId").value(planId))
+                .andExpect(jsonPath("$.data.events[3].planId").value(planId))
+                .andReturn();
+        assertThat(data(fallbackResult).get("summary").get("totalDistanceKm").asDouble()).isBetween(9.5, 10.5);
+
+        // 실제 GPS가 수신되면 해당 운행은 시설 폴백 대신 실제 GPS 좌표를 사용한다.
+        gpsPoint(startedAt.plusMinutes(2), "36.620000");
+        mvc.perform(get(tracks).param("from", from).param("region", "Test Region")
+                .header(HttpHeaders.AUTHORIZATION, controlAdmin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.coordinates.length()").value(1))
+                .andExpect(jsonPath("$.data.coordinates[0].latitude").value(36.62))
+                .andExpect(jsonPath("$.data.coordinates[0].gpsRecorded").value(true))
+                .andExpect(jsonPath("$.data.coordinates[0].planId").value(planId));
+
+        // 다음 운행에 GPS가 없으면 이전 운행의 실제 GPS와 다음 운행의 시설 폴백이 함께 반환된다.
+        plateEvent(otherHub, OffsetDateTime.now(), "SUCCESS", PLATE, 0.98, "fallback-next-hub");
+        long nextPlanId = data(mvc.perform(get(planPath).header(HttpHeaders.AUTHORIZATION, driver))
+                .andExpect(status().isOk()).andReturn()).get("planId").asLong();
+        mvc.perform(get(tracks).param("from", from).param("region", "Test Region")
+                .header(HttpHeaders.AUTHORIZATION, controlAdmin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.coordinates.length()").value(2))
+                .andExpect(jsonPath("$.data.coordinates[0].planId").value(planId))
+                .andExpect(jsonPath("$.data.coordinates[0].latitude").value(36.62))
+                .andExpect(jsonPath("$.data.coordinates[1].planId").value(nextPlanId))
+                .andExpect(jsonPath("$.data.coordinates[1].gpsRecorded").value(false))
+                .andExpect(jsonPath("$.data.coordinates[1].latitude").value(36.8151));
+    }
+
+    private long farm(String name) {
+        return jdbc.sql("""
+                INSERT INTO facility (facility_name, facility_type, facility_subtype, region)
+                VALUES (:name, 'LIVESTOCK_FACILITY', 'FARM', 'Test Region') RETURNING facility_id
+                """).param("name", name).query(Long.class).single();
+    }
+
+    private void gate(JsonNode event, String command, String result, OffsetDateTime at) throws Exception {
+        mvc.perform(post("/internal/plate-events/{event}/gate-results", event.get("eventId").asLong())
+                .header("X-Service-Key", KEY).contentType(MediaType.APPLICATION_JSON).content("""
+                        {"gateCommand":"%s","entryResult":"%s","occurredAt":"%s"}
+                        """.formatted(command, result, at))).andExpect(status().isOk());
+    }
+
+    private void gpsPoint(OffsetDateTime at, String latitude) throws Exception {
+        mvc.perform(post("/internal/gps-tracks").header("X-GPS-API-Key", GPS_KEY)
+                .contentType(MediaType.APPLICATION_JSON).content("""
+                        {"vehicleId":%d,"latitude":%s,"longitude":128.1,"recordedAt":"%s"}
+                        """.formatted(vehicle, latitude, at))).andExpect(status().isCreated());
+    }
+
+    private JsonNode plateEvent(long facility, OffsetDateTime at, String result, String plate, double ocrConfidence,
             String key) throws Exception {
+        return plateEvent(facility, at, result, plate, 0.95, ocrConfidence, key);
+    }
+
+    private JsonNode plateEvent(long facility, OffsetDateTime at, String result, String plate,
+            double detectionConfidence, double ocrConfidence, String key) throws Exception {
         return data(ingest("""
                 {"facilityId":%d,"cameraCode":"mock-camera","detectedAt":"%s","recognitionResult":"%s",
-                 "plateNumber":%s,"confidence":%s,"eventKey":"%s"}
-                """.formatted(facility, at, result, plate == null ? "null" : "\"" + plate + "\"", confidence, key)));
+                 "plateNumber":%s,"detectionConfidence":%s,"ocrConfidence":%s,"eventKey":"%s"}
+                """.formatted(facility, at, result, plate == null ? "null" : "\"" + plate + "\"",
+                detectionConfidence, ocrConfidence, key)));
     }
 
     private long checkpoint(String name) {
@@ -356,13 +761,13 @@ class VisitCertificateIntegrationTest {
                 .andExpect(jsonPath("$.data.latitude").value(35.2))
                 .andExpect(jsonPath("$.data.speedTrend.length()").value(1));
 
-        long visit = data(mvc.perform(post("/api/hub/visits").header(HttpHeaders.AUTHORIZATION, admin)
-                .contentType(MediaType.APPLICATION_JSON).content("""
-                        {"facilityId":%d,"plateNumber":"%s"}
-                        """.formatted(hub, PLATE))).andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.draftCertificate.routeFrom").value("합성 출발지"))
-                .andExpect(jsonPath("$.data.draftCertificate.routeTo").value("합성 목적지"))
-                .andReturn()).get("visitId").asLong();
+        JsonNode hubVisit = plateEvent(hub, OffsetDateTime.now(), "SUCCESS", PLATE, 0.98,
+                "travel-plan-visit");
+        long visit = hubVisit.get("entryId").asLong();
+        mvc.perform(get("/api/hub/plate-recognitions/{id}", hubVisit.get("eventId").asLong())
+                .header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.routeFrom").value("합성 출발지"))
+                .andExpect(jsonPath("$.data.routeTo").value("합성 목적지"));
         long certificate = data(complete(visit, admin, """
                 {"completedAt":"%s","idempotencyKey":"travel-plan-certificate"}
                 """.formatted(OffsetDateTime.now()))).get("certificateId").asLong();
@@ -384,6 +789,68 @@ class VisitCertificateIntegrationTest {
         mvc.perform(get(live).header(HttpHeaders.AUTHORIZATION, controlAdmin)).andExpect(status().isNotFound());
         mvc.perform(get("/api/me/travel-plans").header(HttpHeaders.AUTHORIZATION, driver))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data").isEmpty());
+    }
+
+    @Test
+    void driverGpsRequiresOwnedActiveTripAndRemainsInRouteHistory() throws Exception {
+        String start = "/api/me/vehicles/" + vehicle + "/travel-plan";
+        long planId = data(mvc.perform(post(start).header(HttpHeaders.AUTHORIZATION, driver))
+                .andExpect(status().isOk()).andReturn()).get("planId").asLong();
+        OffsetDateTime startedAt = OffsetDateTime.now().minusSeconds(10);
+        jdbc.sql("UPDATE driver_travel_plan SET started_at = :at WHERE plan_id = :id")
+                .param("at", startedAt).param("id", planId).update();
+        String endpoint = "/api/me/travel-plans/" + planId + "/gps-tracks";
+        OffsetDateTime recordedAt = startedAt.plusSeconds(2);
+        String point = """
+                {"vehicleId":%d,"latitude":35.2,"longitude":128.2,"recordedAt":"%s","speedKmh":36}
+                """.formatted(vehicle, recordedAt);
+
+        mvc.perform(post(endpoint).contentType(MediaType.APPLICATION_JSON).content(point))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post(endpoint).header(HttpHeaders.AUTHORIZATION, controlAdmin)
+                .contentType(MediaType.APPLICATION_JSON).content(point)).andExpect(status().isForbidden());
+        mvc.perform(post(endpoint).header(HttpHeaders.AUTHORIZATION, otherDriver)
+                .contentType(MediaType.APPLICATION_JSON).content(point)).andExpect(status().isNotFound());
+        mvc.perform(post(endpoint).header(HttpHeaders.AUTHORIZATION, driver)
+                .contentType(MediaType.APPLICATION_JSON).content(point)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.speedKmh").value(36));
+        mvc.perform(post(endpoint).header(HttpHeaders.AUTHORIZATION, driver)
+                .contentType(MediaType.APPLICATION_JSON).content(point)).andExpect(status().isOk());
+        String secondPoint = """
+                {"vehicleId":%d,"latitude":35.3,"longitude":128.3,"recordedAt":"%s","speedKmh":42}
+                """.formatted(vehicle, startedAt.plusSeconds(6));
+        mvc.perform(post(endpoint).header(HttpHeaders.AUTHORIZATION, driver)
+                .contentType(MediaType.APPLICATION_JSON).content(secondPoint)).andExpect(status().isOk());
+
+        // 운행 중에는 시작 GPS만 포함되고 종료 위치는 아직 생성되지 않는다.
+        mvc.perform(get("/api/admin/vehicles/" + vehicle + "/gps-tracks")
+                .header(HttpHeaders.AUTHORIZATION, controlAdmin)
+                .param("from", recordedAt.minusMinutes(1).toString())
+                .param("to", recordedAt.plusMinutes(1).toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.trips.length()").value(1))
+                .andExpect(jsonPath("$.data.trips[0].planId").value(planId))
+                .andExpect(jsonPath("$.data.trips[0].startLatitude").value(35.2))
+                .andExpect(jsonPath("$.data.trips[0].startLongitude").value(128.2))
+                .andExpect(jsonPath("$.data.trips[0].endedAt").isEmpty());
+
+        mvc.perform(post(start + "/" + planId + "/finish").header(HttpHeaders.AUTHORIZATION, driver))
+                .andExpect(status().isOk());
+        mvc.perform(post(endpoint).header(HttpHeaders.AUTHORIZATION, driver)
+                .contentType(MediaType.APPLICATION_JSON).content(point)).andExpect(status().isConflict());
+        mvc.perform(get("/api/admin/vehicles/" + vehicle + "/gps-tracks")
+                .header(HttpHeaders.AUTHORIZATION, controlAdmin)
+                .param("from", recordedAt.minusMinutes(1).toString())
+                .param("to", recordedAt.plusMinutes(1).toString()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.coordinates.length()").value(2))
+                .andExpect(jsonPath("$.data.coordinates[0].latitude").value(35.2))
+                .andExpect(jsonPath("$.data.coordinates[0].planId").value(planId))
+                .andExpect(jsonPath("$.data.trips.length()").value(1))
+                .andExpect(jsonPath("$.data.trips[0].startLatitude").value(35.2))
+                .andExpect(jsonPath("$.data.trips[0].startLongitude").value(128.2))
+                .andExpect(jsonPath("$.data.trips[0].endedAt").isNotEmpty())
+                .andExpect(jsonPath("$.data.trips[0].endLatitude").value(35.3))
+                .andExpect(jsonPath("$.data.trips[0].endLongitude").value(128.3));
     }
 
     @Test
@@ -609,11 +1076,8 @@ class VisitCertificateIntegrationTest {
     })
     void completionChecksTimestampBoundaryAndDoesNotSaveInvalidRequest(String scenario, long offsetSeconds,
             int expectedStatus) throws Exception {
-        long visit = data(mvc.perform(post("/api/hub/visits").header(HttpHeaders.AUTHORIZATION, admin)
-                .contentType(MediaType.APPLICATION_JSON).content("""
-                        {"facilityId":%d,"plateNumber":"%s","vehicleType":"VT01"}
-                        """.formatted(hub, PLATE)))
-                .andExpect(status().isCreated()).andReturn()).get("visitId").asLong();
+        long visit = plateEvent(hub, OffsetDateTime.now().minusSeconds(5), "SUCCESS", PLATE, 0.98,
+                "boundary-event-" + offsetSeconds).get("entryId").asLong();
         OffsetDateTime attemptedAt = jdbc.sql("SELECT attempted_at FROM vehicle_entry WHERE entry_id = :id")
                 .param("id", visit).query(OffsetDateTime.class).single();
         String payload = """
@@ -650,77 +1114,204 @@ class VisitCertificateIntegrationTest {
     }
 
     @Test
-    void recognitionAndCertificateFillOwnerContactAndClearOnPlateCorrection() throws Exception {
+    void completionCorrectsPlateFillsOwnerContactAndBlocksUnapprovedUnregistered() throws Exception {
         OffsetDateTime time = OffsetDateTime.now().minusMinutes(1).withNano(0);
+        String wrongPlate = "88허9999";
         String event = """
                 {"facilityId":%d,"cameraCode":"mock-camera","detectedAt":"%s","recognitionResult":"SUCCESS",
-                 "plateNumber":"%s","confidence":0.98,"eventKey":"owner-contact-event"}
-                """.formatted(hub, time, PLATE);
-        long recognitionId = data(ingest(event)).get("eventId").asLong();
+                 "plateNumber":"%s","detectionConfidence":0.98,"ocrConfidence":0.98,"eventKey":"owner-contact-event"}
+                """.formatted(hub, time, wrongPlate);
+        JsonNode first = data(ingest(event));
+        long recognitionId = first.get("eventId").asLong();
+        long visitId = first.get("entryId").asLong();
         long duplicateId = data(ingest(event.replace("owner-contact-event", "owner-contact-duplicate")))
                 .get("eventId").asLong();
 
-        long visitId = data(mvc.perform(post("/api/hub/visits").header(HttpHeaders.AUTHORIZATION, admin)
-                .contentType(MediaType.APPLICATION_JSON).content("""
-                        {"facilityId":%d,"recognitionId":%d,"plateNumber":"%s"}
-                        """.formatted(hub, recognitionId, PLATE)))
-                .andExpect(status().isCreated()).andReturn()).get("visitId").asLong();
+        // 미등록 차량은 승인 없이 발급할 수 없다.
+        mvc.perform(completionRequest(visitId, admin, """
+                {"completedAt":"%s","idempotencyKey":"unapproved-unregistered"}
+                """.formatted(OffsetDateTime.now()))).andExpect(status().isConflict());
 
-        String correctedPlate = "88허9999";
-        mvc.perform(patch("/api/hub/visits/{id}", visitId).header(HttpHeaders.AUTHORIZATION, admin)
-                .contentType(MediaType.APPLICATION_JSON).content("{\"plateNumber\":\"" + correctedPlate + "\"}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.plateNumber").value(correctedPlate))
-                .andExpect(jsonPath("$.data.registered").value(false));
+        // 발급 시 등록 차량 번호판으로 정정하면 소유자 연락처·차종이 자동 반영되고 인식 이력에도 정정 번호판이 표시된다.
+        String completionPayload = """
+                {"completedAt":"%s","plateNumber":"%s","routeFrom":"합성 출발지","idempotencyKey":"owner-contact-cert"}
+                """.formatted(OffsetDateTime.now(), PLATE);
+        long certificateId = data(complete(visitId, admin, completionPayload)).get("certificateId").asLong();
+        assertThat(data(complete(visitId, admin, completionPayload)).get("certificateId").asLong())
+                .isEqualTo(certificateId);
+        mvc.perform(completionRequest(visitId, admin, completionPayload.replace("합성 출발지", "다른 출발지")))
+                .andExpect(status().isConflict());
+
         mvc.perform(get("/api/hub/plate-recognitions/{id}", recognitionId).header(HttpHeaders.AUTHORIZATION, admin))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.recognizedPlate").value(PLATE))
-                .andExpect(jsonPath("$.data.correctedPlate").value(correctedPlate))
-                .andExpect(jsonPath("$.data.plateNumber").value(correctedPlate))
-                .andExpect(jsonPath("$.data.vehicleCategory").doesNotExist())
-                .andExpect(jsonPath("$.data.maskedDriverName").doesNotExist())
-                .andExpect(jsonPath("$.data.maskedDriverPhone").doesNotExist());
-
+                .andExpect(jsonPath("$.data.recognizedPlate").value(wrongPlate))
+                .andExpect(jsonPath("$.data.correctedPlate").value(PLATE))
+                .andExpect(jsonPath("$.data.plateNumber").value(PLATE))
+                .andExpect(jsonPath("$.data.registered").value(true))
+                .andExpect(jsonPath("$.data.certificateId").value(certificateId))
+                .andExpect(jsonPath("$.data.vehicleCategory").value("VT01"))
+                .andExpect(jsonPath("$.data.maskedDriverName").value("o**"))
+                .andExpect(jsonPath("$.data.maskedDriverPhone").value("010-****-0000"));
         mvc.perform(get("/api/hub/plate-recognitions/{id}", duplicateId).header(HttpHeaders.AUTHORIZATION, admin))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.recognizedPlate").value(PLATE))
-                .andExpect(jsonPath("$.data.correctedPlate").value(correctedPlate))
-                .andExpect(jsonPath("$.data.plateNumber").value(correctedPlate))
-                .andExpect(jsonPath("$.data.registered").value(false))
-                .andExpect(jsonPath("$.data.visitId").value(visitId));
+                .andExpect(jsonPath("$.data.recognizedPlate").value(wrongPlate))
+                .andExpect(jsonPath("$.data.correctedPlate").value(PLATE))
+                .andExpect(jsonPath("$.data.plateNumber").value(PLATE))
+                .andExpect(jsonPath("$.data.registered").value(true))
+                .andExpect(jsonPath("$.data.visitId").value(visitId))
+                .andExpect(jsonPath("$.data.certificateId").value(certificateId));
         mvc.perform(get("/api/hub/plate-events").header(HttpHeaders.AUTHORIZATION, admin))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.events.length()").value(2))
-                .andExpect(jsonPath("$.data.events[0].plateNumber").value(correctedPlate))
-                .andExpect(jsonPath("$.data.events[1].plateNumber").value(correctedPlate));
-        mvc.perform(
-                get("/api/hub/visits").header(HttpHeaders.AUTHORIZATION, admin).param("plateNumber", correctedPlate))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.pageInfo.totalElements").value(1))
-                .andExpect(jsonPath("$.data.items[0].plateNumber").value(correctedPlate));
+                .andExpect(jsonPath("$.data.events[0].plateNumber").value(PLATE))
+                .andExpect(jsonPath("$.data.events[1].plateNumber").value(PLATE));
         mvc.perform(get("/api/hub/visits").header(HttpHeaders.AUTHORIZATION, admin).param("plateNumber", PLATE))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.pageInfo.totalElements").value(1))
+                .andExpect(jsonPath("$.data.items[0].plateNumber").value(PLATE))
+                .andExpect(jsonPath("$.data.items[0].certificateId").value(certificateId));
+        mvc.perform(get("/api/hub/visits").header(HttpHeaders.AUTHORIZATION, admin).param("plateNumber", wrongPlate))
+                .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.pageInfo.totalElements").value(0));
-
-        mvc.perform(patch("/api/hub/visits/{id}", visitId).header(HttpHeaders.AUTHORIZATION, admin)
-                .contentType(MediaType.APPLICATION_JSON).content("{\"plateNumber\":\"" + PLATE + "\"}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.registered").value(true));
-        mvc.perform(get("/api/hub/plate-recognitions/{id}", duplicateId).header(HttpHeaders.AUTHORIZATION, admin))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.correctedPlate").isEmpty())
-                .andExpect(jsonPath("$.data.registered").value(true))
-                .andExpect(jsonPath("$.data.plateNumber").value(PLATE));
-        long certificateId = data(complete(visitId, admin, """
-                {"completedAt":"%s","idempotencyKey":"owner-contact-cert"}
-                """.formatted(OffsetDateTime.now()))).get("certificateId").asLong();
 
         mvc.perform(get("/api/hub/disinfection-certificates/{id}", certificateId)
                 .header(HttpHeaders.AUTHORIZATION, admin))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.vehicleType").value("VT01"))
+                .andExpect(jsonPath("$.data.routeFrom").value("합성 출발지"))
                 .andExpect(jsonPath("$.data.maskedDriverName").value("o**"))
                 .andExpect(jsonPath("$.data.maskedDriverPhone").value("010-****-0000"));
+    }
+
+    @Test
+    void correctsPlateBeforeDecisionAndCertificateAndBlocksInvalidOrLockedStates() throws Exception {
+        OffsetDateTime time = OffsetDateTime.now().minusMinutes(1).withNano(0);
+        String wrongPlate = "88허9998";
+        JsonNode first = plateEvent(hub, time, "SUCCESS", wrongPlate, 0.98, "plate-correction-event");
+        long recognitionId = first.get("eventId").asLong();
+        long visitId = first.get("entryId").asLong();
+        long duplicateId = plateEvent(hub, time.plusSeconds(1), "SUCCESS", wrongPlate, 0.98,
+                "plate-correction-duplicate").get("eventId").asLong();
+
+        // 타 시설 관리자는 번호판 정정을 수행할 수 없다.
+        mvc.perform(post("/api/hub/visits").header(HttpHeaders.AUTHORIZATION, otherAdmin)
+                .contentType(MediaType.APPLICATION_JSON).content("""
+                        {"facilityId":%d,"recognitionId":%d,"plateNumber":"%s"}
+                        """.formatted(hub, recognitionId, PLATE)))
+                .andExpect(status().isForbidden());
+        mvc.perform(patch("/api/hub/visits/{id}", visitId).header(HttpHeaders.AUTHORIZATION, otherAdmin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"plateNumber\":\"" + PLATE + "\"}"))
+                .andExpect(status().isNotFound());
+        mvc.perform(patch("/api/hub/visits/{id}", visitId).header(HttpHeaders.AUTHORIZATION, admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"plateNumber\":\"invalid\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_PLATE_NUMBER"));
+
+        // 중복 인식 ID로도 POST /api/hub/visits 번호판 정정이 가능하며 공백을 정규화하고 등록 차량으로 재판정한다.
+        mvc.perform(post("/api/hub/visits").header(HttpHeaders.AUTHORIZATION, admin)
+                .contentType(MediaType.APPLICATION_JSON).content("""
+                        {"facilityId":%d,"recognitionId":%d,"plateNumber":"99하 0000"}
+                        """.formatted(hub, duplicateId)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.visitId").value(visitId))
+                .andExpect(jsonPath("$.data.plateNumber").value(PLATE))
+                .andExpect(jsonPath("$.data.correctedPlate").value(PLATE))
+                .andExpect(jsonPath("$.data.registered").value(true))
+                .andExpect(jsonPath("$.data.gateCommand").value("OPEN"));
+
+        // 원본 인식 번호로 되돌리면 correctedPlate가 비워진다.
+        mvc.perform(patch("/api/hub/visits/{id}", visitId).header(HttpHeaders.AUTHORIZATION, admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"plateNumber\":\"" + wrongPlate + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.plateNumber").value(wrongPlate))
+                .andExpect(jsonPath("$.data.correctedPlate").isEmpty())
+                .andExpect(jsonPath("$.data.registered").value(false));
+
+        // 다시 등록 차량으로 정정 후 필증을 발급하면 이후 번호판 변경은 차단된다.
+        mvc.perform(patch("/api/hub/visits/{id}", visitId).header(HttpHeaders.AUTHORIZATION, admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"plateNumber\":\"" + PLATE + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.registered").value(true));
+        complete(visitId, admin, """
+                {"completedAt":"%s","idempotencyKey":"plate-correction-cert"}
+                """.formatted(OffsetDateTime.now()));
+        mvc.perform(patch("/api/hub/visits/{id}", visitId).header(HttpHeaders.AUTHORIZATION, admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"plateNumber\":\"" + wrongPlate + "\"}"))
+                .andExpect(status().isConflict());
+        mvc.perform(post("/api/hub/visits").header(HttpHeaders.AUTHORIZATION, admin)
+                .contentType(MediaType.APPLICATION_JSON).content("""
+                        {"facilityId":%d,"recognitionId":%d,"plateNumber":"%s"}
+                        """.formatted(hub, recognitionId, wrongPlate)))
+                .andExpect(status().isConflict());
+
+        // 미인식 방문도 번호판 정정 후 미등록 출입 승인·발급까지 진행할 수 있고, 승인 후 다른 번호로 변경은 차단된다.
+        JsonNode failed = plateEvent(hub, time.plusSeconds(20), "FAIL", null, 0.0, "plate-correction-fail");
+        long failedRecId = failed.get("eventId").asLong();
+        long failedVisitId = failed.get("entryId").asLong();
+        String unregisteredPlate = "77허7777";
+        mvc.perform(post("/api/hub/visits").header(HttpHeaders.AUTHORIZATION, admin)
+                .contentType(MediaType.APPLICATION_JSON).content("""
+                        {"facilityId":%d,"recognitionId":%d,"plateNumber":"%s"}
+                        """.formatted(hub, failedRecId, unregisteredPlate)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.visitId").value(failedVisitId))
+                .andExpect(jsonPath("$.data.plateNumber").value(unregisteredPlate))
+                .andExpect(jsonPath("$.data.registered").value(false));
+        mvc.perform(patch("/api/hub/visits/{id}/entry-decision", failedVisitId)
+                .header(HttpHeaders.AUTHORIZATION, admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"decision\":\"APPROVED\",\"reason\":\"현장 확인\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.manualDecision").value("APPROVED"));
+        mvc.perform(patch("/api/hub/visits/{id}", failedVisitId).header(HttpHeaders.AUTHORIZATION, admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"plateNumber\":\"" + PLATE + "\"}"))
+                .andExpect(status().isConflict());
+        // 동일 번호로의 재확인(발급 직전 기존 화면 요청)은 통과하고 필증 발급이 가능하다.
+        mvc.perform(post("/api/hub/visits").header(HttpHeaders.AUTHORIZATION, admin)
+                .contentType(MediaType.APPLICATION_JSON).content("""
+                        {"facilityId":%d,"recognitionId":%d,"plateNumber":"%s","routeFrom":"출발지","routeTo":"도착지"}
+                        """.formatted(hub, failedRecId, unregisteredPlate)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.visitId").value(failedVisitId));
+        String unregisteredCompletion = """
+                {"completedAt":"%s","driverName":" 홍길동 ","driverPhone":"010-1234-5678",
+                 "vehicleType":" 개인 화물 ","routeFrom":"시험 거점","routeTo":"합성 농가",
+                 "disinfectionNote":"차량 외부 소독","idempotencyKey":"plate-correction-fail-cert"}
+                """.formatted(OffsetDateTime.now());
+        long unregisteredCertId = data(complete(failedVisitId, admin, unregisteredCompletion))
+                .get("certificateId").asLong();
+        assertThat(data(complete(failedVisitId, admin, unregisteredCompletion)).get("certificateId").asLong())
+                .isEqualTo(unregisteredCertId);
+        mvc.perform(completionRequest(failedVisitId, admin, unregisteredCompletion.replace("홍길동", "김철수")))
+                .andExpect(status().isConflict());
+        assertThat(jdbc.sql("""
+                SELECT driver_name, driver_phone, vehicle_type, route_from, route_to, disinfection_note
+                FROM disinfection WHERE disinfection_id = :id
+                """).param("id", unregisteredCertId).query().singleRow())
+                .containsEntry("driver_name", "홍길동")
+                .containsEntry("driver_phone", "010-1234-5678")
+                .containsEntry("vehicle_type", "개인 화물")
+                .containsEntry("route_from", "시험 거점")
+                .containsEntry("route_to", "합성 농가")
+                .containsEntry("disinfection_note", "차량 외부 소독");
+        mvc.perform(get("/api/hub/disinfection-certificates/{id}", unregisteredCertId)
+                .header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.maskedDriverName").value("홍**"))
+                .andExpect(jsonPath("$.data.maskedDriverPhone").value("010-****-5678"))
+                .andExpect(jsonPath("$.data.vehicleType").value("개인 화물"))
+                .andExpect(jsonPath("$.data.routeFrom").value("시험 거점"))
+                .andExpect(jsonPath("$.data.routeTo").value("합성 농가"));
+        mvc.perform(get("/api/admin/disinfection-certificates/{id}/personal-information", unregisteredCertId)
+                .header(HttpHeaders.AUTHORIZATION, controlAdmin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.driverName").value("홍길동"))
+                .andExpect(jsonPath("$.data.driverPhone").value("010-1234-5678"));
+        mvc.perform(get("/api/hub/plate-recognitions/{id}", failedRecId)
+                .header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.maskedDriverName").value("홍**"))
+                .andExpect(jsonPath("$.data.maskedDriverPhone").value("010-****-5678"))
+                .andExpect(jsonPath("$.data.vehicleCategory").value("개인 화물"));
     }
 
     @Test
@@ -740,6 +1331,11 @@ class VisitCertificateIntegrationTest {
                 try (exchange) {
                     if (!KEY.equals(exchange.getRequestHeaders().getFirst("X-Service-Key"))) {
                         exchange.sendResponseHeaders(401, -1);
+                        return;
+                    }
+                    // Uvicorn과 같이 HTTP/2 업그레이드를 지원하지 않는 현장 서버를 모의한다.
+                    if (exchange.getRequestHeaders().containsKey("Upgrade")) {
+                        exchange.sendResponseHeaders(400, -1);
                         return;
                     }
                     String path = exchange.getRequestURI().getPath();
@@ -766,6 +1362,12 @@ class VisitCertificateIntegrationTest {
                                 {"predictedStatus":"PREDICTED_FAILURE","remainingLifeDays":2,"riskLevel":"HIGH",
                                  "predictedFailureDate":"2026-12-13","predictedCause":"시험 예측","healthScoreSeries":[]}
                                 """;
+                    } else if (path.endsWith("/61/plate-recognitions") && exchange.getRequestMethod().equals("POST")) {
+                        data = """
+                                {"status":"SUCCESS","plateNumber":"%s",
+                                 "detectionConfidence":0.91,"ocrConfidence":0.96,
+                                 "detectedAt":"%s","eventKey":"manual-confidence-test"}
+                                """.formatted(PLATE, OffsetDateTime.now().minusSeconds(1));
                     } else {
                         exchange.sendResponseHeaders(404, -1);
                         return;

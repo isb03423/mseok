@@ -4,18 +4,23 @@ package com.mobility.mseok.domain.operations.service;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
-import java.util.UUID;
+import java.util.Objects;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.mobility.mseok.domain.auth.service.AuthCryptoSupport;
+import com.mobility.mseok.domain.control.support.ControlClock;
 import com.mobility.mseok.domain.operations.dto.OperationRequests.Completion;
 import com.mobility.mseok.domain.operations.repository.OperationRepository;
+import com.mobility.mseok.domain.operations.service.VisitCommandService.PlannedRoute;
+import com.mobility.mseok.domain.vehicle.PlateNumberNormalizer;
 import com.mobility.mseok.global.exception.BusinessException;
 import com.mobility.mseok.global.exception.ErrorCode;
 import com.mobility.mseok.global.response.PageInfo;
@@ -46,44 +51,71 @@ public class CertificateService {
 
     @Transactional
     public Map<String, Object> complete(Scope actor, long visitId, Completion request) {
-        Map<String, Object> entry = visits.lockVisit(actor, visitId);
+        Map<String, Object> entry = visits.lockVisitWithFacility(actor, visitId);
         long facility = (Long) entry.get("facility_id");
         db.one("""
                 SELECT facility_id FROM facility WHERE facility_id = :id AND is_active AND facility_type =
                     'DISINFECTION_HUB'
                 """,
                 Map.of("id", facility));
-        Map<String, Object> draft = db.one("SELECT * FROM visit_disinfection_draft WHERE entry_id = :id",
-                Map.of("id", visitId));
         OffsetDateTime now = OffsetDateTime.now(clock);
         OffsetDateTime completed = request.completedAt().truncatedTo(ChronoUnit.MICROS);
         if (completed.isAfter(now) || completed.isBefore((OffsetDateTime) entry.get("attempted_at"))) {
             throw new BusinessException(ErrorCode.INVALID_INPUT, "소독 완료 시각이 방문 시각과 현재 시각 사이여야 합니다.");
         }
-        Long existing = (Long) draft.get("issued_disinfection_id");
-        if (existing != null) {
-            Map<String, Object> saved = db.one(
-                    """
-                            SELECT completed_at, disinfection_note, route_from, route_to FROM disinfection
-                                WHERE disinfection_id = :id
-                            """,
-                    Map.of("id", existing));
+        String requestedPlate = request.plateNumber() == null
+                ? null
+                : PlateNumberNormalizer.normalizeAndValidate(request.plateNumber());
+        String requestedDriverName = trimToNull(request.driverName());
+        String requestedDriverPhone = trimToNull(request.driverPhone());
+        String requestedVehicleType = trimToNull(request.vehicleType());
+        String requestedRouteFrom = trimToNull(request.routeFrom());
+        String requestedRouteTo = trimToNull(request.routeTo());
+        String requestedNote = trimToNull(request.disinfectionNote());
+        List<Map<String, Object>> savedRows = db.list("""
+                SELECT disinfection_id, plate_no, completed_at, disinfection_note, route_from, route_to,
+                    driver_name, driver_phone, vehicle_type, completion_key
+                FROM disinfection WHERE entry_id = :id
+                """, Map.of("id", visitId));
+        if (!savedRows.isEmpty()) {
+            Map<String, Object> saved = savedRows.getFirst();
+            PlannedRoute plan = visits.plannedRouteAtVisit(visitId);
+            VehicleDefaults defaults = vehicleDefaults((Long) entry.get("vehicle_id"));
+            String expectedType = valueOr(requestedVehicleType, defaults.vehicleType());
             if (!completed.isEqual((OffsetDateTime) saved.get("completed_at"))
-                    || !java.util.Objects.equals(request.idempotencyKey(), draft.get("completion_key"))
-                    || !java.util.Objects.equals(valueOr(request.disinfectionNote(), draft.get("disinfection_note")),
-                            saved.get("disinfection_note"))
-                    || !java.util.Objects.equals(valueOr(request.routeFrom(), draft.get("route_from")),
-                            saved.get("route_from"))
-                    || !java.util.Objects.equals(valueOr(request.routeTo(), draft.get("route_to")),
-                            saved.get("route_to"))) {
+                    || !Objects.equals(request.idempotencyKey(), saved.get("completion_key"))
+                    || (requestedPlate != null && !requestedPlate.equals(saved.get("plate_no")))
+                    || !Objects.equals(requestedNote, saved.get("disinfection_note"))
+                    || !Objects.equals(valueOr(requestedRouteFrom, plan.from()), saved.get("route_from"))
+                    || !Objects.equals(valueOr(requestedRouteTo, plan.to()), saved.get("route_to"))
+                    || !Objects.equals(valueOr(requestedDriverName, defaults.driverName()), saved.get("driver_name"))
+                    || !Objects.equals(valueOr(requestedDriverPhone, defaults.driverPhone()),
+                            saved.get("driver_phone"))
+                    || !Objects.equals(expectedType, saved.get("vehicle_type"))) {
                 throw new BusinessException(ErrorCode.STATE_CONFLICT, "방문 건에 이미 다른 소독 완료 기록이 있습니다.");
             }
-            return issuance(existing);
+            return issuance((Long) saved.get("disinfection_id"));
+        }
+        if (requestedPlate != null) {
+            visits.applyCorrection(entry, actor, requestedPlate);
+            entry = visits.lockVisit(actor, visitId);
+        }
+        if (entry.get("plate_no") == null) {
+            throw new BusinessException(ErrorCode.STATE_CONFLICT, "차량번호를 확인한 후 소독필증을 발급해 주세요.");
+        }
+        if (entry.get("vehicle_id") == null && !"APPROVED".equals(entry.get("manual_decision"))) {
+            throw new BusinessException(ErrorCode.STATE_CONFLICT, "미등록 차량의 진입 승인 후 소독필증을 발급해 주세요.");
+        }
+        if ("REJECTED".equals(entry.get("manual_decision")) || "NOT_ENTERED".equals(entry.get("entry_result"))) {
+            throw new BusinessException(ErrorCode.STATE_CONFLICT, "진입이 거부된 방문의 소독필증을 발급할 수 없습니다.");
         }
 
-        String number = UUID.randomUUID().toString().replace("-", "").substring(0, 30)
-                .toUpperCase(java.util.Locale.ROOT);
+        PlannedRoute plan = visits.plannedRouteAtVisit(visitId);
+        VehicleDefaults defaults = vehicleDefaults((Long) entry.get("vehicle_id"));
+        String number = nextCertificateNumber(facility, now);
         Map<String, Object> params = new HashMap<>();
+        params.put("entryId", visitId);
+        params.put("completionKey", request.idempotencyKey());
         params.put("vehicle", entry.get("vehicle_id"));
         params.put("plate", entry.get("plate_no"));
         params.put("facility", facility);
@@ -92,39 +124,44 @@ public class CertificateService {
         params.put("now", now);
         params.put("number", number);
         params.put("actor", actor.userId());
-        params.put("type", draft.get("vehicle_type"));
-        params.put("driverName", draft.get("driver_name"));
-        params.put("driverPhone", draft.get("driver_phone"));
-        params.put("note", valueOr(request.disinfectionNote(), draft.get("disinfection_note")));
-        params.put("from", valueOr(request.routeFrom(), draft.get("route_from")));
-        params.put("to", valueOr(request.routeTo(), draft.get("route_to")));
+        params.put("type", valueOr(requestedVehicleType, defaults.vehicleType()));
+        params.put("driverName", valueOr(requestedDriverName, defaults.driverName()));
+        params.put("driverPhone", valueOr(requestedDriverPhone, defaults.driverPhone()));
+        params.put("note", requestedNote);
+        params.put("from", valueOr(requestedRouteFrom, plan.from()));
+        params.put("to", valueOr(requestedRouteTo, plan.to()));
         Long id = db.optional(
                 """
-                        INSERT INTO disinfection (vehicle_id, plate_no, facility_id, completed_at, valid_until,
-                            disinfection_note, certificate_no, certificate_at, driver_name, driver_phone,
-                            route_from, route_to, confirmed_by, vehicle_type)
-                        VALUES (:vehicle, :plate, :facility, :completed, :valid, :note, :number, :now,
-                            coalesce(:driverName, (SELECT u.user_name FROM vehicle v
-                                JOIN user_account u ON u.user_id = v.owner_user_id WHERE v.vehicle_id = :vehicle)),
-                            coalesce(:driverPhone, (SELECT u.phone FROM vehicle v
-                                JOIN user_account u ON u.user_id = v.owner_user_id WHERE v.vehicle_id = :vehicle)),
-                            :from, :to, :actor,
-                            coalesce(:type, (SELECT v.vehicle_type FROM vehicle v WHERE v.vehicle_id = :vehicle)))
+                        INSERT INTO disinfection (entry_id, completion_key, vehicle_id, plate_no, facility_id,
+                            completed_at, valid_until, disinfection_note, certificate_no, certificate_at,
+                            driver_name, driver_phone, route_from, route_to, confirmed_by, vehicle_type)
+                        VALUES (:entryId, :completionKey, :vehicle, :plate, :facility, :completed, :valid, :note,
+                            :number, :now, :driverName, :driverPhone, :from, :to, :actor, :type)
                         ON CONFLICT (plate_no, facility_id, completed_at) DO NOTHING RETURNING disinfection_id
                         """,
                 params, (rs, index) -> rs.getLong(1));
         if (id == null) {
             throw new BusinessException(ErrorCode.STATE_CONFLICT, "같은 차량의 소독 완료 기록이 이미 있습니다.");
         }
-        Map<String, Object> link = new HashMap<>();
-        link.put("id", id);
-        link.put("visitId", visitId);
-        link.put("key", request.idempotencyKey());
-        db.update("""
-                UPDATE visit_disinfection_draft SET issued_disinfection_id = :id, completion_key = :key
-                WHERE entry_id = :visitId
-                """, link);
         return issuance(id);
+    }
+
+    private String nextCertificateNumber(long facility, OffsetDateTime issuedAt) {
+        LocalDate date = issuedAt.withOffsetSameInstant(ControlClock.KST_OFFSET).toLocalDate();
+        // 시설별 일자 순번을 발급 트랜잭션 안에서 원자적으로 증가시킨다.
+        Integer sequence = db.optional("""
+                INSERT INTO certificate_issue_counter (facility_id, issue_date, last_number)
+                VALUES (:facility, :date, 1)
+                ON CONFLICT (facility_id, issue_date) DO UPDATE
+                    SET last_number = certificate_issue_counter.last_number + 1
+                    WHERE certificate_issue_counter.last_number < 999999
+                RETURNING last_number
+                """, Map.of("facility", facility, "date", date), (rs, index) -> rs.getInt(1));
+        if (sequence == null) {
+            throw new BusinessException(ErrorCode.STATE_CONFLICT, "해당 시설의 일일 소독필증 발급 한도에 도달했습니다.");
+        }
+        return String.format(Locale.ROOT, "%d%s%06d", facility, date.format(DateTimeFormatter.BASIC_ISO_DATE),
+                sequence);
     }
 
     @Transactional(readOnly = true)
@@ -255,7 +292,31 @@ public class CertificateService {
         }
     }
 
-    private static Object valueOr(String value, Object fallback) {
+    private VehicleDefaults vehicleDefaults(Long vehicleId) {
+        if (vehicleId == null) {
+            return new VehicleDefaults(null, null, null);
+        }
+        VehicleDefaults found = db.optional("""
+                SELECT v.vehicle_type, u.user_name, u.phone
+                FROM vehicle v LEFT JOIN user_account u ON u.user_id = v.owner_user_id
+                WHERE v.vehicle_id = :id
+                """, Map.of("id", vehicleId),
+                (rs, index) -> new VehicleDefaults(rs.getString(1), rs.getString(2), rs.getString(3)));
+        return found == null ? new VehicleDefaults(null, null, null) : found;
+    }
+
+    private static String trimToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private static String valueOr(String value, String fallback) {
         return value == null ? fallback : value;
+    }
+
+    private record VehicleDefaults(String vehicleType, String driverName, String driverPhone) {
     }
 }

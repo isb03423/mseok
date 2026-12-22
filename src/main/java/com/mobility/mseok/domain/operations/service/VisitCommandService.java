@@ -7,6 +7,7 @@ import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -16,13 +17,16 @@ import com.mobility.mseok.domain.control.dto.NotificationListResponse;
 import com.mobility.mseok.domain.control.service.NotificationCreatedEvent;
 import com.mobility.mseok.domain.control.support.ControlClock;
 import com.mobility.mseok.domain.control.support.NotificationAudience;
+import com.mobility.mseok.domain.operations.dto.OperationRequests.EntryDecision;
 import com.mobility.mseok.domain.operations.dto.OperationRequests.GateResult;
+import com.mobility.mseok.domain.operations.dto.OperationRequests.PlateCorrection;
 import com.mobility.mseok.domain.operations.dto.OperationRequests.PlateEvent;
 import com.mobility.mseok.domain.operations.dto.OperationRequests.VisitCreate;
-import com.mobility.mseok.domain.operations.dto.OperationRequests.VisitUpdate;
 import com.mobility.mseok.domain.operations.repository.OperationRepository;
 import com.mobility.mseok.domain.operations.service.EntryJudgment.Disinfection;
+import com.mobility.mseok.domain.operations.service.PlateEventStream.PlateEventStored;
 import com.mobility.mseok.domain.vehicle.PlateNumberNormalizer;
+import com.mobility.mseok.domain.vehicle.service.DriverTravelPlanService;
 import com.mobility.mseok.global.exception.BusinessException;
 import com.mobility.mseok.global.exception.ErrorCode;
 import com.mobility.mseok.global.security.FacilityAccess.Scope;
@@ -35,24 +39,24 @@ public class VisitCommandService {
 
     private static final String EVENT_RESPONSE = """
             SELECT r.recognition_id AS "eventId", e.entry_id AS "entryId", e.judgment,
-                e.judgment_reason AS "judgmentReason", e.gate_command AS "gateCommand"
+                e.judgment_reason AS "judgmentReason", e.gate_command AS "gateCommand",
+                coalesce(original.corrected_plate, e.plate_no, r.recognized_plate) AS "plateNumber",
+                r.recognized_plate AS "recognizedPlate", original.corrected_plate AS "correctedPlate",
+                r.detection_confidence AS "detectionConfidence", r.ocr_confidence AS "ocrConfidence",
+                e.vehicle_id IS NOT NULL AS registered,
+            """ + RecognitionQueryService.CANDIDATE_REGISTRATION_COLUMN + """
+                e.manual_decision AS "manualDecision",
+                e.entry_result AS "entryResult", e.violation_type AS "violationType"
             FROM plate_recognition r
+            JOIN plate_recognition original ON original.recognition_id = coalesce(r.duplicate_of_id, r.recognition_id)
             JOIN vehicle_entry e ON e.recognition_id = coalesce(r.duplicate_of_id, r.recognition_id)
             WHERE r.recognition_id = :id
-            """;
-
-    private static final String VISIT_RESPONSE = """
-            SELECT e.entry_id AS "visitId", e.plate_no AS "plateNumber", e.vehicle_id IS NOT NULL AS registered,
-                d.driver_name AS "driverName", d.driver_phone AS "driverPhone", d.vehicle_type AS "vehicleType",
-                d.species_or_cargo AS "speciesOrCargo", d.disinfected_at AS "disinfectedAt",
-                d.route_from AS "routeFrom", d.route_to AS "routeTo", d.disinfection_note AS "disinfectionNote",
-                d.disinfection_zone_type AS "disinfectionZoneType", d.region_name AS "regionName"
-            FROM vehicle_entry e JOIN visit_disinfection_draft d USING (entry_id) WHERE e.entry_id = :id
             """;
 
     private final OperationRepository db;
     private final Clock clock;
     private final ApplicationEventPublisher eventPublisher;
+    private final DriverTravelPlanService travelPlans;
 
     @Transactional
     public Map<String, Object> ingest(PlateEvent event) {
@@ -68,31 +72,41 @@ public class VisitCommandService {
                 ? null
                 : PlateNumberNormalizer.normalizeAndValidate(event.plateNumber());
         String result = event.recognitionResult().name();
-        if ("SUCCESS".equals(result) && (plate == null || event.confidence() == null)) {
-            throw new BusinessException(ErrorCode.INVALID_INPUT, "인식 성공 이벤트에는 번호판과 신뢰도가 필요합니다.");
+        if ("SUCCESS".equals(result)
+                && (plate == null || event.detectionConfidence() == null || event.ocrConfidence() == null)) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT, "인식 성공 이벤트에는 번호판과 탐지·OCR 신뢰도가 필요합니다.");
         }
         OffsetDateTime at = event.detectedAt();
         if (at.isAfter(OffsetDateTime.now(clock))) {
             throw new BusinessException(ErrorCode.INVALID_INPUT, "미래의 인식 시각을 등록할 수 없습니다.");
         }
         Policy policy = policyAt(at);
-        if ("SUCCESS".equals(result) && event.confidence().compareTo(policy.confidence()) < 0) {
+        if ("SUCCESS".equals(result)
+                && (event.detectionConfidence().compareTo(policy.minDetectionConfidence()) < 0
+                        || event.ocrConfidence().compareTo(policy.minOcrConfidence()) < 0)) {
             result = "LOW_CONFIDENCE";
         }
-        String eligiblePlate = "SUCCESS".equals(result) ? plate : null;
+        // 거점소독시설은 유효한 인식 번호로 등록 여부를 판단하고, 미등록 차량만 관리자가 출입을 판정한다.
+        // 농가·검문소의 진입 판단과 인식 신뢰도 기록에는 기존 기준을 적용한다.
+        boolean eligible = "SUCCESS".equals(result) || ("LOW_CONFIDENCE".equals(result) && plate != null
+                && "DISINFECTION_HUB".equals(facilityType(event.facilityId())));
+        String eligiblePlate = eligible ? plate : null;
         Long duplicate = duplicate(event.facilityId(), eligiblePlate, at, policy.duplicateSeconds());
-        long recognitionId = insertRecognition(event.facilityId(), event.cameraCode(), at, plate, event.confidence(),
-                result, event.imagePath(), event.eventKey(), duplicate);
+        long recognitionId = insertRecognition(event.facilityId(), event.cameraCode(), at, plate,
+                event.detectionConfidence(), event.ocrConfidence(), result, event.imagePath(), event.eventKey(),
+                duplicate);
         if (duplicate == null) {
             insertEntry(recognitionId, event.facilityId(), eligiblePlate, at, policy);
         }
+        eventPublisher.publishEvent(new PlateEventStored(event.facilityId(), recognitionId, at, result,
+                plate != null, event.eventKey().startsWith("ultrasonic-")));
         return db.one(EVENT_RESPONSE, Map.of("id", recognitionId));
     }
 
     @Transactional
     public Map<String, Object> recordGate(long eventId, GateResult result) {
         Map<String, Object> entry = db.one("""
-                SELECT e.entry_id, e.attempted_at, e.gate_command, e.entry_result, e.entry_result_at
+                SELECT e.*, r.recognized_at AS event_recognized_at
                 FROM vehicle_entry e JOIN plate_recognition r
                     ON e.recognition_id = coalesce(r.duplicate_of_id, r.recognition_id)
                 WHERE r.recognition_id = :event FOR UPDATE OF e
@@ -101,10 +115,14 @@ public class VisitCommandService {
         String actual = result.entryResult().name();
         String expectedCommand = (String) entry.get("gate_command");
         OffsetDateTime occurredAt = result.occurredAt().truncatedTo(ChronoUnit.MICROS);
-        if (occurredAt.isBefore((OffsetDateTime) entry.get("attempted_at"))) {
-            throw new BusinessException(ErrorCode.INVALID_INPUT, "출입 결과 시각이 방문 시각보다 앞설 수 없습니다.");
+        if (occurredAt.isAfter(OffsetDateTime.now(clock))) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT, "미래의 출입 결과를 등록할 수 없습니다.");
         }
         OffsetDateTime previous = (OffsetDateTime) entry.get("entry_result_at");
+        if (previous == null && occurredAt.isBefore((OffsetDateTime) entry.get("attempted_at"))
+                && occurredAt.isBefore((OffsetDateTime) entry.get("event_recognized_at"))) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT, "출입 결과 시각이 방문 시각보다 앞설 수 없습니다.");
+        }
         if (previous != null && (!previous.isEqual(occurredAt) || !actual.equals(entry.get("entry_result")))) {
             throw new BusinessException(ErrorCode.STATE_CONFLICT, "이 출입 건에는 이미 결과가 기록되었습니다.");
         }
@@ -113,6 +131,9 @@ public class VisitCommandService {
                     UPDATE vehicle_entry SET entry_result = :actual, entry_result_at = :at,
                         reported_gate_command = :reported WHERE entry_id = :id
                     """, Map.of("actual", actual, "at", occurredAt, "id", id, "reported", result.gateCommand().name()));
+            if ("ENTERED".equals(actual)) {
+                detectFarmViolation(entry, occurredAt);
+            }
         } else {
             String reported = (String) db.one("SELECT reported_gate_command FROM vehicle_entry WHERE entry_id = :id",
                     Map.of("id", id)).get("reported_gate_command");
@@ -123,105 +144,126 @@ public class VisitCommandService {
         boolean mismatch = !result.gateCommand().name().equals(expectedCommand)
                 || ("OPEN".equals(expectedCommand) && "NOT_ENTERED".equals(actual))
                 || ("HOLD".equals(expectedCommand) && "ENTERED".equals(actual));
-        return Map.of("entryId", id, "eventId", eventId, "entryResult", actual, "mismatchDetected", mismatch);
+        Map<String, Object> response = db.one("""
+                SELECT entry_id AS "entryId", entry_result AS "entryResult", violation_type AS "violationType",
+                    violation_detected_at AS "violationDetectedAt" FROM vehicle_entry WHERE entry_id = :id
+                """, Map.of("id", id));
+        response.put("eventId", eventId);
+        response.put("mismatchDetected", mismatch);
+        return response;
     }
 
     @Transactional
     public Map<String, Object> create(Scope actor, VisitCreate request) {
-        long facility = actor.restrict(request.facilityId());
-        db.lockFacility(facility);
+        Long scopedFacility = actor.restrict(request.facilityId());
         String plate = PlateNumberNormalizer.normalizeAndValidate(request.plateNumber());
-        OffsetDateTime now = OffsetDateTime.now(clock);
         long entry;
         if (request.recognitionId() == null) {
-            long recognition = insertRecognition(facility, null, now, null, null, "FAIL", null, null, null);
+            if (scopedFacility == null) {
+                throw new BusinessException(ErrorCode.INVALID_INPUT, "시설을 선택해 주세요.");
+            }
+            requireActiveHub(scopedFacility);
+            db.lockFacility(scopedFacility);
+            OffsetDateTime now = OffsetDateTime.now(clock);
+            long recognition = insertRecognition(scopedFacility, null, now, null, null, null, "FAIL", null, null, null);
             correctRecognition(recognition, actor.userId(), plate, now);
-            entry = insertEntry(recognition, facility, plate, now, policyAt(now));
+            entry = insertEntry(recognition, scopedFacility, plate, now, policyAt(now));
         } else {
+            Map<String, Object> scopeParams = new HashMap<>();
+            scopeParams.put("id", request.recognitionId());
+            scopeParams.put("facility", scopedFacility);
+            Map<String, Object> lookup = db.one("""
+                    SELECT coalesce(r.duplicate_of_id, r.recognition_id) AS original_id, r.facility_id
+                    FROM plate_recognition r
+                    WHERE r.recognition_id = :id AND r.facility_id = coalesce(:facility, r.facility_id)
+                    """, scopeParams);
+            long facility = (Long) lookup.get("facility_id");
+            long originalId = (Long) lookup.get("original_id");
+            db.lockFacility(facility);
             Map<String, Object> recognition = db.one("""
-                    SELECT r.recognition_id, r.recognized_at FROM plate_recognition r
-                    WHERE r.recognition_id = :id AND r.facility_id = :facility AND r.duplicate_of_id IS NULL
-                    FOR UPDATE OF r
-                    """, Map.of("id", request.recognitionId(), "facility", facility));
-            OffsetDateTime attempt = (OffsetDateTime) recognition.get("recognized_at");
+                    SELECT recognition_id, recognized_at FROM plate_recognition
+                    WHERE recognition_id = :id AND facility_id = :facility
+                    FOR UPDATE
+                    """, Map.of("id", originalId, "facility", facility));
             Long existing = db.optional("SELECT entry_id FROM vehicle_entry WHERE recognition_id = :id",
-                    Map.of("id", request.recognitionId()), (rs, index) -> rs.getLong(1));
+                    Map.of("id", originalId), (rs, index) -> rs.getLong(1));
             if (existing == null) {
-                correctRecognition(request.recognitionId(), actor.userId(), plate, now);
-                entry = insertEntry(request.recognitionId(), facility, plate, attempt, policyAt(attempt));
+                OffsetDateTime attempt = (OffsetDateTime) recognition.get("recognized_at");
+                correctRecognition(originalId, actor.userId(), plate, OffsetDateTime.now(clock));
+                entry = insertEntry(originalId, facility, plate, attempt, policyAt(attempt));
             } else {
                 Map<String, Object> state = lockVisit(actor, existing);
-                if (db.count("SELECT count(*) FROM visit_disinfection_draft WHERE entry_id = :id",
-                        Map.of("id", existing)) > 0) {
-                    throw new BusinessException(ErrorCode.STATE_CONFLICT, "이미 방문 초안이 있습니다.");
-                }
+                ensureNotDisinfected(existing);
                 applyCorrection(state, actor, plate);
                 entry = existing;
             }
         }
-        PlannedRoute plan = plannedRouteAtVisit(entry);
-        Map<String, Object> params = fields(entry, request.driverName(), request.driverPhone(),
-                request.speciesOrCargo(),
-                request.routeFrom() == null ? plan.from() : request.routeFrom(),
-                request.routeTo() == null ? plan.to() : request.routeTo(),
-                request.disinfectionNote(), request.disinfectionZoneType(),
-                request.regionName());
-        params.put("disinfectedAt", request.disinfectedAt());
-        params.put("vehicleType", request.vehicleType() == null ? null : request.vehicleType().name());
-        db.update(
-                """
-                        INSERT INTO visit_disinfection_draft
-                            (entry_id, driver_name, driver_phone, vehicle_type, species_or_cargo, disinfected_at,
-                             route_from, route_to, disinfection_note, disinfection_zone_type, region_name)
-                        VALUES (:id, :name, :phone, coalesce(:vehicleType,
-                            (SELECT v.vehicle_type FROM vehicle_entry e JOIN vehicle v USING(vehicle_id)
-                                WHERE e.entry_id = :id)),
-                            :species, :disinfectedAt, :routeFrom, :routeTo, :note, :zone, :region)
-                        """,
-                params);
         return visitResponse(entry);
     }
 
     @Transactional
-    public Map<String, Object> update(Scope actor, long id, VisitUpdate request) {
-        Map<String, Object> state = lockVisit(actor, id);
-        if (db.count("""
-                SELECT count(*) FROM visit_disinfection_draft WHERE entry_id = :id AND issued_disinfection_id IS NULL
-                """, Map.of("id", id)) == 0) {
-            throw new BusinessException(ErrorCode.STATE_CONFLICT, "수정할 수 있는 방문 초안이 없습니다.");
-        }
-        boolean plateChanged = false;
-        if (request.plateNumber() != null) {
-            String normalizedPlate = PlateNumberNormalizer.normalizeAndValidate(request.plateNumber());
-            plateChanged = !normalizedPlate.equals(state.get("plate_no"));
-            applyCorrection(state, actor, normalizedPlate);
-        }
-        PlannedRoute plan = plateChanged ? plannedRouteAtVisit(id) : new PlannedRoute(null, null);
-        Map<String, Object> params = fields(id, request.driverName(), request.driverPhone(), request.speciesOrCargo(),
-                request.routeFrom() == null ? plan.from() : request.routeFrom(),
-                request.routeTo() == null ? plan.to() : request.routeTo(),
-                request.disinfectionNote(), request.disinfectionZoneType(),
-                request.regionName());
-        params.put("plateChanged", plateChanged);
-        db.update(
-                """
-                        UPDATE visit_disinfection_draft SET driver_name = coalesce(:name, driver_name),
-                            driver_phone = coalesce(:phone, driver_phone),
-                            vehicle_type = CASE WHEN :plateChanged THEN (
-                                SELECT v.vehicle_type FROM vehicle_entry e
-                                LEFT JOIN vehicle v USING (vehicle_id) WHERE e.entry_id = :id)
-                                ELSE vehicle_type END,
-                            species_or_cargo = coalesce(:species, species_or_cargo),
-                            route_from = CASE WHEN :plateChanged THEN :routeFrom
-                                ELSE coalesce(:routeFrom, route_from) END,
-                            route_to = CASE WHEN :plateChanged THEN :routeTo ELSE coalesce(:routeTo, route_to) END,
-                            disinfection_note = coalesce(:note, disinfection_note),
-                            disinfection_zone_type = coalesce(:zone, disinfection_zone_type), region_name =
-                                coalesce(:region, region_name)
-                        WHERE entry_id = :id
-                        """,
-                params);
+    public Map<String, Object> correctPlate(Scope actor, long id, PlateCorrection request) {
+        String plate = PlateNumberNormalizer.normalizeAndValidate(request.plateNumber());
+        Map<String, Object> state = lockVisitWithFacility(actor, id);
+        ensureNotDisinfected(id);
+        applyCorrection(state, actor, plate);
         return visitResponse(id);
+    }
+
+    @Transactional
+    public Map<String, Object> decideEntry(Scope actor, long id, EntryDecision request) {
+        Map<String, Object> entry = lockVisit(actor, id);
+        long facility = (Long) entry.get("facility_id");
+        if (!"DISINFECTION_HUB".equals(facilityType(facility)) || entry.get("vehicle_id") != null
+                || entry.get("plate_no") == null) {
+            throw new BusinessException(ErrorCode.STATE_CONFLICT, "거점소독시설의 미등록 차량만 수동 판정할 수 있습니다.");
+        }
+        String decision = request.decision().name();
+        // 출입 사유만으로 판정할 수 있고 기존 클라이언트가 보내는 방문 목적도 저장한다.
+        String purpose = request.visitPurpose() == null || request.visitPurpose().isBlank()
+                ? null
+                : request.visitPurpose().trim();
+        String reason = request.reason().trim();
+        if (entry.get("manual_decision") != null) {
+            if (!decision.equals(entry.get("manual_decision")) || !Objects.equals(purpose, entry.get("visit_purpose"))
+                    || !reason.equals(entry.get("manual_decision_reason"))) {
+                throw new BusinessException(ErrorCode.STATE_CONFLICT, "이미 수동 출입 판정이 기록되었습니다.");
+            }
+        } else {
+            if (!"WAITING".equals(entry.get("entry_result"))) {
+                throw new BusinessException(ErrorCode.STATE_CONFLICT, "출입 결과가 확정된 방문은 판정할 수 없습니다.");
+            }
+            Map<String, Object> params = new HashMap<>(Map.of("decision", decision, "reason", reason,
+                    "actor", actor.userId(), "at", OffsetDateTime.now(clock),
+                    "command", "APPROVED".equals(decision) ? "OPEN" : "HOLD", "id", id));
+            params.put("purpose", purpose);
+            db.update("""
+                    UPDATE vehicle_entry SET manual_decision = :decision, visit_purpose = :purpose,
+                        manual_decision_reason = :reason, manual_decided_by = :actor, manual_decided_at = :at,
+                        gate_command = :command WHERE entry_id = :id
+                    """, params);
+        }
+        return db.one(
+                """
+                        SELECT entry_id AS "entryId", manual_decision AS "manualDecision",
+                            visit_purpose AS "visitPurpose", manual_decision_reason AS reason,
+                            manual_decided_by AS "decidedBy", manual_decided_at AS "decidedAt",
+                            gate_command AS "gateCommand", entry_result AS "entryResult"
+                        FROM vehicle_entry WHERE entry_id = :id
+                        """,
+                Map.of("id", id));
+    }
+
+    public Map<String, Object> lockVisitWithFacility(Scope actor, long id) {
+        Map<String, Object> scopeParams = new HashMap<>();
+        scopeParams.put("id", id);
+        scopeParams.put("facility", actor.facilityId());
+        long facility = (Long) db.one("""
+                SELECT facility_id FROM vehicle_entry WHERE entry_id = :id
+                    AND facility_id = coalesce(:facility, facility_id)
+                """, scopeParams).get("facility_id");
+        db.lockFacility(facility);
+        return lockVisit(actor, id);
     }
 
     public Map<String, Object> lockVisit(Scope actor, long id) {
@@ -236,33 +278,37 @@ public class VisitCommandService {
 
     Policy policyAt(OffsetDateTime at) {
         Policy policy = db.optional("""
-                SELECT policy_id, disinfect_valid_hours, redisinfect_window_hours, min_confidence, duplicate_window_sec
+                SELECT policy_id, disinfect_valid_hours, redisinfect_window_hours,
+                    min_detection_confidence, min_ocr_confidence, duplicate_window_sec
                 FROM judgment_policy WHERE effective_from <= :at AND coalesce(effective_to, 'infinity') > :at
                 ORDER BY effective_from DESC, policy_id DESC LIMIT 1
                 """, Map.of("at", at), (rs, i) -> new Policy(rs.getLong(1), rs.getInt(2), rs.getInt(3),
-                rs.getBigDecimal(4), rs.getInt(5)));
+                rs.getBigDecimal(4), rs.getBigDecimal(5), rs.getInt(6)));
         if (policy == null) {
             throw new BusinessException(ErrorCode.POLICY_UNAVAILABLE);
         }
         return policy;
     }
 
-    private long insertRecognition(long facility, String camera, OffsetDateTime at, String plate, BigDecimal confidence,
-            String result, String image, String key, Long duplicate) {
+    private long insertRecognition(long facility, String camera, OffsetDateTime at, String plate,
+            BigDecimal detectionConfidence, BigDecimal ocrConfidence, String result, String image, String key,
+            Long duplicate) {
         Map<String, Object> params = new HashMap<>();
         params.put("facility", facility);
         params.put("camera", camera);
         params.put("at", at);
         params.put("plate", plate);
-        params.put("confidence", confidence);
+        params.put("detectionConfidence", detectionConfidence);
+        params.put("ocrConfidence", ocrConfidence);
         params.put("result", result);
         params.put("image", image);
         params.put("key", key);
         params.put("duplicate", duplicate);
         return (Long) db.one("""
-                INSERT INTO plate_recognition (facility_id, camera_code, recognized_at, recognized_plate, confidence,
-                    result, image_path, event_key, duplicate_of_id)
-                VALUES (:facility, :camera, :at, :plate, :confidence, :result, :image, :key, :duplicate)
+                INSERT INTO plate_recognition (facility_id, camera_code, recognized_at, recognized_plate,
+                    detection_confidence, ocr_confidence, result, image_path, event_key, duplicate_of_id)
+                VALUES (:facility, :camera, :at, :plate, :detectionConfidence, :ocrConfidence,
+                    :result, :image, :key, :duplicate)
                 RETURNING recognition_id
                 """, params).get("recognition_id");
     }
@@ -273,16 +319,21 @@ public class VisitCommandService {
         }
         return db.optional("""
                 SELECT r.recognition_id FROM plate_recognition r JOIN vehicle_entry e USING (recognition_id)
-                WHERE r.facility_id = :facility AND r.recognized_plate = :plate AND e.plate_no = :plate
-                    AND r.duplicate_of_id IS NULL AND r.result = 'SUCCESS' AND r.recognized_at BETWEEN :from AND :at
-                ORDER BY r.recognized_at DESC, r.recognition_id DESC LIMIT 1
-                """, Map.of("facility", facility, "plate", plate, "from", at.minusSeconds(seconds), "at", at),
+                WHERE r.facility_id = :facility AND (r.recognized_plate = :plate OR e.plate_no = :plate)
+                    AND e.plate_no IS NOT NULL AND r.duplicate_of_id IS NULL
+                    AND r.recognized_at BETWEEN :from AND :to
+                ORDER BY abs(extract(epoch FROM (r.recognized_at - CAST(:at AS timestamptz)))), r.recognition_id
+                LIMIT 1
+                """, Map.of("facility", facility, "plate", plate, "from", at.minusSeconds(seconds), "at", at,
+                "to", at.plusSeconds(seconds)),
                 (rs, i) -> rs.getLong(1));
     }
 
     private long insertEntry(long recognition, long facility, String plate, OffsetDateTime at, Policy policy) {
         String facilityType = facilityType(facility);
         Map<String, Object> params = judgmentParams(facility, facilityType, plate, at, policy);
+        // 출입 기록의 차량 FK를 저장하기 전에 운행·GPS와 동일한 차량 잠금 순서를 적용한다.
+        travelPlans.lockVehicles((Long) params.get("vehicle"), null);
         params.put("recognition", recognition);
         params.put("facility", facility);
         params.put("at", at);
@@ -294,7 +345,10 @@ public class VisitCommandService {
                     :disinfection, :judgedAt, :policy, :command, :reviewStatus)
                 RETURNING entry_id
                 """, params).get("entry_id");
-        notifyViolation(id, facility, facilityType, (String) params.get("reason"));
+        linkTravelEntry(id, facility, facilityType, (Long) params.get("vehicle"), at);
+        if ("DISINFECTION_HUB".equals(facilityType) && "UNREGISTERED".equals(params.get("reason"))) {
+            notifyUnregistered(id, facility);
+        }
         return id;
     }
 
@@ -303,52 +357,72 @@ public class VisitCommandService {
                 Map.of("id", facility)).get("facility_type");
     }
 
-    private void notifyViolation(long id, long facility, String facilityType, String reason) {
-        NotificationAudience audience;
-        String title;
-        String message;
-        if ("UNREGISTERED".equals(reason)) {
-            audience = NotificationAudience.FACILITY;
-            title = "미등록 차량 감지";
-            message = "차량 등록 여부를 확인해 주세요.";
-        } else if (isCheckpoint(facilityType)) {
-            audience = NotificationAudience.CONTROL;
-            switch (reason) {
-                case "NO_RECORD" -> {
-                    title = "소독 이력 없음";
-                    message = "통제시설에서 소독 이력이 없는 차량이 확인되었습니다.";
-                }
-                case "EXPIRED" -> {
-                    title = "소독필증 유효기간 만료";
-                    message = "통제시설에서 소독필증이 만료된 차량이 확인되었습니다.";
-                }
-                case "NO_REDISINFECT_AFTER_RISK" -> {
-                    title = "위험시설 방문 후 재소독 미이행";
-                    message = "재소독 이력 없이 다른 통제시설을 방문한 차량을 확인해 주세요.";
-                }
-                default -> {
-                    return;
-                }
-            }
-        } else {
+    private boolean isFarm(long facility) {
+        return db.count("""
+                SELECT count(*) FROM facility WHERE facility_id = :id AND facility_type = 'LIVESTOCK_FACILITY'
+                    AND facility_subtype = 'FARM'
+                """, Map.of("id", facility)) == 1;
+    }
+
+    private void linkTravelEntry(long id, long facility, String facilityType, Long vehicle, OffsetDateTime at) {
+        if (vehicle == null) {
             return;
         }
+        boolean departure = "DISINFECTION_HUB".equals(facilityType);
+        if (departure || isFarm(facility)) {
+            travelPlans.linkEntry(id, vehicle, at, departure);
+        }
+    }
+
+    private void detectFarmViolation(Map<String, Object> entry, OffsetDateTime at) {
+        long facility = (Long) entry.get("facility_id");
+        String plate = (String) entry.get("plate_no");
+        if (plate == null || !isFarm(facility)) {
+            return;
+        }
+        Long vehicle = registeredVehicle(plate, at);
+        String type = vehicle == null
+                ? "UNREGISTERED"
+                : lastDisinfection(plate, at, true) == null ? "NO_RECORD" : null;
+        if (type == null) {
+            return;
+        }
+        long id = (Long) entry.get("entry_id");
+        db.update("""
+                UPDATE vehicle_entry SET violation_type = :type, violation_detected_at = :at,
+                    review_status = CASE WHEN review_status = 'NONE' THEN 'PENDING' ELSE review_status END
+                WHERE entry_id = :id
+                """, Map.of("type", type, "at", at, "id", id));
+        String title = "UNREGISTERED".equals(type) ? "농가 미등록 차량 진입" : "소독 이력 없음";
+        String message = "UNREGISTERED".equals(type)
+                ? "농가에 미등록 차량이 진입했습니다."
+                : "소독필증이 확인되지 않은 차량이 농가에 진입했습니다.";
+        notifyEntry(id, facility, "VIOLATION", "VIOLATION", title, message, NotificationAudience.CONTROL);
+    }
+
+    private void notifyUnregistered(long id, long facility) {
+        notifyEntry(id, facility, "FACILITY", "VISIT", "미등록 차량 감지", "방문 목적과 진입 여부를 확인해 주세요.",
+                NotificationAudience.FACILITY);
+    }
+
+    private void notifyEntry(long id, long facility, String category, String target, String title, String message,
+            NotificationAudience audience) {
         OffsetDateTime now = OffsetDateTime.now(clock).withOffsetSameInstant(ControlClock.KST_OFFSET);
         long notificationId = ((Number) db.one(
                 """
                         INSERT INTO notification (facility_id, category, severity, title, message,
                             target_type, target_id, created_at, audience)
-                        VALUES (:facility, 'VIOLATION', 'WARNING', :title, :message,
-                            'VIOLATION', :id, :now, :audience)
+                        VALUES (:facility, :category, 'WARNING', :title, :message,
+                            :target, :id, :now, :audience)
                         RETURNING notification_id
                         """,
-                Map.of("facility", facility, "title", title, "message", message, "id", id, "now", now,
-                        "audience", audience.name()))
+                Map.of("facility", facility, "category", category, "target", target, "title", title, "message", message,
+                        "id", id, "now", now, "audience", audience.name()))
                 .get("notification_id")).longValue();
         eventPublisher.publishEvent(new NotificationCreatedEvent(
                 facility,
                 new NotificationListResponse.Item(
-                        notificationId, "VIOLATION", "WARNING", title, message, "VIOLATION", id, false, now),
+                        notificationId, category, "WARNING", title, message, target, id, false, now),
                 audience));
     }
 
@@ -358,17 +432,9 @@ public class VisitCommandService {
 
     private Map<String, Object> judgmentParams(long facility, String facilityType, String plate, OffsetDateTime at,
             Policy policy) {
-        Long vehicle = plate == null ? null : db.optional("""
-                SELECT vehicle_id FROM vehicle WHERE plate_no = :plate AND status = 'ACTIVE' AND registered_at <= :at
-                """, Map.of("plate", plate, "at", at), (rs, i) -> rs.getLong(1));
-        Disinfection last = vehicle == null
-                ? null
-                : db.optional("""
-                        SELECT disinfection_id, completed_at, valid_until FROM disinfection
-                        WHERE plate_no = :plate AND completed_at <= :at
-                        ORDER BY completed_at DESC, disinfection_id DESC LIMIT 1
-                        """, Map.of("plate", plate, "at", at), (rs, i) -> new Disinfection(rs.getLong(1),
-                        rs.getObject(2, OffsetDateTime.class), rs.getObject(3, OffsetDateTime.class)));
+        Long vehicle = plate == null ? null : registeredVehicle(plate, at);
+        boolean farm = isFarm(facility);
+        Disinfection last = vehicle == null ? null : lastDisinfection(plate, at, farm);
         Risk risk = vehicle == null
                 ? null
                 : db.optional(
@@ -387,7 +453,8 @@ public class VisitCommandService {
                                 "facility", facility, "checkpoint", isCheckpoint(facilityType)),
                         (rs, i) -> new Risk(rs.getLong(1), rs.getObject(2, OffsetDateTime.class)));
         Long riskId = risk != null && (last == null || !last.completedAt().isAfter(risk.at())) ? risk.id() : null;
-        EntryJudgment judgment = EntryJudgment.evaluate(plate, vehicle, at, last, riskId, risk != null);
+        EntryJudgment judgment = EntryJudgment.evaluate(plate, vehicle, at, last,
+                farm && last == null ? null : riskId, risk != null);
         Map<String, Object> params = new HashMap<>();
         params.put("vehicle", vehicle);
         params.put("risk", judgment.riskEntryId());
@@ -397,16 +464,34 @@ public class VisitCommandService {
         params.put("disinfection", judgment.disinfectionId());
         params.put("judgedAt", OffsetDateTime.now(clock));
         params.put("policy", policy.id());
-        params.put("command", judgment.gateCommand());
-        params.put("reviewStatus", "FULFILLED".equals(judgment.judgment()) ? "NONE" : "PENDING");
+        params.put("command",
+                "DISINFECTION_HUB".equals(facilityType) && vehicle != null ? "OPEN" : judgment.gateCommand());
+        params.put("reviewStatus", "NONE");
         return params;
     }
 
-    private void applyCorrection(Map<String, Object> state, Scope actor, String plate) {
+    private Long registeredVehicle(String plate, OffsetDateTime at) {
+        return db.optional("""
+                SELECT vehicle_id FROM vehicle WHERE plate_no = :plate AND status = 'ACTIVE' AND registered_at <= :at
+                """, Map.of("plate", plate, "at", at), (rs, i) -> rs.getLong(1));
+    }
+
+    private Disinfection lastDisinfection(String plate, OffsetDateTime at, boolean requireCertificate) {
+        return db.optional("""
+                SELECT disinfection_id, completed_at, valid_until FROM disinfection
+                WHERE plate_no = :plate AND completed_at <= :at
+                    AND (NOT :requireCertificate OR (certificate_no IS NOT NULL AND certificate_at <= :at))
+                ORDER BY completed_at DESC, disinfection_id DESC LIMIT 1
+                """, Map.of("plate", plate, "at", at, "requireCertificate", requireCertificate),
+                (rs, i) -> new Disinfection(rs.getLong(1), rs.getObject(2, OffsetDateTime.class),
+                        rs.getObject(3, OffsetDateTime.class)));
+    }
+
+    void applyCorrection(Map<String, Object> state, Scope actor, String plate) {
         if (plate.equals(state.get("plate_no"))) {
             return;
         }
-        if (!"WAITING".equals(state.get("entry_result"))
+        if (state.get("manual_decision") != null || !"WAITING".equals(state.get("entry_result"))
                 || !("NONE".equals(state.get("review_status")) || "PENDING".equals(state.get("review_status")))) {
             throw new BusinessException(ErrorCode.STATE_CONFLICT, "진입 결과나 검토 이력이 있는 번호판은 변경할 수 없습니다.");
         }
@@ -416,6 +501,12 @@ public class VisitCommandService {
         String facilityType = facilityType(facility);
         Map<String, Object> params = judgmentParams(facility, facilityType, plate, at, policyAt(at));
         params.put("id", id);
+        Long previousVehicle = (Long) state.get("vehicle_id");
+        Long vehicle = (Long) params.get("vehicle");
+        travelPlans.lockVehicles(previousVehicle, vehicle);
+        if (previousVehicle != null && !Objects.equals(previousVehicle, vehicle)) {
+            travelPlans.unlinkEntry(id, previousVehicle);
+        }
         correctRecognition((Long) state.get("recognition_id"), actor.userId(), plate, OffsetDateTime.now(clock));
         db.update("""
                 UPDATE vehicle_entry SET vehicle_id = :vehicle, risk_entry_id = :risk, plate_no = :plate,
@@ -423,8 +514,21 @@ public class VisitCommandService {
                     judged_at = :judgedAt, policy_id = :policy, gate_command = :command, review_status = :reviewStatus
                 WHERE entry_id = :id
                 """, params);
-        if (!params.get("reason").equals(state.get("judgment_reason"))) {
-            notifyViolation(id, facility, facilityType, (String) params.get("reason"));
+        if (!Objects.equals(previousVehicle, vehicle)) {
+            linkTravelEntry(id, facility, facilityType, vehicle, at);
+        }
+        if ("DISINFECTION_HUB".equals(facilityType) && !params.get("reason").equals(state.get("judgment_reason"))) {
+            if ("UNREGISTERED".equals(state.get("judgment_reason"))) {
+                db.update(
+                        """
+                                UPDATE notification SET audience = 'HIDDEN'
+                                WHERE category = 'FACILITY' AND target_type = 'VISIT' AND target_id = :id
+                                """,
+                        Map.of("id", id));
+            }
+            if ("UNREGISTERED".equals(params.get("reason"))) {
+                notifyUnregistered(id, facility);
+            }
         }
     }
 
@@ -439,7 +543,33 @@ public class VisitCommandService {
                 """, Map.of("id", id, "plate", plate));
     }
 
-    private PlannedRoute plannedRouteAtVisit(long id) {
+    private void requireActiveHub(long facility) {
+        db.one("""
+                SELECT facility_id FROM facility WHERE facility_id = :id AND is_active AND facility_type =
+                    'DISINFECTION_HUB'
+                """, Map.of("id", facility));
+    }
+
+    private void ensureNotDisinfected(long entryId) {
+        if (db.count("SELECT count(*) FROM disinfection WHERE entry_id = :id", Map.of("id", entryId)) > 0) {
+            throw new BusinessException(ErrorCode.STATE_CONFLICT, "이미 소독필증이 발급된 방문의 번호판은 변경할 수 없습니다.");
+        }
+    }
+
+    private Map<String, Object> visitResponse(long id) {
+        return db.one("""
+                SELECT e.entry_id AS "visitId", e.recognition_id AS "recognitionId",
+                    coalesce(r.corrected_plate, e.plate_no, r.recognized_plate) AS "plateNumber",
+                    r.recognized_plate AS "recognizedPlate", r.corrected_plate AS "correctedPlate",
+                    e.vehicle_id IS NOT NULL AS registered, e.judgment, e.judgment_reason AS "judgmentReason",
+                    e.gate_command AS "gateCommand", e.entry_result AS "entryResult",
+                    e.manual_decision AS "manualDecision"
+                FROM vehicle_entry e JOIN plate_recognition r USING (recognition_id)
+                WHERE e.entry_id = :id
+                """, Map.of("id", id));
+    }
+
+    PlannedRoute plannedRouteAtVisit(long id) {
         PlannedRoute plan = db.optional("""
                 SELECT p.route_from, p.route_to FROM vehicle_entry e JOIN driver_travel_plan p USING (vehicle_id)
                 WHERE e.entry_id = :id AND p.started_at <= e.attempted_at
@@ -449,33 +579,11 @@ public class VisitCommandService {
         return plan == null ? new PlannedRoute(null, null) : plan;
     }
 
-    private record PlannedRoute(String from, String to) {
+    record PlannedRoute(String from, String to) {
     }
 
-    private Map<String, Object> visitResponse(long id) {
-        Map<String, Object> draft = db.one(VISIT_RESPONSE, Map.of("id", id));
-        Object registered = draft.remove("registered");
-        Object plate = draft.remove("plateNumber");
-        draft.remove("visitId");
-        return Map.of("visitId", id, "plateNumber", plate, "registered", registered, "draftCertificate", draft);
-    }
-
-    private Map<String, Object> fields(long id, String name, String phone, String species, String from, String to,
-            String note, String zone, String region) {
-        Map<String, Object> params = new HashMap<>();
-        params.put("id", id);
-        params.put("name", name);
-        params.put("phone", phone);
-        params.put("species", species);
-        params.put("routeFrom", from);
-        params.put("routeTo", to);
-        params.put("note", note);
-        params.put("zone", zone);
-        params.put("region", region);
-        return params;
-    }
-
-    record Policy(long id, int validityHours, int riskHours, BigDecimal confidence, int duplicateSeconds) {
+    record Policy(long id, int validityHours, int riskHours,
+            BigDecimal minDetectionConfidence, BigDecimal minOcrConfidence, int duplicateSeconds) {
     }
 
     private record Risk(long id, OffsetDateTime at) {

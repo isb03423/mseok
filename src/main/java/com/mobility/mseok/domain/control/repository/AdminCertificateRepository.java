@@ -32,22 +32,21 @@ public class AdminCertificateRepository {
                 SELECT d.disinfection_id,
                        d.certificate_no,
                        d.plate_no,
-                       COALESCE(d.vehicle_type, v.vehicle_type, vdd.vehicle_type) AS vehicle_type,
-                       COALESCE(d.driver_name, vdd.driver_name, u.user_name) AS driver_name,
-                       COALESCE(d.driver_phone, vdd.driver_phone, u.phone) AS driver_phone,
+                       COALESCE(d.vehicle_type, v.vehicle_type) AS vehicle_type,
+                       COALESCE(d.driver_name, u.user_name) AS driver_name,
+                       COALESCE(d.driver_phone, u.phone) AS driver_phone,
                        f.facility_name,
                        f.region,
                        d.completed_at,
                        d.valid_until,
-                       COALESCE(d.disinfection_note, vdd.disinfection_note) AS disinfection_note,
-                       COALESCE(d.route_from, vdd.route_from) AS route_from,
-                       COALESCE(d.route_to, vdd.route_to) AS route_to,
+                       d.disinfection_note,
+                       d.route_from,
+                       d.route_to,
                        CASE WHEN d.valid_until > :now THEN 'VALID' ELSE 'EXPIRED' END AS status
                 FROM disinfection d
                 JOIN facility f ON f.facility_id = d.facility_id
                 LEFT JOIN vehicle v ON v.vehicle_id = d.vehicle_id
                 LEFT JOIN user_account u ON u.user_id = v.owner_user_id
-                LEFT JOIN visit_disinfection_draft vdd ON vdd.issued_disinfection_id = d.disinfection_id
                 WHERE d.disinfection_id = :certificateId
                   AND d.certificate_no IS NOT NULL
                 """;

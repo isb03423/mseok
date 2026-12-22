@@ -242,9 +242,9 @@ FROM route_demo_site s
 WHERE NOT EXISTS (SELECT 1 FROM facility f WHERE f.facility_name = s.facility_name AND f.address = s.address);
 
 INSERT INTO vehicle (owner_user_id, plate_no, vehicle_type, registration_no, home_facility_id,
-                     memo, vehicle_class, registered_at)
+                     memo, registered_at)
 SELECT base.owner_user_id, '가상경로' || lpad(r.route_no::text, 2, '0'), r.vehicle_type,
-       'SEED-GPS-ROUTE-' || r.route_no, f.facility_id, '[경로시드] 합성 등록 차량', 'TRUCK', current_date - 1
+       'SEED-GPS-ROUTE-' || r.route_no, f.facility_id, '[경로시드] 합성 등록 차량', current_date - 1
 FROM route_demo r
 JOIN route_demo_site s ON s.route_no = r.route_no AND s.direction = 'OUT'
 JOIN facility f ON f.facility_name = s.facility_name AND f.address = s.address
@@ -295,8 +295,8 @@ FROM route_demo_event e CROSS JOIN judgment_policy p
 WHERE e.direction = 'OUT' AND e.disinfected AND p.effective_to IS NULL;
 
 INSERT INTO plate_recognition (facility_id, camera_code, recognized_at, recognized_plate,
-                               confidence, result, event_key)
-SELECT facility_id, 'SEED-GPS-ROUTE', occurred_at, plate_no, 0.98, 'SUCCESS', trip_code || '-' || direction
+                               detection_confidence, ocr_confidence, result, event_key)
+SELECT facility_id, 'SEED-GPS-ROUTE', occurred_at, plate_no, 0.98, 0.98, 'SUCCESS', trip_code || '-' || direction
 FROM route_demo_event;
 
 INSERT INTO vehicle_entry (recognition_id, facility_id, vehicle_id, plate_no, attempted_at, entry_direction,

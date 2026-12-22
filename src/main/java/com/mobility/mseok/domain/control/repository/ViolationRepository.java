@@ -42,28 +42,28 @@ public class ViolationRepository {
 
         String sql = """
                 SELECT ve.entry_id,
-                       ve.attempted_at,
+                       ve.violation_detected_at,
                        COALESCE(pr.corrected_plate, ve.plate_no, pr.recognized_plate) AS plate_no,
-                       COALESCE(v.vehicle_type, vdd.vehicle_type) AS vehicle_type,
-                       ve.judgment_reason,
-                       ve.judgment,
+                       COALESCE(v.vehicle_type, di.vehicle_type) AS vehicle_type,
+                       ve.violation_type,
+                       CASE WHEN ve.violation_type = 'NO_RECORD' THEN 'UNFULFILLED' ELSE 'NEEDS_CHECK' END AS judgment,
                        ve.review_status,
                        ve.review_result
                 FROM vehicle_entry ve
                 """ + VisitRepository.RECOGNIZED_PLATE_JOIN + """
                 LEFT JOIN vehicle v ON v.vehicle_id = ve.vehicle_id
-                LEFT JOIN visit_disinfection_draft vdd ON vdd.entry_id = ve.entry_id
+                LEFT JOIN disinfection di ON di.entry_id = ve.entry_id
                 """ + where + """
-                 ORDER BY ve.attempted_at DESC, ve.entry_id DESC
+                 ORDER BY ve.violation_detected_at DESC, ve.entry_id DESC
                 LIMIT :limit OFFSET :offset
                 """;
 
         return jdbc.query(sql, params, (rs, rowNum) -> new ViolationListResponse.Item(
                 rs.getLong("entry_id"),
-                ControlSupport.toKst(rs, "attempted_at"),
+                ControlSupport.toKst(rs, "violation_detected_at"),
                 rs.getString("plate_no"),
                 rs.getString("vehicle_type"),
-                rs.getString("judgment_reason"),
+                rs.getString("violation_type"),
                 rs.getString("judgment"),
                 rs.getString("review_status"),
                 rs.getString("review_result")));
@@ -76,27 +76,26 @@ public class ViolationRepository {
                        f.facility_name,
                        f.facility_type,
                        ve.vehicle_id,
-                       ve.plate_no,
+                       COALESCE(pr.corrected_plate, ve.plate_no) AS plate_no,
                        COALESCE(pr.corrected_plate, ve.plate_no, pr.recognized_plate) AS display_plate_no,
-                       ve.attempted_at,
+                       ve.violation_detected_at,
                        ve.judgment,
                        ve.judgment_reason,
+                       ve.violation_type,
                        ve.gate_command,
                        ve.entry_result,
                        ve.review_status,
                        ve.review_result,
                        ve.review_note,
-                       COALESCE(v.vehicle_type, vdd.vehicle_type) AS vehicle_type,
-                       v.vehicle_class,
+                       COALESCE(v.vehicle_type, di.vehicle_type) AS vehicle_type,
                        (v.vehicle_id IS NOT NULL AND v.status = 'ACTIVE') AS is_registered
                 FROM vehicle_entry ve
                 JOIN plate_recognition pr ON pr.recognition_id = ve.recognition_id
                 JOIN facility f ON f.facility_id = ve.facility_id
                 LEFT JOIN vehicle v ON v.vehicle_id = ve.vehicle_id
-                LEFT JOIN visit_disinfection_draft vdd ON vdd.entry_id = ve.entry_id
+                LEFT JOIN disinfection di ON di.entry_id = ve.entry_id
                 WHERE ve.entry_id = :violationId
-                  AND ve.judgment <> 'FULFILLED'
-                  AND ve.review_status <> 'NONE'
+                  AND ve.violation_type IS NOT NULL
                 """;
         List<ViolationHeader> rows = jdbc.query(sql, new MapSqlParameterSource("violationId", violationId),
                 (rs, rowNum) -> new ViolationHeader(
@@ -107,16 +106,16 @@ public class ViolationRepository {
                         ControlSupport.getNullableLong(rs, "vehicle_id"),
                         rs.getString("plate_no"),
                         rs.getString("display_plate_no"),
-                        ControlSupport.toKst(rs, "attempted_at"),
+                        ControlSupport.toKst(rs, "violation_detected_at"),
                         rs.getString("judgment"),
                         rs.getString("judgment_reason"),
+                        rs.getString("violation_type"),
                         rs.getString("gate_command"),
                         rs.getString("entry_result"),
                         rs.getString("review_status"),
                         rs.getString("review_result"),
                         rs.getString("review_note"),
                         rs.getString("vehicle_type"),
-                        rs.getString("vehicle_class"),
                         rs.getBoolean("is_registered")));
         return rows.stream().findFirst();
     }
@@ -220,8 +219,7 @@ public class ViolationRepository {
                 SELECT entry_id, facility_id, judgment, review_status
                 FROM vehicle_entry
                 WHERE entry_id = :violationId
-                  AND judgment <> 'FULFILLED'
-                  AND review_status <> 'NONE'
+                  AND violation_type IS NOT NULL
                 FOR UPDATE
                 """;
         List<LockedViolation> rows = jdbc.query(sql, new MapSqlParameterSource("violationId", violationId),
@@ -292,21 +290,23 @@ public class ViolationRepository {
     private String buildViolationWhere(MapSqlParameterSource params, Long facilityId,
             ControlSupport.TimeRange timeRange, String violationType, String reviewStatus, String plateNumber) {
         StringBuilder where = new StringBuilder(
-                "WHERE ve.judgment <> 'FULFILLED' AND ve.review_status <> 'NONE'");
+                "WHERE ve.violation_type IS NOT NULL");
         if (facilityId != null) {
             where.append(" AND ve.facility_id = :facilityId");
             params.addValue("facilityId", facilityId);
         }
         if (timeRange.start() != null) {
-            where.append(" AND ve.attempted_at >= :fromAt");
+            where.append(" AND ve.violation_detected_at >= :fromAt");
             params.addValue("fromAt", timeRange.start(), Types.TIMESTAMP_WITH_TIMEZONE);
         }
         if (timeRange.end() != null) {
-            where.append(timeRange.endExclusive() ? " AND ve.attempted_at < :toAt" : " AND ve.attempted_at <= :toAt");
+            where.append(timeRange.endExclusive()
+                    ? " AND ve.violation_detected_at < :toAt"
+                    : " AND ve.violation_detected_at <= :toAt");
             params.addValue("toAt", timeRange.end(), Types.TIMESTAMP_WITH_TIMEZONE);
         }
         if (violationType != null) {
-            where.append(" AND ve.judgment_reason = :violationType");
+            where.append(" AND ve.violation_type = :violationType");
             params.addValue("violationType", violationType);
         }
         if (reviewStatus != null) {
@@ -332,13 +332,13 @@ public class ViolationRepository {
             OffsetDateTime attemptedAt,
             String judgment,
             String judgmentReason,
+            String violationType,
             String gateCommand,
             String entryResult,
             String reviewStatus,
             String reviewResult,
             String reviewNote,
             String vehicleType,
-            String vehicleClass,
             boolean registered) {
     }
 
