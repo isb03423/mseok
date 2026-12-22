@@ -29,7 +29,7 @@ const RECORDS = [
 // 시연 운행 상태만 탭에 저장해 새로고침 이후에도 모의 서버 응답을 복원합니다.
 const RUNNING_KEY = 'mseok.driver.demo-running';
 export function createDriverDemoApi() {
-    const vehicle = { id: 'demo-vehicle-1', plate: DEMO_PLATE, type: '가축 운반차량', status: '등록 완료' };
+    const vehicle = { id: 'demo-vehicle-1', plate: DEMO_PLATE, type: '가축 운반', status: '등록' };
     function listVehicles() {
         return [{ ...vehicle, running: sessionStorage.getItem(RUNNING_KEY) === 'true' }];
     }
@@ -49,7 +49,7 @@ export function createDriverDemoApi() {
             return {
                 ...record,
                 plate: DEMO_PLATE,
-                type: '가축 운반차량',
+                type: '가축 운반',
                 // 운전자 필증에 이름과 번호 전체를 표시하는 시연 값입니다.
                 name: '김시석',
                 phone: '010-0000-1234',

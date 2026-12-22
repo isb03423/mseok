@@ -120,7 +120,7 @@ watch(() => props.account, cancelEditing)
           <p class="admin-profile__value">{{ phoneDisplay }}</p>
         </div>
         <div class="admin-auth__field">
-          <span>사용자 유형</span>
+          <span>관리 권한</span>
           <p class="admin-profile__value">{{ roleLabel }}</p>
         </div>
         <div class="admin-auth__field">

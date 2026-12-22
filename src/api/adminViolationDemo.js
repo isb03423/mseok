@@ -7,7 +7,7 @@ export const VIOLATION_TYPES = {
 export const VIOLATION_STATES = {
   required: { label: '확인 필요', tone: 'stopped' },
   reviewing: { label: '확인 중', tone: 'inspection' },
-  resolved: { label: '확인 완료', tone: 'normal' },
+  resolved: { label: '조치 완료', tone: 'normal' },
 }
 
 // 첫 네 행은 시안의 대표 상황입니다. 나머지는 집계와 페이지 이동 검증에 쓸 합성 차량입니다.

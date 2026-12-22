@@ -2,8 +2,8 @@
 export const HUB_NORMAL_VEHICLES = 281
 
 export const HUB_DETECTION_STATES = {
-  suspected: { label: '미이행 의심', tone: 'stopped' },
-  review: { label: '확인 필요', tone: 'inspection' },
+  suspected: { label: '확인 필요', tone: 'stopped' },
+  review: { label: '확인 중', tone: 'inspection' },
   resolved: { label: '조치 완료', tone: 'normal' },
 }
 
@@ -19,21 +19,21 @@ export const HUB_RECENT_DETECTIONS = [
     date: '2026.12.09 14:40:21',
     plate: '12가 3456',
     reason: '소독필증 미발급',
-    result: '조치 완료 (필증 발급)',
+    result: '조치 완료',
     tone: 'normal',
   },
   {
     date: '2026.12.09 11:15:37',
     plate: '77가 2468',
     reason: '소독 기준 미달(약품 농도)',
-    result: '조치 완료 (재소독)',
+    result: '조치 완료',
     tone: 'normal',
   },
   {
     date: '2026.12.08 15:03:26',
     plate: '92버 3344',
     reason: '소독 미실시 추정',
-    result: '출입 제한',
+    result: '확인 중',
     tone: 'stopped',
   },
 ]
@@ -45,7 +45,7 @@ export function createHubDetections() {
       id: 'hub-detection-1',
       plate: '83다 9012',
       time: '2026.12.10 14:25:18',
-      kind: '가축 운반 차량',
+      kind: '가축 운반',
       reason: '소독필증 미발급',
       status: 'suspected',
       registered: true,
@@ -62,7 +62,7 @@ export function createHubDetections() {
       id: 'hub-detection-2',
       plate: '45버 7789',
       time: '2026.12.10 13:52:07',
-      kind: '사료 운반 차량',
+      kind: '사료 운반',
       reason: '소독 기준 미달(시간)',
       status: 'review',
       registered: true,
@@ -76,7 +76,7 @@ export function createHubDetections() {
       id: 'hub-detection-3',
       plate: '91나 5678',
       time: '2026.12.10 11:28:34',
-      kind: '가축 운반 차량',
+      kind: '가축 운반',
       reason: '소독 미실시 추정',
       status: 'suspected',
       registered: true,

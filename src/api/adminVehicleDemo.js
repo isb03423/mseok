@@ -1,3 +1,7 @@
+import { ADMIN_VEHICLE_VISITS } from './adminVehicleVisitDemo.js'
+import { createHubDemoCertificateRows } from './hubCertificateIssueDemo.js'
+import { loadDemoPlateCorrection } from './hubPlateDemo.js'
+
 // API-14는 GET /api/v1/admin/vehicles, API-15는 GET /api/v1/admin/vehicles/{vehicleId}/visits입니다.
 // 명세의 JSON 필드가 확정되기 전까지 화면에 필요한 값은 이 시연용 데이터에서 제공합니다.
 export const ADMIN_VEHICLE_SUMMARY = [
@@ -41,11 +45,19 @@ export const ADMIN_VEHICLES = fixtures.map(
   }),
 )
 
-// 조회 결과에서 선택한 차량 ID로만 최근 이력을 찾습니다. 이력이 없는 차량은 빈 목록을 돌려줍니다.
+// 시연용 상세도 출입 이력 목록과 같은 방문 건 및 필증을 표시합니다.
 export function getAdminVehicleDemoVisits(vehicleId) {
-  if (vehicleId !== ADMIN_VEHICLES[0].id) return []
-  return [
-    { type: '최근 출입시설', content: '홍성 거점소독시설', time: '2026.12.10 14:28' },
-    { type: '최근 소독 이력', content: '확인', time: '2026.12.10 09:52' },
-  ]
+  const vehicle = ADMIN_VEHICLES.find((item) => item.id === vehicleId)
+  if (!vehicle) return []
+  const normalizePlate = (plate) => plate.replace(/\s/g, '')
+  const certificates = new Map(createHubDemoCertificateRows().map((row) => [row.id, row.certificate]))
+  return ADMIN_VEHICLE_VISITS.filter((visit) => {
+    const plate = visit.certificateId === 'hub-visit-284' ? loadDemoPlateCorrection() || visit.plate : visit.plate
+    return visit.registered && normalizePlate(plate) === normalizePlate(vehicle.plate)
+  }).sort((left, right) => right.time.localeCompare(left.time)).slice(0, 5).map((visit) => ({
+    id: visit.id,
+    facilityName: visit.facility,
+    certificateNo: certificates.get(visit.certificateId),
+    time: visit.time.slice(0, 16).replaceAll('-', '.').replace('T', ' '),
+  }))
 }

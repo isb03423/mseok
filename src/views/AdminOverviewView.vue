@@ -484,15 +484,15 @@ const gpsOption = computed(() => ({
             empty-text="최근 출입 이력이 없습니다."
           >
             <!-- 날짜와 시간이 한 줄에 들어갈 폭을 우선 확보합니다. -->
-            <ElTableColumn prop="time" label="발생시각" width="116" class-name="overview-table__date" show-overflow-tooltip />
+            <ElTableColumn prop="time" label="출입 일시" width="116" class-name="overview-table__date" show-overflow-tooltip />
             <ElTableColumn prop="plate" label="차량번호" min-width="75" show-overflow-tooltip />
-            <ElTableColumn prop="facility" label="시설구분" min-width="76" show-overflow-tooltip />
+            <ElTableColumn prop="facility" label="시설 유형" min-width="76" show-overflow-tooltip />
             <ElTableColumn label="시설명" min-width="78" show-overflow-tooltip>
               <template #default="{ row }">
                 <span :title="row.name">{{ row.name }}</span>
               </template>
             </ElTableColumn>
-            <ElTableColumn label="소독 여부" width="69">
+            <ElTableColumn label="진입 판정" width="84">
               <template #default="{ row }">
                 <span
                   class="overview-status"

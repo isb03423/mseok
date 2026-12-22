@@ -149,7 +149,8 @@ const selected = computed(() => {
 const visits = computed(() => demoMode
   ? (selected.value ? getAdminVehicleDemoVisits(selected.value.id) : [])
   : details.data.value?.history.map((item) => ({
-    id: item.entryId, type: item.facilityName, content: item.certificateNo ?? '—', time: displayDateTime(item.enteredAt),
+    id: item.entryId, facilityName: item.facilityName, certificateNo: item.certificateNo,
+    time: displayDateTime(item.enteredAt),
   })) ?? [],
 )
 
@@ -322,7 +323,7 @@ async function selectDetail(vehicleId) {
                 <span class="app-data-table__primary">{{ row.plate }}</span>
               </template>
             </ElTableColumn>
-            <ElTableColumn prop="purpose" label="차량 유형" min-width="120" />
+            <ElTableColumn prop="purpose" label="차량 용도" min-width="120" />
             <ElTableColumn label="GPS 장착" min-width="96">
               <template #default="{ row }">
                 <span
@@ -401,20 +402,21 @@ async function selectDetail(vehicleId) {
             <dd>{{ selected.lastGps || '기록 없음' }}</dd>
           </div>
           <div>
-            <dt>소속(소유자)</dt>
+            <dt>소유자</dt>
             <dd>{{ selected.owner }}</dd>
           </div>
           <div>
-            <dt>연락처</dt>
+            <dt>소유자 연락처</dt>
             <dd>{{ selected.phone }}</dd>
           </div>
         </dl>
         <div class="vehicle-register__history">
           <h3><ClipboardList aria-hidden="true" /> 최근 이력</h3>
           <ul v-if="visits.length">
-            <li v-for="visit in visits" :key="visit.id ?? visit.type">
-              <strong>{{ visit.type }}</strong><span>{{ visit.content }}</span
-              ><time>{{ visit.time }}</time>
+            <li v-for="visit in visits" :key="visit.id">
+              <strong>{{ visit.facilityName }}</strong>
+              <span>필증번호 {{ visit.certificateNo || '—' }}</span>
+              <time>{{ visit.time }}</time>
             </li>
           </ul>
           <p v-else-if="!details.pending.value && !details.error.value">최근 이력이 없습니다.</p>

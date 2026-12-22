@@ -432,9 +432,9 @@ async function saveAction() {
               </ElTableColumn>
               <ElTableColumn prop="time" label="탐지 일시" min-width="135" />
               <ElTableColumn prop="plate" label="차량번호" min-width="105" />
-              <ElTableColumn prop="kind" label="차량 유형" min-width="105" />
-              <ElTableColumn prop="reason" label="의심 유형" min-width="150" />
-              <ElTableColumn label="상태" width="96">
+              <ElTableColumn prop="kind" label="차량 용도" min-width="105" />
+              <ElTableColumn prop="reason" label="탐지 유형" min-width="150" />
+              <ElTableColumn label="확인 상태" width="96">
                 <template #default="{ row }">
                   <span
                     class="facility-overview__badge"
@@ -486,8 +486,8 @@ async function saveAction() {
                 </ElTableColumn>
                 <ElTableColumn prop="date" label="탐지 일시" min-width="130" />
                 <ElTableColumn prop="plate" label="차량번호" min-width="100" />
-                <ElTableColumn prop="reason" label="의심 유형" min-width="135" />
-                <ElTableColumn label="처리 결과" width="96">
+                <ElTableColumn prop="reason" label="탐지 유형" min-width="135" />
+                <ElTableColumn label="확인 상태" width="96">
                   <template #default="{ row }">
                     <span
                       class="facility-overview__badge"
@@ -542,7 +542,7 @@ async function saveAction() {
             <dd>{{ selectedCategory }}</dd>
           </div>
           <div>
-            <dt>차량 유형</dt>
+            <dt>차량 용도</dt>
             <dd>{{ selected.kind }}</dd>
           </div>
           <div>
@@ -554,11 +554,11 @@ async function saveAction() {
             </dd>
           </div>
           <div>
-            <dt>최근 소독 이력</dt>
+            <dt>최근 소독 일시</dt>
             <dd>{{ selected.lastDisinfection }}</dd>
           </div>
           <div>
-            <dt>소독필증</dt>
+            <dt>필증 유효 상태</dt>
             <dd>
               <span class="facility-overview__badge facility-tone--stopped">{{
                 selected.certificate

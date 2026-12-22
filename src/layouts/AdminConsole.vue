@@ -146,7 +146,7 @@ const hubDashboard = computed(() => {
     recent: recentDisinfections.map((item) => ({
       id: item.disinfectionId, plate: item.plateNumber, time: displayDateTime(item.completedAt),
       kind: vehicleTypes[item.vehicleType] ?? item.vehicleType ?? '—', status: '완료',
-      certificate: item.certificateNo ? '발급완료' : '미발급',
+      certificate: item.certificateNo ? '발급 완료' : '미발급',
       certificateNo: item.certificateNo,
     })),
     suspects: recentViolations.map((item) => ({

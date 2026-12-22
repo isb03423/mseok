@@ -533,7 +533,7 @@ async function saveVisit(plate = plateNumber.value) {
   if (!record || !info || recognition.pending.value || writing.value || issueBusy.value || completed.value) return false
   const requested = plate.trim()
   if (!requested) {
-    showToast('먼저 차량 번호 정정에서 차량번호를 입력해 주세요.', 'warning')
+    showToast('먼저 차량번호 정정에서 차량번호를 입력해 주세요.', 'warning')
     return false
   }
   writing.value = true
@@ -698,7 +698,7 @@ async function printCertificate() {
                 :disabled="!canCorrectPlate || writing || issueBusy || Boolean(pendingAdmission) || admissionBusy"
                 @click="startPlateCorrection"
               >
-                차량 번호 정정
+                차량번호 정정
               </button>
             </div>
           </header>
@@ -863,7 +863,7 @@ async function printCertificate() {
             </template>
             <template v-if="selected && !completed" #route>
               <!-- 등록 차량과 출입 승인된 미등록 차량은 필증에서 도착지를 직접 입력합니다. -->
-              <div class="flex flex-wrap items-center gap-2" role="group" aria-label="차량이동경로">
+              <div class="flex flex-wrap items-center gap-2" role="group" aria-label="차량 이동 경로">
                 <span>{{ props.facility || '—' }}</span>
                 <span aria-hidden="true">→</span>
                 <input

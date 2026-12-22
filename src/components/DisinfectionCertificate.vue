@@ -17,13 +17,13 @@ const fields = [
   ['성명', 'name'],
   ['연락처', 'phone'],
   ['차량번호', 'plate'],
-  ['차량용도', 'purpose'],
-  ['차량이동경로', 'route'],
+  ['차량 용도', 'purpose'],
+  ['차량 이동 경로', 'route'],
   ['소독지역', 'region'],
   ['소독시설', 'facility'],
   ['소독내용', 'treatment'],
-  ['소독일시', 'date'],
-  ['소독완료여부', 'completion'],
+  ['소독 일시', 'date'],
+  ['소독 완료 여부', 'completion'],
 ]
 </script>
 
