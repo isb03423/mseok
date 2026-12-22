@@ -622,6 +622,51 @@ class ControlApiIntegrationTest {
     }
 
     @Test
+    void vehicleRecentVisitsUseTheSameIssuedCertificateAsVisitList() throws Exception {
+        String vehicleVisits = "/api/admin/vehicles/" + vehicleA.getVehicleId() + "/visits";
+        mockMvc.perform(get(vehicleVisits).header(HttpHeaders.AUTHORIZATION, controlToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].entryId").value(violationEntryAId))
+                .andExpect(jsonPath("$.data.items[0].certificateNo").isEmpty())
+                .andExpect(jsonPath("$.data.items[2].certificateNo").value("CERT-2026-0001"));
+
+        jdbc.update("UPDATE vehicle_entry SET disinfection_id = :certificateId WHERE entry_id = :entryId",
+                new MapSqlParameterSource("certificateId", unissuedDisinfectionId)
+                        .addValue("entryId", violationEntryAId));
+        mockMvc.perform(get(vehicleVisits).header(HttpHeaders.AUTHORIZATION, controlToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].disinfectionId").isEmpty())
+                .andExpect(jsonPath("$.data.items[0].certificateNo").isEmpty());
+
+        // 진입 당시에는 기존 필증으로 판정했지만 같은 방문에서 새 소독필증을 발급할 수 있다.
+        jdbc.update("""
+                UPDATE vehicle_entry
+                SET disinfection_id = :certificateId, judgment = 'FULFILLED', judgment_reason = 'DISINFECT_OK'
+                WHERE entry_id = :entryId
+                """, new MapSqlParameterSource("certificateId", validDisinfectionId)
+                .addValue("entryId", violationEntryAId));
+        OffsetDateTime completedAt = clock.startOfDay(clock.today()).plusHours(10);
+        long newCertificateId = insertDisinfection(vehicleA.getVehicleId(), vehicleA.getPlateNo(),
+                hubA.getFacilityId(), completedAt, completedAt.plusHours(24), "CERT-NEW-VISIT", completedAt,
+                null, null, null, null);
+        linkIssuedDisinfection(violationEntryAId, newCertificateId, "VT01");
+
+        mockMvc.perform(get(vehicleVisits).header(HttpHeaders.AUTHORIZATION, controlToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].entryId").value(violationEntryAId))
+                .andExpect(jsonPath("$.data.items[0].disinfectionId").value(newCertificateId))
+                .andExpect(jsonPath("$.data.items[0].certificateNo").value("CERT-NEW-VISIT"))
+                .andExpect(jsonPath("$.data.items[1].certificateNo").value("CERT-2026-0001"))
+                .andExpect(jsonPath("$.data.items[2].certificateNo").value("CERT-2026-0001"));
+
+        mockMvc.perform(get("/api/admin/visits").param("plateNumber", vehicleA.getPlateNo())
+                .header(HttpHeaders.AUTHORIZATION, controlToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].entryId").value(violationEntryAId))
+                .andExpect(jsonPath("$.data.items[0].certificateId").value(newCertificateId));
+    }
+
+    @Test
     void confirmsVisitAfterIssuingCertificateInListsSummariesAndFilters() throws Exception {
         mockMvc.perform(get("/api/hub/visits").param("disinfectionStatus", "UNCONFIRMED")
                 .header(HttpHeaders.AUTHORIZATION, hubAToken))

@@ -26,10 +26,15 @@ public class VisitRepository {
                 AND COALESCE(pr.corrected_plate, ve.plate_no, pr.recognized_plate) IS NOT NULL
             """;
 
-    private static final String ISSUED_CERTIFICATE_JOIN = """
+    static final String ISSUED_CERTIFICATE_JOIN = """
             LEFT JOIN disinfection di
                    ON di.entry_id = ve.entry_id
                   AND di.certificate_no IS NOT NULL
+            """;
+    static final String JUDGMENT_CERTIFICATE_JOIN = """
+            LEFT JOIN disinfection de
+                   ON de.disinfection_id = ve.disinfection_id
+                  AND de.certificate_no IS NOT NULL
             """;
     private static final String CONFIRMED_CONDITION = "(ve.judgment = 'FULFILLED' OR di.disinfection_id IS NOT NULL)";
 
@@ -132,10 +137,7 @@ public class VisitRepository {
                 """.formatted(CONFIRMED_CONDITION) + RECOGNIZED_PLATE_JOIN + ISSUED_CERTIFICATE_JOIN + """
                 JOIN facility f ON f.facility_id = ve.facility_id
                 LEFT JOIN vehicle v ON v.vehicle_id = ve.vehicle_id
-                LEFT JOIN disinfection de
-                       ON de.disinfection_id = ve.disinfection_id
-                      AND de.certificate_no IS NOT NULL
-                """ + where + " ORDER BY " + orderByClause + " LIMIT :limit OFFSET :offset";
+                """ + JUDGMENT_CERTIFICATE_JOIN + where + " ORDER BY " + orderByClause + " LIMIT :limit OFFSET :offset";
 
         return jdbc.query(sql, params, (rs, rowNum) -> new AdminVisitListResponse.Item(
                 rs.getLong("entry_id"),
