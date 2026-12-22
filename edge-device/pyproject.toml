@@ -1,0 +1,29 @@
+[project]
+name = "mseok-edge-device"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi==0.167.0",
+    "typing-extensions==4.16.0",
+    "uvicorn==0.56.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx2==2.18.1",
+    "pyright==1.1.414",
+    "pytest==9.2.0",
+    "ruff==0.17.7",
+]
+
+[tool.pyright]
+include = ["app", "scripts", "tests", "camera_server.py", "ultrasonic_sensor.py"]
+pythonVersion = "3.11"
+venvPath = "."
+venv = ".venv"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
