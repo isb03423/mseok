@@ -249,15 +249,15 @@ const hourlyOption = computed(() => ({
               <template #default="{ $index }">{{ $index + 1 }}</template>
             </ElTableColumn>
             <!-- 시각이 두 줄로 접혀 이력 카드의 높이가 늘어나지 않도록 필요한 열 폭을 확보합니다. -->
-            <ElTableColumn prop="time" label="출입일시" min-width="105" class-name="overview-table__date" show-overflow-tooltip />
+            <ElTableColumn prop="time" label="소독 일시" min-width="105" class-name="overview-table__date" show-overflow-tooltip />
             <ElTableColumn prop="plate" label="차량번호" min-width="66" show-overflow-tooltip />
-            <ElTableColumn prop="kind" label="차량 유형" min-width="66" show-overflow-tooltip />
-            <ElTableColumn label="결과" width="80" align="center">
+            <ElTableColumn prop="kind" label="차량 용도" min-width="66" show-overflow-tooltip />
+            <ElTableColumn label="소독 완료 여부" width="112" align="center">
               <template #default="{ row }">
                 <span class="hub-pill hub-tone--normal hub-pill--solid">{{ row.status }}</span>
               </template>
             </ElTableColumn>
-            <ElTableColumn label="소독필증" min-width="82" align="center">
+            <ElTableColumn label="필증 발급 상태" min-width="105" align="center">
               <template #default="{ row }">
                 <span class="hub-pill" :class="row.certificate === '미발급' ? 'hub-tone--failed' : 'hub-tone--normal'"
                   :title="row.certificateNo || undefined">{{ row.certificate }}</span>

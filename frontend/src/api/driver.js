@@ -1,4 +1,4 @@
-import { getData, postData, datePart, vehicleTypes } from './operations.js';
+import { getData, postData, datePart, displayDateTime, vehicleStatusLabels, vehicleTypes } from './operations.js';
 import { api } from './client.js';
 import { openSseStream } from './sse.js';
 
@@ -31,7 +31,7 @@ export async function loadDriverVehicles() {
         id: vehicle.vehicleId,
         plate: vehicle.plateNumber,
         type: vehicleTypes[vehicle.vehicleType] ?? vehicle.vehicleType,
-        status: { ACTIVE: '등록', SUSPENDED: '정지', CANCELLED: '등록 취소' }[vehicle.status] ?? '—',
+        status: vehicleStatusLabels[vehicle.status] ?? '—',
     })), plans);
 }
 
@@ -76,7 +76,7 @@ function certificateView(item) {
         phone: item.maskedDriverPhone,
         route: [item.routeFrom, item.routeTo].filter(Boolean).join(' → '),
         treatment: item.disinfectionNote,
-        date: datePart(item.completedAt),
+        date: displayDateTime(item.completedAt),
         month: datePart(item.completedAt).slice(0, 7),
         status: item.status === 'VALID' ? '유효' : '만료',
     };

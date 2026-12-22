@@ -89,13 +89,13 @@ describe('API 연동 화면의 기존 조작', () => {
         expect(overview.get('.hub-hourly').attributes('aria-label')).toContain('08시 12대')
         expect(overview.get('.hub-hourly').attributes('aria-label')).toContain('23시 0대')
         const rows = overview.findAll('[aria-label="최근 차량 소독 이력"] tbody tr')
-        expect(rows[0].text()).toContain('발급완료')
+        expect(rows[0].text()).toContain('발급 완료')
         expect(rows[0].get('[title="TEST-CERTIFICATE-20261218-00001"]').exists()).toBe(true)
         expect(rows[1].get('.hub-tone--failed').text()).toBe('미발급')
         // API 응답에 탐지 기록이 있어도 해당 카드에는 내용을 그리지 않습니다.
         expect(overview.find('[aria-label="최근 방역 미이행 의심 차량"]').exists()).toBe(false)
         expect(overview.get('.hub-overview__placeholder').text()).toBe('')
-        expect(overview.get('[aria-label="최근 차량 소독 이력"]').text()).toContain('출입일시')
+        expect(overview.get('[aria-label="최근 차량 소독 이력"]').text()).toContain('소독 일시')
         screen.unmount()
     })
 
@@ -121,7 +121,7 @@ describe('API 연동 화면의 기존 조작', () => {
         expect(screen.get('tbody time').text()).toBe('2026.12.18 00:10');
         expect(screen.get('.violation-detail__danger').text()).toBe('소독 기록 없음');
         expect(screen.get('.violation-detail').findAll('dt').map((label) => label.text()))
-            .toEqual(['대상 차량', '탐지 유형', '출입 기록']);
+            .toEqual(['차량번호', '탐지 유형', '시설명']);
         await screen.get('[aria-label="탐지 차량번호 검색"]').setValue('00가0002');
         await screen.get('form').trigger('submit');
         await flushPromises();
@@ -422,7 +422,7 @@ describe('API 연동 화면의 기존 조작', () => {
             expect(screen.get('.hub-plate__paper').text()).toContain('차량번호—');
             expect(screen.get('.hub-plate__issue').attributes()).toHaveProperty('disabled');
             expect(query).toHaveBeenCalledWith('/hub/plate-recognitions/18', {}, expect.any(AbortSignal));
-            const correction = screen.findAll('button').find((button) => button.text() === '차량 번호 정정');
+            const correction = screen.findAll('button').find((button) => button.text() === '차량번호 정정');
             expect(correction.element.disabled).toBe(false);
             expect(toast).toHaveBeenCalledExactlyOnceWith(
                 '번호판 글자를 읽지 못했습니다. 위치를 조정해 다시 시도하거나 직접 입력해 주세요.',
@@ -455,7 +455,7 @@ describe('API 연동 화면의 기존 조작', () => {
         expect(screen.get('.hub-plate__number').text()).toBe('—');
         expect(screen.findAll('.hub-plate__result-meta dd').map((cell) => cell.text())).toEqual(['—', '—']);
         expect(screen.get('.hub-plate__paper').text()).toContain('차량번호—');
-        expect(screen.get('.hub-plate__paper').text()).toContain('차량용도—');
+        expect(screen.get('.hub-plate__paper').text()).toContain('차량 용도—');
         expect(screen.get('[aria-label="기타 소독지역"]').attributes()).toHaveProperty('disabled');
         screen.unmount();
     });
@@ -533,9 +533,9 @@ describe('API 연동 화면의 기존 조작', () => {
             expect(screen.get('.hub-plate__paper').text()).toContain('성명홍**');
             expect(screen.get('.hub-plate__paper').text()).toContain('연락처010-****-1234');
             expect(screen.get('.hub-plate__paper').text()).toContain('차량번호99하0000');
-            expect(screen.get('.hub-plate__paper').text()).toContain('차량용도가축 운반');
+            expect(screen.get('.hub-plate__paper').text()).toContain('차량 용도가축 운반');
 
-            await screen.findAll('button').find((btn) => btn.text() === '차량 번호 정정').trigger('click');
+            await screen.findAll('button').find((btn) => btn.text() === '차량번호 정정').trigger('click');
             await screen.get('[aria-label="차량번호 정정 입력"]').setValue('88허9999');
             await screen.get('#plate-correction-form').trigger('submit');
             await flushPromises();
@@ -544,8 +544,8 @@ describe('API 연동 화면의 기존 조작', () => {
                 expect(screen.get(`[aria-label="${label}"]`).element.value).toBe('');
                 expect(screen.get(`[aria-label="${label}"]`).attributes()).toHaveProperty('disabled');
             }
-            expect(screen.find('[aria-label="차량용도"]').exists()).toBe(false);
-            expect(screen.get('.hub-plate__paper').text()).toContain('차량용도—');
+            expect(screen.find('[aria-label="차량 용도"]').exists()).toBe(false);
+            expect(screen.get('.hub-plate__paper').text()).toContain('차량 용도—');
             expect(screen.get('.hub-plate__number').text()).toBe('88허 9999');
             expect(screen.get('.hub-plate__paper').text()).toContain('차량번호88허 9999');
             expect(screen.get('.hub-plate__result-meta').text()).toContain('미등록');
@@ -575,7 +575,7 @@ describe('API 연동 화면의 기존 조작', () => {
                 recognitionStatus: 'FAIL', recognizedAt: '2026-12-17T09:00:01+09:00' });
             await flushPromises();
             expect(screen.get('.hub-plate__number').text()).toBe('—');
-            await screen.findAll('button').find((btn) => btn.text() === '차량 번호 정정').trigger('click');
+            await screen.findAll('button').find((btn) => btn.text() === '차량번호 정정').trigger('click');
             await screen.get('[aria-label="차량번호 정정 입력"]').setValue('00가0004');
             await screen.get('#plate-correction-form').trigger('submit');
             await flushPromises();
@@ -644,7 +644,7 @@ describe('API 연동 화면의 기존 조작', () => {
             await flushPromises();
             expect(patch).toHaveBeenNthCalledWith(2, '/hub/visits/73/entry-decision', request);
             expect(screen.get('.hub-plate__admission [role="status"]').text()).toBe('출입 승인');
-            expect(button('차량 번호 정정').attributes()).toHaveProperty('disabled');
+            expect(button('차량번호 정정').attributes()).toHaveProperty('disabled');
             expect(button('발급').attributes()).not.toHaveProperty('disabled');
             // 필수 항목을 누락하면 브라우저가 입력란을 검증하고 발급을 차단합니다.
             toast.mockClear();
@@ -672,8 +672,8 @@ describe('API 연동 화면의 기존 조작', () => {
             expect(button('완료 확인 및 발급')).toBeUndefined();
             expect(post).not.toHaveBeenCalled();
             await screen.get('[aria-label="연락처"]').setValue('01012345678');
-            expect(screen.find('[aria-label="차량용도"]').exists()).toBe(false);
-            expect(screen.get('.hub-plate__paper').text()).toContain('차량용도—');
+            expect(screen.find('[aria-label="차량 용도"]').exists()).toBe(false);
+            expect(screen.get('.hub-plate__paper').text()).toContain('차량 용도—');
             await button('발급').trigger('click');
             await button('완료 확인 및 발급').trigger('click');
             await flushPromises();
@@ -688,7 +688,7 @@ describe('API 연동 화면의 기존 조작', () => {
             expect(screen.get('.hub-plate__paper').text()).toContain('TEST-73');
             expect(screen.get('.hub-plate__paper').text()).toContain('합**');
             expect(screen.get('.hub-plate__paper').text()).toContain('010-****-5678');
-            expect(screen.get('.hub-plate__paper').text()).toContain('차량용도—');
+            expect(screen.get('.hub-plate__paper').text()).toContain('차량 용도—');
         } finally {
             screen.unmount();
         }
@@ -725,7 +725,7 @@ describe('API 연동 화면의 기존 조작', () => {
             expect(screen.get('[aria-label="출입 사유"]').element.value).toBe('합성 거부 사유');
             expect(screen.get('[aria-label="출입 사유"]').attributes()).toHaveProperty('disabled');
             expect(button('발급').attributes()).toHaveProperty('disabled');
-            expect(button('차량 번호 정정').attributes()).toHaveProperty('disabled');
+            expect(button('차량번호 정정').attributes()).toHaveProperty('disabled');
         } finally {
             screen.unmount();
         }
@@ -787,7 +787,7 @@ describe('API 연동 화면의 기존 조작', () => {
             await screen.get('[aria-label="소독내용"] input[value="기타 소독"]').setValue(true);
             await screen.get('[aria-label="기타 소독 내용"]').setValue('합성 소독 내용');
             expect(screen.find('.hub-plate__save').exists()).toBe(false);
-            await button('차량 번호 정정').trigger('click');
+            await button('차량번호 정정').trigger('click');
             await screen.get('[aria-label="차량번호 정정 입력"]').setValue('00가 0002');
             await screen.get('#plate-correction-form').trigger('submit');
             await flushPromises();
@@ -820,7 +820,7 @@ describe('API 연동 화면의 기존 조작', () => {
         const screen = mount(HubPlateRecognitionView, { props: { facility: '합성 시설', facilityId: 1 } });
         try {
             await flushPromises();
-            await screen.findAll('button').find((btn) => btn.text() === '차량 번호 정정').trigger('click');
+            await screen.findAll('button').find((btn) => btn.text() === '차량번호 정정').trigger('click');
             await screen.get('[aria-label="차량번호 정정 입력"]').setValue('00가0003');
             await vi.advanceTimersByTimeAsync(5000);
             await flushPromises();
@@ -861,10 +861,10 @@ describe('API 연동 화면의 기존 조작', () => {
         await flushPromises();
         expect(screen.find('.hub-plate__save').exists()).toBe(false);
         expect(screen.find('#plate-visit-draft').exists()).toBe(false);
-        expect(screen.get('[aria-label="차량이동경로"]').text()).toContain('합성 시설');
-        expect(screen.get('[aria-label="차량이동경로"]').text()).not.toContain('이전 출발지');
+        expect(screen.get('[aria-label="차량 이동 경로"]').text()).toContain('합성 시설');
+        expect(screen.get('[aria-label="차량 이동 경로"]').text()).not.toContain('이전 출발지');
         expect(screen.get('[aria-label="도착지"]').element.value).toBe('이전 도착지');
-        await screen.findAll('button').find((item) => item.text() === '차량 번호 정정').trigger('click');
+        await screen.findAll('button').find((item) => item.text() === '차량번호 정정').trigger('click');
         await screen.get('[aria-label="차량번호 정정 입력"]').setValue('합성 정정차량');
         await screen.get('#plate-correction-form').trigger('submit');
         await screen.get('#plate-correction-form').trigger('submit');
@@ -927,7 +927,7 @@ describe('API 연동 화면의 기존 조작', () => {
         expect(submit).not.toHaveBeenCalled();
         await screen.get('[aria-label="소독내용"] input[value="차량 외부 소독"]').setValue(true);
         await screen.get('[aria-label="기타 소독 내용"]').setValue('합성 소독 내용');
-        expect(screen.get('[aria-label="차량이동경로"]').text()).toContain('합성 시설');
+        expect(screen.get('[aria-label="차량 이동 경로"]').text()).toContain('합성 시설');
         await button('발급').trigger('click');
         expect(submit).not.toHaveBeenCalled();
         await button('완료 확인 및 발급').trigger('click');
@@ -943,7 +943,7 @@ describe('API 연동 화면의 기존 조작', () => {
         await button('완료 확인 및 발급').trigger('click');
         await flushPromises();
         expect(submit.mock.calls[2]).toEqual(submit.mock.calls[1]);
-        expect(screen.get('.hub-plate__paper').text()).toContain('소독완료여부완료');
+        expect(screen.get('.hub-plate__paper').text()).toContain('소독 완료 여부완료');
         expect(screen.get('.hub-plate__paper').text()).toContain('TEST-28');
         expect(screen.get('.hub-plate__paper').text()).toContain('차량 외부 소독, 기타 소독 (합성 소독 내용)');
         expect(screen.get('.hub-plate__paper').text()).toContain('합성 시설 → 합성 목적지');
@@ -1850,7 +1850,7 @@ describe('API 연동 화면의 기존 조작', () => {
         await flushPromises();
 
         const tableText = screen.get('.vehicle-register__table').text();
-        expect(tableText).toContain('차량 유형');
+        expect(tableText).toContain('차량 용도');
         expect(tableText).not.toContain('차종');
         expect(tableText).not.toContain('등록 지역');
         expect(tableText).not.toContain('대구광역시');

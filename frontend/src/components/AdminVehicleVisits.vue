@@ -364,7 +364,7 @@ function toggleSort() {
             </ElTableColumn>
             <ElTableColumn prop="plate" label="차량번호" min-width="115" />
             <!-- 두 관리자 역할이 공유하는 출입 목록에 같은 머리글을 사용합니다. -->
-            <ElTableColumn prop="vehicleType" label="차량 유형" min-width="115" />
+            <ElTableColumn prop="vehicleType" label="차량 용도" min-width="115" />
             <ElTableColumn prop="facility" label="시설명" min-width="165" />
             <ElTableColumn label="시설 유형" min-width="120">
               <template #default="{ row }">

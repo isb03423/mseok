@@ -7,7 +7,7 @@ import { ElTableColumn } from 'element-plus'
 import { loadDemoPlateCorrection } from '../api/hubPlateDemo.js'
 import { ADMIN_VIOLATIONS, VIOLATION_STATES, VIOLATION_TYPES } from '../api/adminViolationDemo.js'
 import { isDemoMode } from '../api/client.js'
-import { datePart, displayDateTime, getData } from '../api/operations.js'
+import { datePart, displayDateTime, getData, violationLabels } from '../api/operations.js'
 import { useApiQuery } from '../composables/useApiQuery.js'
 import ApiQueryStatus from '../components/ApiQueryStatus.vue'
 import AppDataTable from '../components/AppDataTable.vue'
@@ -30,7 +30,7 @@ const listing = useApiQuery(() => !demoMode && ({ page: page.value - 1, size: PA
   (params, signal) => getData('/biosecurity-violations', params, signal))
 const summary = useApiQuery(() => !demoMode, (_, signal) =>
   getData('/admin/biosecurity-violations/summary', {}, signal))
-const typeLabel = (code) => VIOLATION_TYPES[code]?.label ?? code ?? '—'
+const typeLabel = (code) => violationLabels[code] ?? code ?? '—'
 
 // 요약과 차트는 목록을 세어 계산합니다. 별도 숫자를 적어 두지 않아 목록이 바뀌어도 집계가 어긋나지 않습니다.
 const sampleCards = computed(() => [
@@ -48,7 +48,7 @@ const sampleCards = computed(() => [
     icon: ClipboardCheck,
   },
   {
-    label: '확인 완료',
+    label: '조치 완료',
     count: props.items.filter((item) => item.status === 'resolved').length,
     tone: 'normal',
     icon: Truck,
@@ -236,7 +236,7 @@ function changePage(target) {
         <!-- 선택한 차량의 탐지 유형은 기존 위험 상태 색으로 강조합니다. -->
         <dl v-if="selected" class="violation-detail">
           <div>
-            <dt>대상 차량</dt>
+            <dt>차량번호</dt>
             <dd>{{ selectedPlate }}</dd>
           </div>
           <div>
@@ -246,7 +246,7 @@ function changePage(target) {
             </dd>
           </div>
           <div>
-            <dt>출입 기록</dt>
+            <dt>시설명</dt>
             <dd>{{ selectedVisit }}</dd>
           </div>
         </dl>
@@ -299,12 +299,12 @@ function changePage(target) {
           <ElTableColumn label="탐지 유형" min-width="170">
             <template #default="{ row }">{{ typeLabel(row.type) }}</template>
           </ElTableColumn>
-          <ElTableColumn label="발생일시" min-width="145">
+          <ElTableColumn label="탐지 일시" min-width="145">
             <template #default="{ row }">
               <time>{{ formatDetectionTime(row) }}</time>
             </template>
           </ElTableColumn>
-          <ElTableColumn label="상태" width="105">
+          <ElTableColumn label="확인 상태" width="105">
             <template #default="{ row }">
               <span
                 class="facility-overview__badge"
