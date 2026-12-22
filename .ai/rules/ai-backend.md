@@ -106,6 +106,8 @@ PEP 8 기반 프로젝트 규칙, PEP 257 및 Google Style Docstring을 참고�
 | Boolean | is\_, has\_, can\_ 등 |
 | 테스트 파일 / 함수 | test\_ 접두사 |
 
+주석과 docstring 본문의 줄바꿈은 공통 규칙 COM-06을 따른다.
+
 Python 내부에서는 snake\_case, 서비스 간 JSON에서는 camelCase를 적용한다. Ruff Formatter는 공백 들여쓰기와 120자 기준으로 설정한다. Pyright에서 발견한 타입 오류는 해결하고, 근거 없이 타입 무시 주석을 추가하지 않는다.
 
 **확인** — 실제 Ruff 및 Pyright 설정과 EditorConfig가 충돌하지 않는지 검사한다.
