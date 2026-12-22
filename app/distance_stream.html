@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="ko">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>초음파 실시간 거리</title>
+    <style>
+        :root { color-scheme: light dark; }
+        body { margin: 0; font-family: system-ui, sans-serif; }
+        main { max-width: 72rem; margin: auto; padding: 1rem; }
+        h1 { font-size: 1.5rem; margin: 0 0 .5rem; }
+        #connection { margin: 0 0 1rem; color: GrayText; }
+        #events { list-style: none; padding: 0; margin: 0; display: grid; gap: .5rem; }
+        #events li { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+        .distance {
+            display: inline-flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 6px;
+            padding: 6px 8px;
+            border-radius: 7px;
+            background: rgb(20 28 38 / 81%);
+            color: white;
+            font-size: 13px;
+        }
+        .distance strong { font-variant-numeric: tabular-nums; }
+        .distance--active {
+            background: light-dark(#e1ece6, #273d35);
+            color: light-dark(#2d6a52, #65b394);
+        }
+        time { color: GrayText; font-size: .875rem; font-variant-numeric: tabular-nums; }
+    </style>
+</head>
+<body>
+    <main>
+        <h1>초음파 실시간 거리</h1>
+        <p id="connection" role="status">연결 중…</p>
+        <ul id="events" aria-label="최근 거리 데이터, 최신순">
+            <li><div class="distance"><span>초음파 거리</span><strong>—</strong><span>측정 대기</span></div></li>
+        </ul>
+    </main>
+    <script>
+        const connection = document.getElementById('connection');
+        const events = document.getElementById('events');
+        const stream = new EventSource('/distance/stream');
+        const historyLimit = 5;
+        let previousData;
+
+        function showReading(sample, disconnected = false) {
+            const distanceCm = Number.isFinite(sample?.distanceM) ? sample.distanceM * 100 : null;
+            const detected = Boolean(sample?.recognitionTriggerId);
+            let status = '범위 밖';
+            if (disconnected) status = '센서 연결 실패';
+            else if (distanceCm === null) status = '측정값 없음';
+            else if (detected) status = distanceCm >= 10 && distanceCm <= 20 ? '감지 중' : '감지 유지';
+
+            const item = document.createElement('li');
+            const badge = document.createElement('div');
+            badge.className = detected ? 'distance distance--active' : 'distance';
+            const label = document.createElement('span');
+            label.textContent = '초음파 거리';
+            const distance = document.createElement('strong');
+            distance.textContent = distanceCm === null ? '—' : `${distanceCm.toFixed(1)} cm`;
+            const state = document.createElement('span');
+            state.textContent = status;
+            badge.append(label, distance, state);
+            item.append(badge);
+            if (sample?.measuredAt) {
+                const time = document.createElement('time');
+                time.dateTime = sample.measuredAt;
+                time.textContent = sample.measuredAt.slice(11, 19);
+                item.append(time);
+            }
+            if (previousData === undefined) events.replaceChildren();
+            events.prepend(item);
+            if (events.children.length > historyLimit) events.lastElementChild.remove();
+        }
+
+        stream.onopen = () => { connection.textContent = '연결됨 · 최신순'; };
+        stream.onerror = () => {
+            connection.textContent = '연결이 끊어졌습니다. 다시 연결 중…';
+            if (previousData === 'disconnected') return;
+            showReading(null, true);
+            previousData = 'disconnected';
+        };
+        stream.onmessage = ({ data }) => {
+            if (previousData === data) return;
+            showReading(JSON.parse(data));
+            previousData = data;
+        };
+    </script>
+</body>
+</html>
