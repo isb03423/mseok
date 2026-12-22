@@ -1,0 +1,12 @@
+*
+!pyproject.toml
+!uv.lock
+!app/
+!app/**
+app/**/__pycache__/
+app/**/*.pyc
+
+!providers/
+!providers/**
+providers/**/__pycache__/
+providers/**/*.pyc
