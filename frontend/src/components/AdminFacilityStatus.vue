@@ -1,8 +1,8 @@
 <script setup>
-import { computed, nextTick, ref, watch } from 'vue'
-import { RotateCw, Search } from 'lucide-vue-next'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { RotateCw } from 'lucide-vue-next'
 import { ElTableColumn } from 'element-plus'
-import { DISTRICTS_BY_PROVINCE, regionSearchNames } from '../constants/koreanDistricts.js'
+import { PROVINCES, regionSearchNames } from '../constants/koreanDistricts.js'
 import { apiMessage, isDemoMode } from '../api/client.js'
 import { displayDateTime, loadAllPages, loadFacilities, syncFacilities } from '../api/operations.js'
 import { useApiQuery } from '../composables/useApiQuery.js'
@@ -21,20 +21,24 @@ const props = defineProps({
   states: { type: Object, required: true },
 })
 
-const province = ref('')
-const query = ref('')
+const initialFilters = { province: '', query: '' }
+// draft는 입력 중인 검색 조건이고, 적용 지역과 검색어를 분리해 이름 검색만으로 지역 API를 다시 호출하지 않습니다.
+const draft = reactive({ ...initialFilters })
+const appliedProvince = ref('')
+const appliedQuery = ref('')
 const selectedId = ref('')
 const refreshing = ref(false)
 const refreshError = ref('')
 const table = ref(null)
 const catalogProvinces = ref([])
-const provinces = computed(() => [...new Set([...Object.keys(DISTRICTS_BY_PROVINCE), ...catalogProvinces.value])])
+// 공통 시·도와 서버가 반환한 시설 소재지를 합쳐 검색 선택지를 만듭니다.
+const provinces = computed(() => [...new Set([...PROVINCES, ...catalogProvinces.value])])
 const fmt = new Intl.NumberFormat('ko-KR')
 
 const demoMode = isDemoMode()
 const facilityType = props.config.variant ? 'CHECKPOINT' : 'DISINFECTION_HUB'
 const catalog = useApiQuery(() => !demoMode && ({
-  region: regionSearchNames(province.value), facilityType,
+  region: regionSearchNames(appliedProvince.value), facilityType,
 }), (params, signal) => loadAllPages(loadFacilities, params, signal))
 const stateLabels = {
   inspection: { label: '점검 중', summary: '점검 중' },
@@ -72,16 +76,18 @@ const cards = computed(() => {
 
 // 지역의 모든 페이지를 받은 뒤 기존 API 검색 조건과 같이 시설명과 주소를 비교합니다.
 const facilities = computed(() => {
+  const province = appliedProvince.value
+  const query = appliedQuery.value
   if (!demoMode) {
-    const search = query.value.toLowerCase()
+    const keyword = query.toLowerCase()
     return regionalFacilities.value.filter((item) =>
-      item.name.toLowerCase().includes(search) || item.address?.toLowerCase().includes(search),
+      item.name.toLowerCase().includes(keyword) || item.address?.toLowerCase().includes(keyword),
     )
   }
   return props.items.filter(
     (item) =>
-      (!province.value || item.province === province.value) &&
-      item.name.replace(/\s/g, '').includes(query.value.replace(/\s/g, '')),
+      (!province || item.province === province) &&
+      item.name.replace(/\s/g, '').includes(query.replace(/\s/g, '')),
   )
 })
 // 표에 표시된 시설 ID로 마커를 찾아 검색 결과와 예시 상태를 지도에서도 일치시킵니다.
@@ -97,7 +103,17 @@ const markers = computed(() => {
   })
 })
 
-watch([province, query], resetSelection)
+watch([appliedProvince, appliedQuery], resetSelection)
+
+function search() {
+  appliedProvince.value = draft.province
+  appliedQuery.value = draft.query
+}
+
+function resetFilters() {
+  Object.assign(draft, initialFilters)
+  search()
+}
 
 // 저장이 끝난 뒤 현재 검색 조건을 다시 조회하므로 실패해도 이미 표시한 시설은 남습니다.
 async function refreshFacilities() {
@@ -105,7 +121,8 @@ async function refreshFacilities() {
   refreshing.value = true
   refreshError.value = ''
   try {
-    await syncFacilities(facilityType)
+    // 시연 자료는 현재 목록을 다시 표시하고 실제 시설 목록만 동기화 API를 호출합니다.
+    if (!demoMode) await syncFacilities(facilityType)
     resetSelection()
     catalog.retry()
   } catch (failure) {
@@ -139,7 +156,7 @@ function facilityRowClass({ row }) {
   <div class="vehicle-register facility-overview" :class="config.variant">
     <div class="facility-overview__toolbar">
       <p class="overview-intro">{{ config.description }}</p>
-      <div v-if="!demoMode" class="facility-overview__sync">
+      <div class="facility-overview__sync">
         <span v-if="lastSyncedAt" role="status">마지막 갱신 {{ displayDateTime(lastSyncedAt) }}</span>
         <button
           type="button"
@@ -180,6 +197,35 @@ function facilityRowClass({ row }) {
       </article>
     </div>
 
+    <!-- 차량 출입 이력 조회와 같은 상단 조회 조건 카드로 지도와 목록을 함께 필터링합니다. -->
+    <form
+      class="vehicle-register__card vehicle-register__filters vehicle-visits__filters vehicle-visits__filters--facility"
+      role="search"
+      :aria-label="config.entity + ' 조회조건'"
+      @submit.prevent="search"
+    >
+      <label
+        >지역
+        <select v-model="draft.province" aria-label="시설 지역">
+          <option value="">전체 지역</option>
+          <option v-for="name in provinces" :key="name">{{ name }}</option>
+        </select>
+      </label>
+      <label
+        >{{ config.nameColumn }}
+        <input
+          v-model.trim="draft.query"
+          type="search"
+          :aria-label="config.searchLabel"
+          :placeholder="config.nameColumn + '을 입력하세요.'"
+        />
+      </label>
+      <div class="vehicle-visits__actions">
+        <button class="vehicle-register__submit" type="submit">조회</button>
+        <button class="vehicle-visits__reset" type="button" @click="resetFilters">초기화</button>
+      </div>
+    </form>
+
     <div class="facility-overview__body">
       <section
         class="vehicle-register__card facility-overview__map-card"
@@ -219,23 +265,8 @@ function facilityRowClass({ row }) {
             <span aria-live="polite">(전체 {{ fmt.format(facilities.length) }}건)</span>
           </h2>
         </header>
-        <div class="facility-overview__filters">
-          <select v-model="province" aria-label="시설 지역">
-            <option value="">전체 지역</option>
-            <option v-for="name in provinces" :key="name">{{ name }}</option>
-          </select>
-          <label class="vehicle-register__plate-search">
-            <Search aria-hidden="true" />
-            <input
-              v-model.trim="query"
-              type="search"
-              :aria-label="config.searchLabel"
-              :placeholder="config.searchLabel"
-            />
-          </label>
-        </div>
         <ApiQueryStatus :pending="catalog.pending.value" :error="catalog.error.value" @retry="catalog.retry" />
-        <div class="vehicle-register__table facility-overview__table">
+        <div class="app-grid-body vehicle-register__table facility-overview__table">
           <AppDataTable
             ref="table"
             :data="facilities"

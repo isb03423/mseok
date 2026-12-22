@@ -23,13 +23,11 @@ import AdminUserManagementView from '../views/AdminUserManagementView.vue'
 import HubOverviewView from '../views/HubOverviewView.vue'
 import AdminVehicleRegistration from '../components/AdminVehicleRegistration.vue'
 import AdminVehicleVisits from '../components/AdminVehicleVisits.vue'
-import AdminGpsMonitoring from '../views/AdminGpsMonitoring.vue'
 import AdminVehicleTracksView from '../views/AdminVehicleTracksView.vue'
 import AdminDisinfectionFacilitiesView from '../views/AdminDisinfectionFacilitiesView.vue'
 import AdminCheckpointsView from '../views/AdminCheckpointsView.vue'
 import AdminViolationsView from '../views/AdminViolationsView.vue'
 import HubPlateRecognitionView from '../views/HubPlateRecognitionView.vue'
-import HubDetectionsView from '../views/HubDetectionsView.vue'
 
 // 비동기 화면을 불러오는 동안에도 조회 화면과 같은 중앙 로딩 모달을 표시합니다.
 const AsyncViewLoading = () => h(ApiQueryStatus, { pending: true });
@@ -54,7 +52,11 @@ const props = defineProps({
 const emit = defineEmits(['logout', 'save-profile', 'change-profile-password', 'clear-profile-error'])
 const demoMode = isDemoMode()
 const isHub = computed(() => ['HUB_ADMIN', '거점소독시설 관리자'].includes(props.account.role))
-const groups = computed(() => (isHub.value ? HUB_MENUS : ADMIN_MENUS))
+const isControlAdmin = computed(() => ['CONTROL_ADMIN', '관리자', '통합관리자'].includes(props.account.role))
+// 비활성 메뉴 정의는 보존하되 화면 이동과 복원에 쓰이는 메뉴 목록에서는 제외합니다.
+const groups = computed(() => (isHub.value ? HUB_MENUS : ADMIN_MENUS).filter((item) =>
+  !item.disabled && (item.label !== '방역 미이행 탐지' || isControlAdmin.value),
+))
 const roleLabel = computed(() => (isHub.value ? '거점소독시설 관리자' : '관리자'))
 
 // shallowRef는 선택한 메뉴 객체를 그대로 보관합니다. 사이드바는 같은 객체인지 비교해 선택 표시를 합니다.
@@ -64,6 +66,8 @@ const myPage = { label: '마이페이지' }
 // 2차 개발에서 상세보기와 알림을 연결할 수 있도록 모니터링 화면을 유지합니다.
 const hubEquipmentPage = { label: '소독설비 모니터링' }
 const selected = shallowRef(overview)
+// 탐지 상세에서 전달한 차량과 날짜는 이동 경로 화면을 처음 열 때 사용합니다.
+const trackTarget = shallowRef(null)
 const heading = ref(null)
 // 로그인한 역할에 따라 같은 종합현황 메뉴에서 서로 다른 본문을 표시합니다.
 const showOverview = computed(() => selected.value === overview)
@@ -76,6 +80,7 @@ const dashboard = useApiQuery(() => !demoMode && showOverview.value, (_, signal)
 const notifications = useApiQuery(() => !demoMode, (_, signal) => loadNotifications({ size: 10 }, signal))
 const { stop: stopNotificationStream, connectionMessage: alertsConnectionMessage } = useNotificationStream({
   enabled: () => !demoMode,
+  account: props.account,
   notifications,
   onSelectAlert: openAlertTarget,
 })
@@ -84,6 +89,8 @@ const equipment = useApiQuery(() => SHOW_HUB_OVERVIEW_EQUIPMENT && !demoMode && 
   getData('/hub/equipments/monitoring', {}, signal),
 )
 const EMPTY_HUB_DASHBOARD = {
+  entries: 0,
+  complianceRate: 0,
   certificates: 0,
   suspectCount: 0,
   changes: {
@@ -108,6 +115,8 @@ const hubDashboard = computed(() => {
     recentDisinfections, recentViolations } = dashboard.data.value
   const signed = (value, unit) => (value > 0 ? '+' : '') + value + unit
   return {
+    entries: kpi.todayEntries,
+    complianceRate: kpi.complianceRate,
     certificates: kpi.todayCertificates,
     suspectCount: kpi.suspectedCount,
     changes: {
@@ -154,9 +163,6 @@ const showVehicleRegistration = computed(() => !isHub.value && selected.value.la
 // 업무 API 경로는 역할마다 다르지만, 두 출입 이력 메뉴는 같은 시연 화면을 사용합니다.
 const showVehicleVisits = computed(() => selected.value.label === '차량 출입 이력 조회')
 
-// 명세의 차량별 이동 경로 조회는 별도 메뉴이므로 실시간 관제는 해당 메뉴 이름으로만 연결합니다.
-const showGpsMonitoring = computed(() => !isHub.value && selected.value.label === '실시간 GPS 관제')
-
 // 이동 경로 조회는 명세에 있는 차량별 경로 조회 메뉴에서만 엽니다.
 const showVehicleTracks = computed(
   () => !isHub.value && selected.value.api === 'GET /api/admin/vehicles/{vehicleId}/gps-tracks',
@@ -170,9 +176,9 @@ const showDisinfectionFacilities = computed(
 // 목록 API가 거점소독시설과 같아도 메뉴명이 통제초소 현황일 때만 초소 데이터를 표시합니다.
 const showCheckpoints = computed(() => !isHub.value && selected.value.label === '통제초소 현황')
 
-// 방역 미이행 API 경로는 거점 메뉴와 공유합니다. 이번 시안은 통합 관리자 계정에만 적용합니다.
+// 방역 미이행 탐지는 통합 관리자에게만 연결합니다. 기존 거점 화면 코드는 별도로 보존합니다.
 const showAdminViolations = computed(
-  () => !isHub.value && selected.value.api === 'GET /api/biosecurity-violations',
+  () => isControlAdmin.value && selected.value.api === 'GET /api/biosecurity-violations',
 )
 
 // 방역통계 API 메뉴를 선택한 통합 관리자에게 통계 화면을 보여 줍니다.
@@ -188,10 +194,6 @@ const showHubPlateRecognition = computed(
   () => isHub.value && selected.value.api === 'GET /api/hub/plate-events',
 )
 
-// 같은 방역 미이행 조회 경로라도 거점 계정에는 시설 관제와 조치 화면을 보여 줍니다.
-const showHubDetections = computed(
-  () => isHub.value && selected.value.api === 'GET /api/biosecurity-violations',
-)
 const showEquipment = computed(() => isHub.value && selected.value === hubEquipmentPage)
 
 // 관리자 알림과 거점 알림을 구분해 공유 헤더에 전달합니다.
@@ -289,8 +291,13 @@ function closeOverlays() {
 }
 
 // 선택한 업무 화면을 표시하고 탭 세션에 기록합니다. URL에는 메뉴 쿼리를 노출하지 않습니다.
-async function openPage(page) {
-    selected.value = page;
+async function openPage(page, target = null) {
+    // 전달된 임의 메뉴 객체보다 현재 역할의 활성 메뉴 정의를 우선하여 내부 식별자로도 우회하지 못하게 합니다.
+    const allowed = page?.label ? findPageByLabel(page.label) : null;
+    if (!allowed) return;
+    trackTarget.value = target;
+    selected.value = allowed;
+    page = allowed;
     closeOverlays();
     if (typeof sessionStorage !== 'undefined') {
         if (page === overview) sessionStorage.removeItem(CONSOLE_MENU_KEY);
@@ -301,6 +308,17 @@ async function openPage(page) {
 }
 
 // 상세보기와 알림은 사이드바 메뉴와 메뉴에 숨겨 둔 설비 화면을 같은 방식으로 엽니다.
+function openViolationTrack(target) {
+    if (!isControlAdmin.value) return;
+    const page = findPageByLabel('차량 이동 경로 조회');
+    if (page) openPage(page, target);
+}
+
+// 역할 전환 시 직전 역할의 탐지 화면이 남지 않도록 활성 메뉴를 다시 확인합니다.
+watch(groups, () => {
+    if (!findPageByLabel(selected.value.label)) openPage(overview);
+});
+
 function openOverviewSection(label) {
     const page = findPageByLabel(label);
     if (page) openPage(page);
@@ -379,7 +397,11 @@ function openAlertTarget(alert) {
     // 설비 상태 알림에 '의심'이 있어도 설비 화면으로 연결합니다.
     else if (/설비|센서|압력|온도|약제|고장|펌프/.test(text)) {
         label = isHub.value ? hubEquipmentPage.label : '거점 소독시설 현황';
-    } else if (/미이행|이행|의심|위반|방역/.test(text)) label = '방역 미이행 탐지';
+    } else if (/미이행|이행|의심|위반|방역/.test(text)) {
+        // 거점은 읽음 처리를 유지하고 탐지 화면으로 이동하지 않습니다.
+        if (isHub.value) return;
+        label = '방역 미이행 탐지';
+    }
     else if (/초소|통신|GPS/i.test(text)) label = isHub.value ? overview.label : '통제초소 현황';
     else if (/거점|소독시설/.test(text)) label = isHub.value ? overview.label : '거점 소독시설 현황';
     // 거점의 필증 관련 알림은 번호판 인식·필증 작성 화면으로 엽니다.
@@ -444,15 +466,13 @@ function togglePopover(name) {
           'ops-main--vehicles':
             showVehicleRegistration ||
             showVehicleVisits ||
-            showGpsMonitoring ||
             showVehicleTracks ||
             showDisinfectionFacilities ||
             showCheckpoints ||
             showAdminViolations ||
             showBiosecurityStats ||
             showUserManagement ||
-            showHubPlateRecognition ||
-            showHubDetections,
+            showHubPlateRecognition,
         }"
       >
         <h1 ref="heading" tabindex="-1">{{ pageTitle }}</h1>
@@ -467,7 +487,7 @@ function togglePopover(name) {
           </template>
         </p>
         <ApiQueryStatus
-          v-if="showOverview && !demoMode"
+          v-if="showOverview"
           :pending="dashboard.pending.value"
           :error="dashboard.error.value"
           @retry="dashboard.retry"
@@ -488,11 +508,10 @@ function togglePopover(name) {
         />
         <AdminVehicleRegistration v-else-if="showVehicleRegistration" />
         <AdminVehicleVisits v-else-if="showVehicleVisits" :show-summary="!isHub" />
-        <AdminGpsMonitoring v-else-if="showGpsMonitoring" />
-        <AdminVehicleTracksView v-else-if="showVehicleTracks" />
+        <AdminVehicleTracksView v-else-if="showVehicleTracks" :initial-target="trackTarget" />
         <AdminDisinfectionFacilitiesView v-else-if="showDisinfectionFacilities" />
         <AdminCheckpointsView v-else-if="showCheckpoints" />
-        <AdminViolationsView v-else-if="showAdminViolations" />
+        <AdminViolationsView v-else-if="showAdminViolations" @open-track="openViolationTrack" />
         <AdminBiosecurityStatsView v-else-if="showBiosecurityStats" />
         <AdminUserManagementView
           v-else-if="showUserManagement"
@@ -516,7 +535,6 @@ function togglePopover(name) {
           :facility="account.organization || ''"
           :facility-id="account.facilityId"
         />
-        <HubDetectionsView v-else-if="showHubDetections" :actor="account.name" />
         <HubEquipmentMonitoringView v-else-if="showEquipment" />
       </main>
     </div>

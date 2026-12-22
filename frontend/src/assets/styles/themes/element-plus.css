@@ -35,7 +35,34 @@
   --el-mask-color: rgb(10 15 22 / 64%);
 }
 
-/* 공통 데이터 테이블(el-table)은 기존 목록 표의 밀도와 선택·호버 강조를 그대로 유지합니다. */
+/* 모든 업무 그리드와 지역별 통계 표가 같은 크기와 테마 색을 사용합니다. */
+:root {
+  --grid-row-height: 36px;
+  --grid-font-size: 14px;
+  --grid-cell-padding: 8px;
+}
+
+/* 카드의 제목·검색 조건·페이지네이션은 자연 높이로 두고 그리드만 남은 영역을 채웁니다. */
+:where(.vehicle-register__results, .facility-overview__results, .overview-card, .vehicle-tracks__catalog, .vehicle-tracks__events):has(> .app-grid-body) {
+  display: flex;
+  min-inline-size: 0;
+  min-block-size: 0;
+  flex-direction: column;
+}
+
+.app-grid-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-inline-size: 0;
+  min-block-size: 0;
+  overflow: hidden;
+}
+
+.app-grid-body .el-table__body-wrapper {
+  min-block-size: 0;
+}
+
 .app-data-table.el-table {
   --el-table-bg-color: var(--auth-surface);
   --el-table-tr-bg-color: var(--auth-surface);
@@ -49,27 +76,77 @@
   --el-table-current-row-bg-color: var(--auth-hover);
 
   width: 100%;
-  font-size: 14px;
+  font-size: var(--grid-font-size);
 }
 
-.app-data-table.el-table th.el-table__cell {
-  padding-block: 7px;
+.app-grid-body > .app-data-table.el-table {
+  flex: 1 1 auto;
+  min-block-size: 0;
+}
+
+.app-data-table.el-table .el-table__cell,
+.biosecurity-stats__table :is(th, td) {
+  height: var(--grid-row-height);
+  padding-block: 4px;
+  border-bottom: 1px solid var(--auth-border);
+  font-size: var(--grid-font-size);
+  vertical-align: middle;
+}
+
+.app-data-table.el-table th.el-table__cell,
+.biosecurity-stats__table thead th {
+  background: var(--auth-hover);
+  color: var(--auth-label);
   font-weight: 700;
 }
 
-.app-data-table.el-table td.el-table__cell {
-  padding-block: 6px;
+.app-data-table.el-table td.el-table__cell,
+.biosecurity-stats__table tbody :is(th, td) {
+  font-weight: 500;
 }
 
 .app-data-table.el-table .cell {
-  padding-inline: 8px;
+  padding-inline: var(--grid-cell-padding);
   line-height: 1.4;
+}
+
+.biosecurity-stats__table :is(th, td) {
+  padding-inline: var(--grid-cell-padding);
+  line-height: 1.4;
+}
+
+.app-data-table.el-table .el-table__empty-block {
+  min-block-size: var(--grid-row-height);
+}
+
+.app-data-table.el-table .el-table__empty-text {
+  width: auto;
+  padding: 12px;
+  color: var(--auth-muted);
+  font-size: var(--grid-font-size);
+  line-height: 1.4;
+}
+
+/* 표 안에서는 Element Plus의 한 개 스크롤 영역만 사용하고 앱과 같은 색의 스크롤바를 표시합니다. */
+.app-data-table.el-table .el-scrollbar {
+  --el-scrollbar-bg-color: var(--scrollbar-thumb);
+  --el-scrollbar-hover-bg-color: var(--scrollbar-thumb);
+  --el-scrollbar-opacity: 0.8;
+  --el-scrollbar-hover-opacity: 1;
 }
 
 /* 모든 그리드 셀 안의 버튼·텍스트에는 밑줄을 표시하지 않습니다. */
 .app-data-table.el-table button,
 .app-data-table.el-table button:hover {
   text-decoration: none;
+}
+
+/* 셀 내부 관리·상세 버튼도 공통 36px 행 안에 들어오게 높이와 글씨를 맞춥니다. */
+.app-data-table.el-table :is(.vehicle-register__reset, .hub-plate__detail-button, .gps-panel__button) {
+  min-block-size: 27px;
+  padding-block: 2px;
+  font-size: 13px;
+  line-height: 1.4;
 }
 
 /* 행·셀 배경 전환 애니메이션(0.25s)을 제거해 선택·호버 변경 시 이전 행 잔상이 남지 않고 즉시 전환되게 합니다. */
@@ -122,10 +199,11 @@ body:not(:has(.loading-modal))
   justify-content: center;
   align-items: center;
   gap: 5px;
-  margin-top: 10px;
+  flex-shrink: 0;
+  margin-block-start: 10px;
 }
 
-.app-pagination__button {
+.app-pagination .app-pagination__button {
   display: inline-flex;
   min-width: 32px;
   height: 32px;
@@ -254,6 +332,18 @@ body:not(:has(.loading-modal))
   outline: 2px solid var(--auth-focus);
   outline-offset: -2px;
   box-shadow: inset 0 0 0 4px var(--auth-surface);
+}
+
+/* 운행 확인 모달은 모바일에서도 문구 한 줄을 확보하도록 화면 너비에 맞춥니다. */
+.app-confirm-dialog.driver-operation-dialog.el-dialog {
+  width: min(420px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  padding-inline: clamp(12px, 4vw, 20px);
+}
+
+.driver-operation-dialog .driver-operation-dialog__message {
+  font-size: clamp(15px, 4.5vw, 17px);
+  white-space: nowrap;
 }
 
 /* 계정 정보 입력 모달은 좁은 화면에서도 네 입력란과 저장 버튼을 스크롤로 확인할 수 있습니다. */

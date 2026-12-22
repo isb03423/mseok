@@ -1,11 +1,36 @@
 /* 화면의 상태와 그래프는 main.css에 정의한 공통 팔레트를 사용합니다. */
 
-/* 미리보기 제목 옆에 유효·만료 배지를 정렬합니다. */
+/* 미리보기 제목과 오른쪽 아이콘 버튼의 세로 위치를 맞춥니다. */
 .vehicle-visits__preview-heading {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
+}
+
+/* 데스크톱에서는 미리보기 내용이 결과 카드 높이를 넘겨 전체 화면을 늘리지 않도록 합니다. */
+@media screen and (width > 1250px) {
+  .vehicle-visits .vehicle-register__detail {
+    display: flex;
+    min-height: 0;
+    flex-direction: column;
+    contain: size;
+  }
+
+  .vehicle-visits .vehicle-register__detail > .vehicle-register__results-header {
+    flex-shrink: 0;
+  }
+
+  .vehicle-visits__preview-content {
+    min-height: 0;
+    flex: 1;
+    overflow: auto;
+  }
+
+  /* 보통의 화면에서는 필증 전체를 볼 수 있게 표의 세로 여백을 조금 줄입니다. */
+  .vehicle-visits__preview-content .disinfection-certificate :is(th, td) {
+    padding-block: 3px;
+  }
 }
 
 /* 등록 조회 화면의 카드·테이블 스타일을 함께 사용하고, 출입 이력용 필터 배치와 상태색만 추가합니다. */
@@ -35,10 +60,24 @@
   gap: 6px;
 }
 
+/* 출입 이력 외 조회 화면에서도 같은 라벨형 필터 스타일을 공유하고 항목 수에 맞춰 열 폭만 조정합니다. */
+.vehicle-visits__filters--users {
+  grid-template-columns: repeat(3, minmax(150px, 0.9fr)) minmax(200px, 1.35fr) minmax(150px, 0.85fr);
+}
+
+.vehicle-visits__filters--facility {
+  grid-template-columns: minmax(180px, 1fr) minmax(240px, 1.4fr) minmax(150px, 0.75fr);
+}
+
 /* 출입 구분 필터 제거 후에도 조회·초기화 버튼이 데스크톱 2행 우측 끝에 정렬되도록 배치합니다. */
 @media (width > 1170px) {
   .vehicle-visits__actions {
     grid-column: -2 / -1;
+  }
+
+  .vehicle-visits__filters--users .vehicle-visits__actions,
+  .vehicle-visits__filters--facility .vehicle-visits__actions {
+    grid-column: auto;
   }
 }
 
@@ -77,8 +116,7 @@
   font-weight: inherit;
 }
 
-.vehicle-visits__sort svg,
-.vehicle-visits__status svg {
+.vehicle-visits__sort svg {
   width: 14px;
   height: 14px;
 }
@@ -88,15 +126,11 @@
   color: var(--info-text);
 }
 
-.vehicle-visits__status {
-  display: inline-flex;
-  gap: 4px;
-  align-items: center;
-}
-
 /* 조건 컴포넌트가 너무 좁아지면 줄을 나눕니다. 표는 공통 스타일에 따라 가로로 스크롤할 수 있습니다. */
 @media (width <= 1170px) {
-  .vehicle-visits__filters {
+  .vehicle-visits__filters,
+  .vehicle-visits__filters--users,
+  .vehicle-visits__filters--facility {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -107,7 +141,9 @@
 }
 
 @media (width <= 520px) {
-  .vehicle-visits__filters {
+  .vehicle-visits__filters,
+  .vehicle-visits__filters--users,
+  .vehicle-visits__filters--facility {
     grid-template-columns: minmax(0, 1fr);
   }
 

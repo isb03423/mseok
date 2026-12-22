@@ -28,13 +28,26 @@ async function confirmIssue() {
   busy.value = true
   confirmError.value = '';
   try {
-    row.id ??= await row.prepare()
-    const completedAt = completionTimes.get(row.id) ?? new Date().toISOString()
-    completionTimes.set(row.id, completedAt)
-    const issued = await postData('/hub/visits/' + row.id + '/disinfection-completion', {
-      completedAt, idempotencyKey: 'web-visit-' + row.id,
-    })
-    completionTimes.delete(row.id)
+    // 호출자가 시연 발급 함수를 제공하면 같은 확인창에서 모의 응답을 받습니다.
+    let issued
+    if (row.issue) {
+      issued = await row.issue()
+    } else {
+      row.id ??= await row.prepare()
+      const completedAt = completionTimes.get(row.id) ?? new Date().toISOString()
+      completionTimes.set(row.id, completedAt)
+      issued = await postData('/hub/visits/' + row.id + '/disinfection-completion', {
+        completedAt, idempotencyKey: 'web-visit-' + row.id,
+        ...(row.driverName ? { driverName: row.driverName } : {}),
+        ...(row.driverPhone ? { driverPhone: row.driverPhone } : {}),
+        ...(row.vehicleType ? { vehicleType: row.vehicleType } : {}),
+        ...(row.routeFrom ? { routeFrom: row.routeFrom } : {}),
+        ...(row.routeTo ? { routeTo: row.routeTo } : {}),
+        // 선택된 소독내용이 있을 때만 완료 요청의 필증 비고에 전달합니다.
+        ...(row.disinfectionNote ? { disinfectionNote: row.disinfectionNote } : {}),
+      })
+      completionTimes.delete(row.id)
+    }
     emit('issued', issued)
     confirmVisit.value = null
     // 확인창이 닫힌 뒤에 결과를 알리면 토스트가 확인창 뒤에 가려지지 않습니다.

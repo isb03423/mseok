@@ -1,9 +1,7 @@
 // API-13(GET /api/v1/biosecurity-violations)에 연결하기 전 사용하는 합성 탐지 자료입니다.
 export const VIOLATION_TYPES = {
-  missing: { label: '소독 이력 미확인', record: '연계 기록 없음' },
-  expired: { label: '필증 유효기간 초과', record: '필증 유효기간 초과' },
-  route: { label: '이동 경로 이상 의심', record: '소독 기록 확인 · 이동 경로 대조 필요' },
-  mismatch: { label: '등록정보 불일치', record: '등록 차량 정보와 필증 정보 불일치' },
+  NO_RECORD: { label: '소독 기록 없음' },
+  UNREGISTERED: { label: '미등록 차량' },
 }
 
 export const VIOLATION_STATES = {
@@ -14,17 +12,13 @@ export const VIOLATION_STATES = {
 
 // 첫 네 행은 시안의 대표 상황입니다. 나머지는 집계와 페이지 이동 검증에 쓸 합성 차량입니다.
 const firstCases = [
-  ['83다 9012', 'missing', '14:26', 'required'],
-  ['92바 3456', 'route', '13:50', 'reviewing'],
-  ['91나 5678', 'expired', '11:12', 'required'],
-  ['85버 7789', 'mismatch', '10:05', 'resolved'],
+  ['83다 9012', 'NO_RECORD', '14:26', 'required'],
+  ['92바 3456', 'NO_RECORD', '13:50', 'reviewing'],
+  ['91나 5678', 'UNREGISTERED', '11:12', 'required'],
+  ['85버 7789', 'UNREGISTERED', '10:05', 'resolved'],
 ]
-const remainingTypes = [
-  ...Array(11).fill('missing'),
-  ...Array(5).fill('expired'),
-  ...Array(4).fill('route'),
-  ...Array(3).fill('mismatch'),
-]
+// 농가 출입 차량에서 검출되는 두 가지 유형만 시연 집계에 사용합니다.
+const remainingTypes = [...Array(11).fill('NO_RECORD'), ...Array(12).fill('UNREGISTERED')]
 const remainingCases = remainingTypes.map((type, index) => {
   const minute = 599 - index * 6
   const time =
@@ -38,9 +32,11 @@ export const ADMIN_VIOLATIONS = [...firstCases, ...remainingCases].map(
     id: 'violation-demo-' + (index + 1),
     plate,
     type,
+    // 발생일과 시각을 별도로 보관해 날짜 조회와 화면 표시에서 함께 사용합니다.
     time,
+    date: '2026-12-10',
+    vehicleId: index === 0 ? 'track-hongseong' : index === 1 ? 'track-boryeong' : null,
     status,
-    visit: '2026.12.10 ' + time + ' 축산관계시설 진입',
-    record: status === 'resolved' ? '소독·출입 기록 대조 완료' : VIOLATION_TYPES[type].record,
+    visit: '2026.12.10 ' + time + ' 농가 진입',
   }),
 )

@@ -1,12 +1,13 @@
 <!-- 관리자의 방역미이행탐지 화면 -->
 
 <script setup>
-import { computed, defineAsyncComponent, ref } from 'vue'
-import { ClipboardCheck, TriangleAlert, Truck } from 'lucide-vue-next'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
+import { ClipboardCheck, Route, TriangleAlert, Truck } from 'lucide-vue-next'
 import { ElTableColumn } from 'element-plus'
+import { loadDemoPlateCorrection } from '../api/hubPlateDemo.js'
 import { ADMIN_VIOLATIONS, VIOLATION_STATES, VIOLATION_TYPES } from '../api/adminViolationDemo.js'
 import { isDemoMode } from '../api/client.js'
-import { displayDateTime, getData, violationLabels } from '../api/operations.js'
+import { datePart, displayDateTime, getData } from '../api/operations.js'
 import { useApiQuery } from '../composables/useApiQuery.js'
 import ApiQueryStatus from '../components/ApiQueryStatus.vue'
 import AppDataTable from '../components/AppDataTable.vue'
@@ -16,17 +17,20 @@ const DetectionBarChart = defineAsyncComponent(() => import('../components/Conso
 
 // 화면 시연 자료를 기본값으로 쓰되, 추후 같은 구조의 응답을 넘기면 집계와 목록을 함께 갱신합니다.
 const props = defineProps({ items: { type: Array, default: () => ADMIN_VIOLATIONS } })
+const emit = defineEmits(['open-track'])
 // 머리글과 본문 7행을 배치해 첨부 화면의 표 높이에서 행 간격이 과하게 늘어나지 않게 합니다.
 const PAGE_SIZE = 7
 const page = ref(1)
 const selectedId = ref('')
+const plateDraft = ref('')
+const searchPlate = ref('')
 const demoMode = isDemoMode();
 const fmt = new Intl.NumberFormat('ko-KR');
-const listing = useApiQuery(() => !demoMode && ({ page: page.value - 1, size: PAGE_SIZE }),
+const listing = useApiQuery(() => !demoMode && ({ page: page.value - 1, size: PAGE_SIZE, plateNumber: searchPlate.value }),
   (params, signal) => getData('/biosecurity-violations', params, signal))
 const summary = useApiQuery(() => !demoMode, (_, signal) =>
   getData('/admin/biosecurity-violations/summary', {}, signal))
-const typeLabel = (code) => VIOLATION_TYPES[code]?.label ?? violationLabels[code] ?? code ?? '—'
+const typeLabel = (code) => VIOLATION_TYPES[code]?.label ?? code ?? '—'
 
 // 요약과 차트는 목록을 세어 계산합니다. 별도 숫자를 적어 두지 않아 목록이 바뀌어도 집계가 어긋나지 않습니다.
 const sampleCards = computed(() => [
@@ -93,13 +97,26 @@ const chartOption = computed(() => ({
 }))
 
 // 현재 페이지에 선택이 없으면 해당 페이지 첫 행의 상세를 보여 줍니다.
-const total = computed(() => demoMode ? props.items.length : listing.data.value?.pageInfo.totalElements ?? 0)
+// 시연 목록은 최종 번호판으로 검색합니다. 실제 모드는 같은 검색 파라미터로 서버에서 페이지를 조회합니다.
+const normalizePlate = (value) => value.replace(/\s/g, '').toUpperCase()
+const demoItems = computed(() => props.items.map((item) =>
+  item.id === 'violation-demo-1' ? { ...item, plate: loadDemoPlateCorrection() || item.plate } : item,
+).filter((item) => normalizePlate(item.plate).includes(normalizePlate(searchPlate.value))))
+const total = computed(() => demoMode ? demoItems.value.length : listing.data.value?.pageInfo.totalElements ?? 0)
 const totalPages = computed(() => Math.max(1, demoMode ? Math.ceil(total.value / PAGE_SIZE) : listing.data.value?.pageInfo.totalPages ?? 1))
 const currentPage = computed(() => Math.min(page.value, totalPages.value))
+// 서버에서 목록 제외로 페이지가 줄어들면 존재하는 마지막 페이지를 다시 조회합니다.
+watch(listing.data, (data) => {
+  if (data && page.value > Math.max(1, data.pageInfo.totalPages)) {
+    page.value = Math.max(1, data.pageInfo.totalPages)
+    selectedId.value = ''
+  }
+})
 const rows = computed(() =>
-  demoMode ? props.items.slice((currentPage.value - 1) * PAGE_SIZE, currentPage.value * PAGE_SIZE)
+  demoMode ? demoItems.value.slice((currentPage.value - 1) * PAGE_SIZE, currentPage.value * PAGE_SIZE)
     : listing.data.value?.items.map((item) => ({
       id: item.violationId, plate: item.plateNumber ?? '—', type: item.violationType,
+      vehicleId: item.vehicleId, date: datePart(item.detectedAt),
       status: ({ PENDING: 'required', IN_PROGRESS: 'reviewing', DONE: 'resolved' })[item.reviewStatus] ?? 'required',
       time: displayDateTime(item.detectedAt),
     })) ?? [],
@@ -107,9 +124,39 @@ const rows = computed(() =>
 const selected = computed(
   () => rows.value.find((item) => item.id === selectedId.value) ?? rows.value[0],
 )
-// 출입과 소독 시각은 선택한 탐지 건의 상세에서 읽습니다. 목록의 최근 결과를 임의로 연결하지 않습니다.
+
+// 시각만 들어 있는 기존 시연 자료도 발생일과 합쳐 표시하고, API에서 변환된 KST 일시는 그대로 표시합니다.
+function formatDetectionTime({ date, time }) {
+  return date && /^\d{2}:\d{2}$/.test(time) ? `${date.replaceAll('-', '.')} ${time}` : time
+}
+
+// 출입 기록은 선택한 탐지 건의 상세에서 읽습니다. 목록의 최근 결과를 임의로 연결하지 않습니다.
 const detail = useApiQuery(() => !demoMode && selected.value?.id,
   (id, signal) => getData('/biosecurity-violations/' + id, {}, signal))
+// 목록과 상세는 같은 번호판과 시설명 필드로 표시합니다.
+const selectedPlate = computed(() => detail.data.value?.plateNumber ?? selected.value?.plate)
+const selectedVisit = computed(() => demoMode ? selected.value?.visit : detail.data.value?.entryRecord?.facilityName ?? '—')
+
+// 선택한 탐지의 차량 식별자와 KST 발생일을 기존 경로 조회 화면으로 전달합니다.
+function openTrack() {
+  if (!selected.value || detail.pending.value) return
+  const info = detail.data.value
+  emit('open-track', {
+    id: demoMode ? selected.value.vehicleId : info?.vehicleId ?? info?.entryRecord?.vehicleId ?? selected.value.vehicleId,
+    plate: demoMode ? selected.value.plate : info?.plateNumber ?? selected.value.plate,
+    date: selected.value.date,
+  })
+}
+
+function search() {
+  searchPlate.value = plateDraft.value.trim()
+  changePage(1)
+}
+
+function resetSearch() {
+  plateDraft.value = ''
+  search()
+}
 
 function changePage(target) {
   page.value = target
@@ -119,7 +166,7 @@ function changePage(target) {
 
 <template>
   <div class="vehicle-register vehicle-register--fill-results admin-violations">
-    <p class="overview-intro">소독·출입·이동 기록을 연계하여 방역 미이행 의심 사례를 확인합니다.</p>
+    <p class="overview-intro">농가 출입 차량의 소독 기록과 등록 정보를 연계한 방역 미이행 탐지 결과를 확인합니다.</p>
     <ApiQueryStatus :pending="listing.pending.value" :error="listing.error.value" @retry="listing.retry" />
     <!-- 목록과 별도로 진행되는 요약 조회의 대기와 오류도 확인할 수 있게 합니다. -->
     <ApiQueryStatus :pending="summary.pending.value && !listing.pending.value" :error="summary.error.value" @retry="summary.retry" />
@@ -177,27 +224,30 @@ function changePage(target) {
         class="vehicle-register__card admin-violations__panel"
         aria-labelledby="violation-detail-title"
       >
-        <h2 id="violation-detail-title">탐지 상세정보</h2>
+        <!-- 선택한 탐지 건의 경로 조회 버튼을 상세정보 제목 오른쪽에 배치합니다. -->
+        <header class="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="violation-detail-title">탐지 상세정보</h2>
+          <button v-if="selected" type="button" class="gps-panel__button admin-violations__track-button"
+            :disabled="detail.pending.value" @click="openTrack">
+            <Route aria-hidden="true" />차량 이동 경로 조회
+          </button>
+        </header>
         <ApiQueryStatus :pending="detail.pending.value" :error="detail.error.value" @retry="detail.retry" />
-        <!-- 목록에서 선택한 한 건의 차량과 연계 기록을 보여 줍니다. -->
+        <!-- 선택한 차량의 탐지 유형은 기존 위험 상태 색으로 강조합니다. -->
         <dl v-if="selected" class="violation-detail">
           <div>
             <dt>대상 차량</dt>
-            <dd>{{ selected.plate }}</dd>
+            <dd>{{ selectedPlate }}</dd>
           </div>
           <div>
             <dt>탐지 유형</dt>
-            <dd>{{ typeLabel(selected.type) }}</dd>
+            <dd :class="{ 'violation-detail__danger': ['NO_RECORD', 'UNREGISTERED'].includes(selected.type) }">
+              {{ typeLabel(selected.type) }}
+            </dd>
           </div>
           <div>
             <dt>출입 기록</dt>
-            <dd>{{ demoMode ? selected.visit : detail.data.value?.entryRecord?.facilityName ?? '—' }}</dd>
-          </div>
-          <div>
-            <dt>소독 기록</dt>
-            <dd :class="{ 'violation-detail__missing': selected.record === '연계 기록 없음' }">
-              {{ demoMode ? selected.record : displayDateTime(detail.data.value?.latestDisinfectionAt) }}
-            </dd>
+            <dd>{{ selectedVisit }}</dd>
           </div>
         </dl>
         <p v-else>표시할 탐지 내역이 없습니다.</p>
@@ -212,8 +262,24 @@ function changePage(target) {
         <h2 id="violation-results-title">
           방역 미이행 탐지 목록 <span>전체 {{ fmt.format(total) }}건</span>
         </h2>
+        <!-- 차량 출입 이력 조회와 같은 라벨형 검색 입력과 조회·초기화 버튼을 사용합니다. -->
+        <form class="admin-violations__search" role="search" @submit.prevent="search">
+          <label
+            >차량번호
+            <input
+              v-model.trim="plateDraft"
+              type="search"
+              aria-label="탐지 차량번호 검색"
+              placeholder="차량번호를 입력하세요."
+            />
+          </label>
+          <div class="vehicle-visits__actions">
+            <button class="vehicle-register__submit" type="submit">조회</button>
+            <button class="vehicle-visits__reset" type="button" @click="resetSearch">초기화</button>
+          </div>
+        </form>
       </header>
-      <div class="vehicle-register__table">
+      <div class="app-grid-body vehicle-register__table">
         <AppDataTable
           :data="rows"
           row-key="id"
@@ -230,12 +296,12 @@ function changePage(target) {
               <span class="app-data-table__primary">{{ row.plate }}</span>
             </template>
           </ElTableColumn>
-          <ElTableColumn label="탐지 사유" min-width="170">
+          <ElTableColumn label="탐지 유형" min-width="170">
             <template #default="{ row }">{{ typeLabel(row.type) }}</template>
           </ElTableColumn>
-          <ElTableColumn label="발생 시각" min-width="145">
+          <ElTableColumn label="발생일시" min-width="145">
             <template #default="{ row }">
-              <time>{{ row.time }}</time>
+              <time>{{ formatDetectionTime(row) }}</time>
             </template>
           </ElTableColumn>
           <ElTableColumn label="상태" width="105">

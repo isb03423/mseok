@@ -8,7 +8,7 @@ import {
   BIOSECURITY_REGIONS,
   BIOSECURITY_STATS,
 } from '../api/adminBiosecurityStatsDemo.js'
-import { DISTRICTS_BY_PROVINCE, shortProvinceName } from '../constants/koreanDistricts.js'
+import { PROVINCES, shortProvinceName } from '../constants/koreanDistricts.js'
 import { isDemoMode } from '../api/client.js'
 import { datePart, getData } from '../api/operations.js'
 import { useApiQuery } from '../composables/useApiQuery.js'
@@ -20,7 +20,7 @@ const props = defineProps({ data: { type: Object, default: () => BIOSECURITY_STA
 const period = ref('monthly')
 const region = ref('')
 const demoMode = isDemoMode()
-const provinces = Object.keys(DISTRICTS_BY_PROVINCE)
+const provinces = PROVINCES
 const provinceAliases = new Map(BIOSECURITY_REGIONS.map(({ name, province }) => [name, province]))
 const formatNumber = new Intl.NumberFormat('ko-KR')
 const fmt = (value) => formatNumber.format(value)
@@ -80,8 +80,6 @@ const hasRegionData = computed(() =>
   demoMode ? records.value.some((record) => filteredRows(record.regions).length)
     : Boolean(report.data.value?.kpi.entryCount || report.data.value?.kpi.certificateCount),
 )
-// API 응답이 비어 있거나 실패해도 같은 통계 카드와 지역 표의 틀을 유지합니다.
-const showStatsBody = computed(() => !demoMode || hasRegionData.value)
 const waitingForData = computed(() => !demoMode && !report.data.value)
 const trend = computed(() =>
   !demoMode ? report.data.value?.periodTrend.map((point) => ({
@@ -288,10 +286,10 @@ const donutOption = computed(() => {
 
     <!-- 최신 집계 구간의 네 지표를 표시합니다. 막대와 선은 그 구간까지의 전체 추이를 그립니다. -->
     <ApiQueryStatus :pending="report.pending.value" :error="report.error.value" @retry="report.retry" />
-    <p v-if="!hasRegionData && !report.pending.value && !report.error.value" class="biosecurity-stats__empty" :class="demoMode ? 'overview-card' : 'biosecurity-stats__empty--inline'" role="status">
+    <p v-if="!hasRegionData && !report.pending.value && !report.error.value" class="biosecurity-stats__empty overview-card" role="status">
       선택한 조건의 방역통계 데이터가 없습니다.
     </p>
-    <div v-if="showStatsBody" class="biosecurity-stats__kpis" :aria-label="'요약 집계 ' + latestLabel">
+    <div class="biosecurity-stats__kpis" :aria-label="'요약 집계 ' + latestLabel">
       <article
         v-for="item in kpis"
         :key="item.label"
@@ -305,7 +303,7 @@ const donutOption = computed(() => {
       </article>
     </div>
 
-    <div v-if="showStatsBody" class="biosecurity-stats__row biosecurity-stats__row--top">
+    <div class="biosecurity-stats__row biosecurity-stats__row--top">
       <section class="overview-card">
         <header class="overview-card__header">
           <h2>{{ periodLabel }} 차량 출입 및 소독필증 발급 추이</h2>
@@ -351,7 +349,7 @@ const donutOption = computed(() => {
       </section>
     </div>
 
-    <div v-if="showStatsBody" class="biosecurity-stats__row biosecurity-stats__row--bottom">
+    <div class="biosecurity-stats__row biosecurity-stats__row--bottom">
       <section class="overview-card">
         <header class="overview-card__header"><h2>지역별 방역 현황</h2></header>
         <div

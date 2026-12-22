@@ -62,13 +62,15 @@ export function createAdminDemoAuth() {
       accounts.set(id, account)
       return profile(account)
     },
-    changeUserRole(actorId, id, role) {
+    changeUserRole(actorId, id, role, organization) {
       requireAdmin(actorId)
       if (id === actorId) throw new Error('현재 로그인한 계정의 권한은 이 화면에서 변경할 수 없습니다.')
       const account = accounts.get(id)
       if (!account) throw new Error('등록된 사용자를 찾을 수 없습니다.')
       if (!Object.hasOwn(ADMIN_ACCOUNT_ROLES, role)) throw new Error('관리 권한을 선택해 주세요.')
       account.role = role
+      // 권한 변경 화면에서 담당 시설을 다시 선택한 경우 소속도 함께 갱신합니다.
+      if (role === 'HUB_ADMIN' && organization) account.organization = organization
       return profile(account)
     },
     // 일치하는 계정이 없으면 null을 반환합니다. 로그인 화면은 이 값을 보고 오류를 표시합니다.

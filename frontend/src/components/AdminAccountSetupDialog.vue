@@ -7,15 +7,14 @@ import { formatAdminPhone, updateAdminPhoneInput } from '../utils/adminPhone.js'
 
 const props = defineProps({
   saveError: { type: String, default: '' },
-  requirePassword: { type: Boolean, default: true },
   account: { type: Object, default: null },
   busy: Boolean,
 })
 const emit = defineEmits(['save'])
 const draft = reactive({
-  name: props.requirePassword ? '' : props.account?.name || '',
-  phone: props.requirePassword ? '' : formatAdminPhone(props.account?.phone) || '',
-  password: '', confirmation: '',
+  name: props.account?.name || '',
+  phone: formatAdminPhone(props.account?.phone) || '',
+  currentPassword: '', password: '', confirmation: '',
 })
 const formError = ref('')
 
@@ -29,15 +28,19 @@ function submit() {
   if (props.busy) return
   formError.value = ''
   const phone = draft.phone.replaceAll('-', '').replaceAll(' ', '')
-  if (!draft.name || !/^010[0-9]{8}$/.test(phone) || (props.requirePassword && (!draft.password || !draft.confirmation))) {
-    formError.value = props.requirePassword ? '이름, 휴대전화 번호, 비밀번호를 모두 올바르게 입력해 주세요.' : '이름과 휴대전화 번호를 올바르게 입력해 주세요.'
+  if (!draft.name || !/^010[0-9]{8}$/.test(phone)) {
+    formError.value = '이름과 휴대전화 번호를 올바르게 입력해 주세요.'
     return
   }
-  if (props.requirePassword && draft.password !== draft.confirmation) {
+  if (draft.password !== draft.confirmation) {
     formError.value = '비밀번호와 비밀번호 재입력 값이 일치하지 않습니다.'
     return
   }
-  emit('save', { name: draft.name, phone, password: draft.password })
+  if (draft.password && !draft.currentPassword) {
+    formError.value = '비밀번호를 변경하려면 현재 비밀번호를 입력해 주세요.'
+    return
+  }
+  emit('save', { name: draft.name, phone, password: draft.password, currentPassword: draft.currentPassword })
 }
 </script>
 
@@ -69,23 +72,33 @@ function submit() {
           required
         />
       </label>
-      <label v-if="requirePassword" class="admin-auth__field">
-        비밀번호
+      <!-- 비밀번호를 변경할 때만 현재 비밀번호를 확인하며 두 모드 모두 같은 입력란을 사용합니다. -->
+      <label class="admin-auth__field">
+        새 비밀번호 (선택)
         <input
           v-model="draft.password"
           type="password"
           autocomplete="new-password"
           placeholder="비밀번호 입력"
-          required
         />
       </label>
-      <label v-if="requirePassword" class="admin-auth__field">
+      <label class="admin-auth__field">
         비밀번호 재입력
         <input
           v-model="draft.confirmation"
           type="password"
           autocomplete="new-password"
           placeholder="비밀번호 재입력"
+          :required="Boolean(draft.password)"
+        />
+      </label>
+      <label v-if="draft.password || draft.confirmation" class="admin-auth__field">
+        현재 비밀번호
+        <input
+          v-model="draft.currentPassword"
+          type="password"
+          autocomplete="current-password"
+          placeholder="현재 비밀번호 입력"
           required
         />
       </label>

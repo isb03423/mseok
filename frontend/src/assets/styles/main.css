@@ -621,7 +621,7 @@ button {
   content: '';
 }
 
-:where(.driver-panel--pass) .driver-intro p:where(:first-of-type) {
+:where(.driver-panel--identity) .driver-intro p:where(:first-of-type) {
   margin-top: 40px;
 }
 
@@ -632,7 +632,7 @@ button {
   margin-top: 16px;
 }
 
-.driver-panel--pass .driver-intro__actions {
+.driver-panel--identity .driver-intro__actions {
   margin-top: 30px;
 }
 
@@ -655,97 +655,23 @@ button {
   font-size: 20px;
 }
 
-.driver-registration {
-  gap: 11px;
-  margin-top: 17px;
-}
-
-.driver-travel-plan {
-  display: grid;
-  gap: 12px;
-  padding: 16px;
-  border: 2px solid var(--auth-border);
-  border-radius: 16px;
-  text-align: left;
-  overflow-wrap: anywhere;
-}
-
-.driver-travel-plan h2,
-.driver-travel-plan dt {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.driver-travel-plan h2 {
-  margin: 0;
-  font-size: 20px;
-}
-
-.driver-travel-plan dl {
-  display: grid;
-  gap: 12px;
-  margin: 0;
-}
-
-.driver-travel-plan dd {
-  margin: 4px 0 0 32px;
-  font-weight: 600;
-}
-
-.driver-travel-plan p {
-  margin: 0;
-  color: var(--auth-muted);
-  font-size: 15px;
-  line-height: 1.45;
-}
-
 /* 기본 선택 상자는 유지하고, 화살표 위치만 글자의 왼쪽 여백과 맞춥니다. */
-.driver-registration__type {
+.driver-select {
   position: relative;
   display: grid;
 }
 
-.driver-registration__type select {
+.driver-select select {
   appearance: none;
   padding-inline-end: calc(var(--driver-select-inset) + 24px);
 }
 
-.driver-registration__type-arrow {
+.driver-select-arrow {
   position: absolute;
   inset-block-start: 50%;
   inset-inline-end: calc(var(--driver-select-inset) + 3px);
   transform: translateY(-50%);
   pointer-events: none;
-}
-
-.driver-registration fieldset {
-  margin-block: 4px 6px;
-}
-
-.driver-registration legend {
-  font-size: 18px;
-}
-
-.driver-registration .admin-auth__action {
-  margin-top: 15px;
-}
-
-.driver-complete .driver-note {
-  margin-top: 24px;
-  font-size: 18px;
-}
-
-.driver-plate {
-  align-content: center;
-  gap: 4px;
-  margin-block: 73px 69px;
-}
-
-.driver-plate span {
-  color: var(--auth-label);
-  font-size: 18px;
-  font-weight: 500;
 }
 
 .driver-vehicles__title {
@@ -757,7 +683,7 @@ button {
   gap: 14px;
 }
 
-/* 위쪽 자동 여백이 남는 높이를 채워 차량 추가 버튼을 패널 하단 쪽으로 보냅니다. */
+/* 차량 목록과 서비스 복귀 버튼 사이에 여백을 둡니다. */
 .driver-vehicles__footer {
   margin-top: auto;
   padding-top: 32px;
@@ -799,11 +725,23 @@ button {
   gap: 13px;
 }
 
+/* 운행 버튼의 높이를 줄이고 아래 조회 버튼과 간격을 둡니다. */
+.driver-vehicle__operation {
+  min-height: 40px;
+  margin-bottom: 8px;
+  padding: 4px;
+}
+
+/* 차량 관리의 운행 버튼과 조회 버튼은 화면 크기에 따라 같은 글자 크기를 사용합니다. */
+.driver-vehicle__operation,
+.driver-vehicle__actions .admin-auth__action {
+  font-size: clamp(14px, 4vw, 20px);
+}
+
 .driver-vehicle__actions .admin-auth__action {
   min-height: 38px;
   padding: 4px;
   color: var(--auth-muted);
-  font-size: clamp(14px, 4vw, 20px);
 }
 
 .driver-badge {
@@ -884,8 +822,14 @@ button {
   padding: 7px;
   border-radius: 7px;
   background: var(--status-normal-bg);
-  color: var(--auth-label);
+  color: var(--status-normal);
   font-size: 13px;
+}
+
+/* 미확인 배지와 같은 공통 상태 색으로 필증의 확인 필요 안내를 표시합니다. */
+.disinfection-certificate__notice--unconfirmed {
+  background: var(--status-danger-bg);
+  color: var(--status-danger);
 }
 
 .disinfection-certificate__notice svg {
@@ -940,7 +884,7 @@ button {
   }
 
   .driver-intro__actions,
-  .driver-panel--pass .driver-intro__actions {
+  .driver-panel--identity .driver-intro__actions {
     gap: 14px;
     margin-top: 35px;
   }
@@ -959,10 +903,6 @@ button {
   .driver-note,
   .driver-history__record {
     font-size: 17px;
-  }
-
-  .driver-plate {
-    margin-block: 36px;
   }
 
   .driver-certificate__actions {
@@ -1040,7 +980,7 @@ button {
   min-height: 48px;
   gap: 10px;
   padding: 8px 13px;
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 600;
 }
 
@@ -1365,17 +1305,6 @@ button {
   }
 }
 
-/* 테스트 계정 선택 영역은 안내 문구 아래에 두고 공통 보조 글자색을 사용합니다. */
-.admin-auth__demo {
-  margin-top: 12px;
-  text-align: center;
-  color: var(--auth-muted);
-}
-
-.admin-auth__demo summary {
-  cursor: pointer;
-}
-
 /* 입력란 오른쪽에 보기 버튼을 놓고 버튼과 비밀번호 글자가 겹치지 않게 여백을 확보합니다. */
 .admin-auth__password {
   position: relative;
@@ -1448,7 +1377,7 @@ button {
 }
 
 /* 선택 상자 오른쪽 화살표에도 왼쪽 글자 여백과 같은 간격을 맞춥니다. */
-.app-theme select:not(.driver-registration__type select) {
+.app-theme select:not(.driver-select select) {
   appearance: none;
   padding-inline: var(--select-inset, 12px) calc(var(--select-inset, 12px) + 22px);
   background-image: var(--select-chevron);

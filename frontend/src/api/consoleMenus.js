@@ -11,13 +11,7 @@ export const ADMIN_MENUS = [
     children: [
       { label: '차량 등록 정보 조회', api: 'GET /api/admin/vehicles' },
       { label: '차량 출입 이력 조회', api: 'GET /api/admin/visits' },
-    ],
-  },
-  {
-    label: 'GPS 이동 관제',
-    icon: 'pin',
-    children: [
-      { label: '실시간 GPS 관제', api: 'GET /api/admin/gps/realtime' },
+      // 이동 경로 조회는 차량 관리에서 출입 이력 바로 아래에 제공합니다.
       { label: '차량 이동 경로 조회', api: 'GET /api/admin/vehicles/{vehicleId}/gps-tracks' },
     ],
   },
@@ -43,7 +37,9 @@ export const ADMIN_MENUS = [
 
 // 거점소독시설 계정용 메뉴입니다. api 필드는 명세에서 확인한 HTTP 메서드와 경로를 기록합니다.
 export const HUB_MENUS = [
-  { label: '차량 출입 이력 조회', icon: 'truck', api: 'GET /api/hub/visits' },
+  // 현장 필증 작성 업무를 출입 이력 조회보다 먼저 표시합니다.
   { label: '번호판 인식·필증 작성', icon: 'scan', api: 'GET /api/hub/plate-events' },
-  { label: '방역 미이행 탐지', icon: 'shield', api: 'GET /api/biosecurity-violations' },
+  { label: '차량 출입 이력 조회', icon: 'truck', api: 'GET /api/hub/visits' },
+  // 농가 관리자 기능으로 재사용할 때까지 기존 메뉴 식별자와 API 경로를 보존합니다.
+  { label: '방역 미이행 탐지', icon: 'shield', api: 'GET /api/biosecurity-violations', disabled: true },
 ]

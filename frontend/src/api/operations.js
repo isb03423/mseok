@@ -1,5 +1,5 @@
 import { api } from './client.js';
-import { openSseStream } from './sse.js';
+import { openSharedSseStream } from './sharedSse.js';
 
 // 공통 성공 응답에서 화면에 필요한 data만 꺼냅니다. 비어 있는 필터는 서버 기본값을 사용합니다.
 export async function getData(path, params = {}, signal) {
@@ -19,6 +19,8 @@ export const loadVehicles = (params, signal) => getData('/admin/vehicles', param
 export const loadVehicle = (id, signal) => getData('/admin/vehicles/' + id, {}, signal);
 export const loadVehicleVisits = (id, params, signal) => getData('/admin/vehicles/' + id + '/visits', params, signal);
 export const loadVisits = (hub, params, signal) => getData(hub ? '/hub/visits' : '/admin/visits', params, signal);
+export const decideVisitEntry = async (visitId, body) =>
+    (await api.patch(`/hub/visits/${visitId}/entry-decision`, body)).data;
 export const loadFacilities = (params, signal) => getData('/admin/facilities', params, signal);
 export const syncFacilities = (facilityType) =>
     postData('/admin/facilities/sync?' + new URLSearchParams({ facilityType }));
@@ -30,7 +32,33 @@ export const loadCertificatePersonalInformation = (id, signal) =>
 export const loadNotifications = (params, signal) => getData('/notifications', params, signal);
 export const markNotificationRead = (notificationId) => api.patch('/notifications/' + notificationId + '/read');
 export const markAllNotificationsRead = () => api.patch('/notifications/read-all');
-export const subscribeNotifications = (options) => openSseStream('/notifications/stream', options);
+export const subscribeNotifications = (options, account) => {
+    const scope = account?.userId != null
+        ? JSON.stringify(['notifications', account.userId, account.role, account.facilityId ?? null])
+        : null;
+    return openSharedSseStream('/notifications/stream', scope, {
+        ...options,
+        // 알림 내용과 인증 토큰은 공유하지 않고 각 탭에서 권한이 적용된 목록을 조회합니다.
+        forwardEvent: ({ event, id }) => ['notification', 'resync'].includes(event) ? { event, id } : null,
+    });
+};
+export const subscribePlateEvents = (facilityId, options) => {
+    const query = facilityId == null ? '' : '?' + new URLSearchParams({ facilityId });
+    const scope = facilityId == null ? null : JSON.stringify(['plate-events', facilityId]);
+    return openSharedSseStream('/hub/plate-events/stream' + query, scope, {
+        ...options,
+        forwardEvent: ({ event, data }) => {
+            if (event !== 'plate-event') return null;
+            try {
+                const { eventId, recognizedAt } = JSON.parse(data);
+                // 지연 저장된 인식도 기존 조회 커서에서 다시 읽도록 최소 정보만 전달합니다.
+                return { event, data: JSON.stringify({ eventId, recognizedAt }) };
+            } catch {
+                return null;
+            }
+        },
+    });
+};
 
 // 기존 스크롤 표와 선택 상자는 페이지 조작 없이 전체 서버 결과를 사용합니다.
 export async function loadAllPages(load, params, signal) {
@@ -82,20 +110,6 @@ export const facilityLabel = (value) =>
     value ??
     '—';
 export const vehicleStatusLabels = { ACTIVE: '등록', SUSPENDED: '정지', CANCELLED: '등록 취소' };
-export const vehicleClassLabels = {
-    TRUCK: '화물차',
-    VAN: '승합차',
-    TRAILER: '트레일러',
-    SPECIAL: '특수차',
-    SEDAN: '승용차',
-    SUV: 'SUV',
-    BUS: '버스',
-    OTHER: '기타',
-};
-export const vehicleClassLabel = (value) => {
-    if (!value) return '—';
-    return vehicleClassLabels[value] ?? vehicleClassLabels[String(value).toUpperCase()] ?? value;
-};
 export const reviewLabels = { PENDING: '확인 필요', IN_PROGRESS: '확인 중', DONE: '조치 완료' };
 export const violationLabels = {
     NO_RECORD: '소독 기록 없음',

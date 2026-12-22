@@ -5,7 +5,6 @@ import {
   ChartNoAxesColumn,
   LayoutGrid,
   LogOut,
-  MapPin,
   Moon,
   ScanLine,
   ShieldCheck,
@@ -29,7 +28,6 @@ const emit = defineEmits(['select-page', 'logout'])
 const { isDark, toggleTheme } = inject('app-theme')
 const icons = {
   truck: Truck,
-  pin: MapPin,
   building: Building2,
   shield: ShieldCheck,
   chart: ChartNoAxesColumn,

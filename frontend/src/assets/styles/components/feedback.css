@@ -30,7 +30,37 @@
     box-shadow: 0 12px 32px rgb(20 28 38 / 18%);
 }
 
-.app-theme .el-message,
+/* 두 종류의 알림을 헤더 아래 5px 간격으로 쌓고, 닫힌 알림의 자리는 다음 알림이 채웁니다. */
+.feedback-stack {
+    position: fixed;
+    z-index: 9999;
+    inset-block-start: var(--feedback-top, 16px);
+    inset-inline-end: 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 5px;
+    inline-size: max-content;
+    max-inline-size: calc(100vw - 32px);
+    max-block-size: calc(100dvh - var(--feedback-top, 16px) - 16px);
+    overflow: auto;
+}
+
+.feedback-stack:empty {
+    display: none;
+}
+
+/* Element Plus의 개별 고정 좌표를 해제해 목록의 순서와 카드 높이에 따라 배치합니다. */
+.feedback-stack > .el-notification {
+    position: relative;
+    inset: auto !important;
+    flex-shrink: 0;
+    max-inline-size: 100%;
+    transform: none;
+    transition-property: opacity;
+}
+
+/* 작업 토스트와 SSE 알림이 같은 카드 컴포넌트의 테마 색상을 공유합니다. */
 .app-theme .el-notification {
     max-inline-size: calc(100vw - 2rem);
     overflow-wrap: anywhere;
@@ -42,35 +72,19 @@
     --el-text-color-secondary: var(--auth-muted);
     --el-text-color-placeholder: var(--auth-muted);
     --el-color-success: var(--status-normal);
-    --el-color-success-light-8: var(--auth-border);
-    --el-color-success-light-9: var(--auth-surface);
     --el-color-warning: var(--status-warning);
-    --el-color-warning-light-8: var(--auth-border);
-    --el-color-warning-light-9: var(--auth-surface);
-    --el-color-danger: var(--status-danger);
-    --el-color-danger-light-8: var(--auth-border);
-    --el-color-danger-light-9: var(--auth-surface);
     --el-color-error: var(--status-danger);
-    --el-color-error-light-8: var(--auth-border);
-    --el-color-error-light-9: var(--auth-surface);
     --el-color-info: var(--info-text);
-    --el-color-info-light-8: var(--auth-border);
-    --el-color-info-light-9: var(--auth-surface);
-}
-
-.app-theme .el-message__content {
-    color: var(--auth-label);
 }
 
 /* 인증·작업 안내는 인쇄하는 소독필증에 들어가지 않게 합니다. */
 @media print {
-    .app-theme :is(.el-message, .el-notification, .loading-icon, .loading-modal, .inline-feedback) {
+    .app-theme :is(.el-notification, .loading-icon, .loading-modal, .inline-feedback) {
         display: none;
     }
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .app-theme .el-message,
     .app-theme .el-notification {
         transition: none;
     }

@@ -112,30 +112,6 @@
   padding: 13px;
 }
 
-.vehicle-register__filter-row,
-.vehicle-register__search-row {
-  display: grid;
-  gap: 8px;
-  align-items: center;
-}
-
-.vehicle-register__filter-row {
-  grid-template-columns: auto repeat(6, minmax(0, 1fr));
-}
-
-.vehicle-register__search-row {
-  grid-template-columns: minmax(0, 1fr) auto auto auto;
-}
-
-/* 사용자 조회는 권한, 소속, 검색 항목과 검색어에 맞춰 열 수를 조정합니다. */
-.vehicle-register__filter-row--users {
-  grid-template-columns: auto repeat(3, minmax(0, 1fr));
-}
-
-.vehicle-register__search-row--users {
-  grid-template-columns: minmax(0, 1fr) auto auto;
-}
-
 .vehicle-register__reset {
   min-height: 38px;
   padding: 6px 14px;
@@ -166,49 +142,6 @@
   background: var(--vehicle-panel);
   color: inherit;
   font-size: 14px;
-}
-
-.vehicle-register__plate-search {
-  display: flex;
-  align-items: center;
-  padding-inline-start: 8px;
-  border: 1px solid var(--auth-border);
-  border-radius: 7px;
-}
-
-.vehicle-register__plate-search svg {
-  width: 19px;
-  flex: none;
-  color: var(--auth-muted);
-}
-
-.vehicle-register__plate-search input {
-  border: 0;
-  background: transparent;
-}
-
-/* 돋보기 아이콘과 입력창을 감싼 검색 상자는 바깥 박스 전체에 포커스 테두리를 맞춥니다. */
-.vehicle-register__plate-search:has(input:focus-visible) {
-  border-color: var(--auth-focus);
-  outline: 2px solid var(--auth-focus);
-  outline-offset: -2px;
-}
-
-.vehicle-register__plate-search input:focus-visible {
-  outline: none;
-}
-
-.vehicle-register__dates {
-  display: grid;
-  grid-template-columns: auto minmax(115px, 1fr) auto minmax(115px, 1fr);
-  gap: 6px;
-  align-items: center;
-  font-size: 14px;
-}
-
-/* 차량 등록 조회의 입력값과 등록일 레이블에 출입 이력 조회와 같은 글자 굵기를 사용합니다. */
-.vehicle-register__filters--registration :is(input, select, .vehicle-register__dates) {
-  font-weight: var(--vehicle-filter-weight);
 }
 
 .vehicle-register__submit {
@@ -254,7 +187,6 @@
 }
 
 /* 제목 아이콘과 글자를 같은 줄의 가운데에 맞춥니다. */
-.vehicle-register__filter-title,
 .vehicle-register__results-header h2,
 .vehicle-register__results-header label {
   display: inline-flex;
@@ -276,12 +208,6 @@
   min-height: 32px;
 }
 
-.vehicle-register__filter-title svg {
-  width: 16px;
-  height: 16px;
-  flex: none;
-}
-
 .vehicle-register__results-header svg {
   width: 21px;
   height: 21px;
@@ -299,25 +225,63 @@
   color: inherit;
 }
 
-.vehicle-register__table {
-  overflow-x: auto;
+/* 지도·출입·시설 상세 화면이 공통으로 사용하는 패널 헤더 및 버튼입니다. */
+.gps-panel__header {
+  display: flex;
+  min-height: 46px;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--vehicle-border);
 }
 
-.vehicle-register__table table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 14px;
+.gps-panel__header h2 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.gps-panel__header svg {
+  width: 19px;
+  height: 19px;
+  color: var(--auth-label);
+}
+
+.gps-panel__header small {
+  font-size: 12px;
+  font-weight: 500;
   white-space: nowrap;
 }
 
-.vehicle-register__table :is(th, td) {
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--vehicle-border);
-  text-align: start;
+.gps-panel__button {
+  display: grid;
+  min-width: 31px;
+  min-height: 31px;
+  place-items: center;
+  padding: 3px 5px;
+  border: 1px solid var(--auth-border);
+  border-radius: 7px;
+  background: var(--vehicle-panel);
+  color: inherit;
 }
 
-.vehicle-register__table thead {
-  background: var(--ops-header);
+.gps-panel__button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.gps-panel__button svg {
+  width: 17px;
+  height: 17px;
+}
+
+/* 그리드 안의 권한 변경 버튼은 공통 행 높이보다 커지지 않도록 조정합니다. */
+.admin-user-management .app-data-table .vehicle-register__reset {
+  min-height: 28px;
+  padding-block: 2px;
+  font-size: 13px;
 }
 
 .vehicle-register__badge {
@@ -444,43 +408,26 @@
     align-self: stretch;
   }
 
-  /* ElTable이 고정 헤더와 본문 스크롤을 자체 관리하도록 바깥 래퍼 스크롤을 막고 최소 높이를 확보합니다. */
+  /* ElTable이 남은 카드 높이에서 고정 헤더와 본문 스크롤을 자체 관리합니다. */
   .vehicle-register--fill-results .vehicle-register__results > .vehicle-register__table {
     contain: size;
-    min-block-size: 240px;
+    min-block-size: 220px;
     overflow: hidden;
   }
 }
 
-/* 시·도와 시·군·구를 추가해 조건이 늘었으므로 중간 너비에서는 세 칸씩 줄을 나눕니다. */
+/* 중간 너비에서는 요약 카드를 두 열로 배치하고 상세 패널을 목록 아래로 내립니다. */
 @media (width <= 1080px) {
-  .vehicle-register__filter-row {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .vehicle-register__filter-row h2 {
-    grid-column: 1 / -1;
-  }
-
   .vehicle-register__summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .vehicle-register__body--expanded,
-  .vehicle-register__search-row {
+  .vehicle-register__body--expanded {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 
 @media (width <= 620px) {
-  .vehicle-register__filter-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .vehicle-register__dates {
-    grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
-  }
-
   .vehicle-register__summary article {
     min-height: 74px;
     padding: 7px;

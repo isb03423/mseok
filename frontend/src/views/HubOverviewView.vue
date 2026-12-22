@@ -15,6 +15,7 @@ import {
   Truck,
 } from 'lucide-vue-next'
 import { ElTableColumn } from 'element-plus'
+import { loadDemoPlateCorrection } from '../api/hubPlateDemo.js'
 import { HUB_OVERVIEW } from '../api/hubOverviewDemo.js'
 import ApiQueryStatus from '../components/ApiQueryStatus.vue'
 import AppDataTable from '../components/AppDataTable.vue'
@@ -32,9 +33,12 @@ const props = defineProps({
 const number = new Intl.NumberFormat('ko-KR')
 const equipmentIcons = { pump: Truck, spray: Target, supply: Settings, sensor: ScanLine }
 // 종합현황은 최근 다섯 건을 미리 보여 주고 나머지 기록은 업무 화면에서 확인합니다.
-const recentPreview = computed(() => props.data.recent.slice(0, 5))
-const suspectsPreview = computed(() => props.data.suspects.slice(0, 5))
-// 같은 처리 건수로 전체 차량 수, 도넛 비율, 이행률을 계산해 숫자와 차트가 어긋나지 않게 합니다.
+const recentPreview = computed(() => props.data.recent.slice(0, 5).map((item) => {
+  // 시연의 대표 인식 기록만 정정값을 공유하며 실제 API 응답은 그대로 표시합니다.
+  return props.data === HUB_OVERVIEW && item.recognitionId === 'plate-demo-1'
+    ? { ...item, plate: loadDemoPlateCorrection() || item.plate } : item
+}))
+// 도넛의 비율은 서버 처리 건수로 계산하고, KPI는 서버가 반환한 별도 집계값을 그대로 사용합니다.
 const vehicleCount = computed(() =>
   props.data.processing.reduce((sum, item) => sum + item.count, 0),
 )
@@ -65,7 +69,7 @@ const processingOption = computed(() => ({
 const stats = computed(() => [
   {
     label: '금일 출입 차량',
-    value: props.loading ? '—' : number.format(vehicleCount.value),
+    value: props.loading ? '—' : number.format(props.data.entries ?? vehicleCount.value),
     unit: '대',
     delta: props.data.changes.entries,
     icon: Truck,
@@ -79,7 +83,7 @@ const stats = computed(() => [
   },
   {
     label: '소독 이행률',
-    value: props.loading ? '—' : percent(compliance.value),
+    value: props.loading ? '—' : percent(props.data.complianceRate ?? compliance.value),
     unit: '',
     delta: props.data.changes.compliance,
     icon: ShieldCheck,
@@ -151,7 +155,7 @@ const hourlyOption = computed(() => ({
           <strong>{{ stat.value }}</strong>{{ stat.unit }}
         </div>
         <span class="overview-kpi__icon" aria-hidden="true"><component :is="stat.icon" /></span>
-        <p>{{ data === HUB_OVERVIEW ? '▲ 전일 대비 ' + stat.delta : stat.delta }}</p>
+        <p>{{ stat.delta }}</p>
       </article>
     </div>
 
@@ -206,7 +210,7 @@ const hourlyOption = computed(() => ({
           </button>
         </header>
         <ApiQueryStatus v-if="equipmentQuery" :pending="equipmentQuery.pending.value" :error="equipmentQuery.error.value" @retry="equipmentQuery.retry" />
-        <div class="overview-table hub-table">
+        <div class="app-grid-body overview-table hub-table">
           <AppDataTable
             :data="data.equipment"
             aria-label="소독설비 운영 현황"
@@ -238,21 +242,22 @@ const hourlyOption = computed(() => ({
             출입 이력 <ChevronRight aria-hidden="true" />
           </button>
         </header>
-        <div class="overview-table overview-table--compact hub-table">
+        <div class="app-grid-body overview-table overview-table--compact hub-table">
           <AppDataTable :data="recentPreview" aria-label="최근 차량 소독 이력" empty-text="최근 소독 이력이 없습니다.">
-            <ElTableColumn label="번호" width="33">
+            <!-- 번호 머리글과 상태 배지가 잘리지 않도록 필요한 열 너비를 확보합니다. -->
+            <ElTableColumn label="번호" width="48" align="center">
               <template #default="{ $index }">{{ $index + 1 }}</template>
             </ElTableColumn>
             <!-- 시각이 두 줄로 접혀 이력 카드의 높이가 늘어나지 않도록 필요한 열 폭을 확보합니다. -->
-            <ElTableColumn prop="time" label="출입 시각" min-width="105" class-name="overview-table__date" show-overflow-tooltip />
+            <ElTableColumn prop="time" label="출입일시" min-width="105" class-name="overview-table__date" show-overflow-tooltip />
             <ElTableColumn prop="plate" label="차량번호" min-width="66" show-overflow-tooltip />
             <ElTableColumn prop="kind" label="차량 유형" min-width="66" show-overflow-tooltip />
-            <ElTableColumn label="결과" width="56">
+            <ElTableColumn label="결과" width="80" align="center">
               <template #default="{ row }">
                 <span class="hub-pill hub-tone--normal hub-pill--solid">{{ row.status }}</span>
               </template>
             </ElTableColumn>
-            <ElTableColumn label="소독필증" min-width="61">
+            <ElTableColumn label="소독필증" min-width="82" align="center">
               <template #default="{ row }">
                 <span class="hub-pill" :class="row.certificate === '미발급' ? 'hub-tone--failed' : 'hub-tone--normal'"
                   :title="row.certificateNo || undefined">{{ row.certificate }}</span>
@@ -262,37 +267,8 @@ const hourlyOption = computed(() => ({
         </div>
       </section>
 
-      <section class="overview-card">
-        <header class="overview-card__header">
-          <h2><ShieldCheck aria-hidden="true" />최근 방역 미이행 의심 차량</h2>
-          <button
-            type="button"
-            aria-label="최근 방역 미이행 의심 차량 상세보기"
-            @click="emit('open-section', '방역 미이행 탐지')"
-          >
-            상세보기 <ChevronRight aria-hidden="true" />
-          </button>
-        </header>
-        <div class="overview-table overview-table--compact hub-table">
-          <AppDataTable
-            :data="suspectsPreview"
-            aria-label="최근 방역 미이행 의심 차량"
-            empty-text="최근 방역 미이행 의심 차량이 없습니다."
-          >
-            <ElTableColumn label="번호" width="33">
-              <template #default="{ $index }">{{ $index + 1 }}</template>
-            </ElTableColumn>
-            <ElTableColumn prop="time" label="탐지 시각" min-width="105" class-name="overview-table__date" show-overflow-tooltip />
-            <ElTableColumn prop="plate" label="차량번호" min-width="66" show-overflow-tooltip />
-            <ElTableColumn prop="reason" label="탐지 사유" min-width="108" show-overflow-tooltip />
-            <ElTableColumn label="상태" width="69">
-              <template #default="{ row }">
-                <span class="hub-pill" :class="'hub-tone--' + row.tone">{{ row.status }}</span>
-              </template>
-            </ElTableColumn>
-          </AppDataTable>
-        </div>
-      </section>
+      <!-- 탐지 내역은 숨기고 최근 소독 이력과 같은 행의 빈 카드 외곽을 유지합니다. -->
+      <div class="overview-card hub-overview__placeholder" aria-hidden="true"></div>
     </div>
   </div>
 </template>

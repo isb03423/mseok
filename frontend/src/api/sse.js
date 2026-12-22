@@ -50,6 +50,8 @@ export function openSseStream(
         onOpen,
         onError,
         onAuthError,
+        onNotFound,
+        authenticated = true,
         retryDelays = DEFAULT_RETRY_DELAYS,
         fetchImpl = (...args) => globalThis.fetch(...args),
     } = {},
@@ -83,22 +85,22 @@ export function openSseStream(
 
     async function connect(retriedAuth) {
         if (closed) return;
-        const token = getAccessToken();
-        if (!token) return;
+        const token = authenticated ? getAccessToken() : null;
+        if (authenticated && !token) return;
 
         controller = new AbortController();
         const { signal } = controller;
         const headers = {
             Accept: 'text/event-stream, application/problem+json',
-            Authorization: `Bearer ${token}`,
         };
+        if (token) headers.Authorization = `Bearer ${token}`;
         if (lastEventId) {
             headers['Last-Event-ID'] = lastEventId;
         }
 
         let openedAt;
         try {
-            const response = await fetchImpl(apiUrl(path), {
+            const response = await fetchImpl(authenticated ? apiUrl(path) : path, {
                 method: 'GET',
                 headers,
                 signal,
@@ -107,7 +109,13 @@ export function openSseStream(
 
             if (closed || signal.aborted) return;
 
-            if (response.status === 401) {
+            if (response.status === 404 && onNotFound) {
+                closed = true;
+                onNotFound();
+                return;
+            }
+
+            if (response.status === 401 && authenticated) {
                 if (retriedAuth) {
                     closed = true;
                     onAuthError?.(new Error('SSE authentication expired'));
@@ -151,11 +159,12 @@ export function openSseStream(
             try {
                 while (!closed && !signal.aborted) {
                     const { value, done } = await reader.read();
-                    if (done) break;
+                    if (done || closed || signal.aborted) break;
                     buffer += decoder.decode(value, { stream: true });
                     const parsed = parseSseBuffer(buffer);
                     buffer = parsed.remainder;
                     for (const event of parsed.events) {
+                        if (closed || signal.aborted) break;
                         if (event.id) lastEventId = event.id;
                         onEvent?.(event);
                     }

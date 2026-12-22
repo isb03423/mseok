@@ -1,3 +1,5 @@
+import { loadDemoPlateCorrection } from './hubPlateDemo.js';
+
 // API-11은 소독 완료 저장과 필증 발급을 함께 처리합니다. 아래 자료는 연동 전 시연용 방문 기록입니다.
 
 // 차량번호는 합성 값입니다. 번호의 끝자리는 방문마다 달라 같은 필증이 중복 발급되는 것을 방지하는 데 사용합니다.
@@ -35,7 +37,8 @@ export function createHubDemoCertificateRows() {
     const driver = demoDrivers[index % demoDrivers.length]
     const row = {
       id: 'hub-visit-' + sequence,
-      plate,
+      // 대표 인식에 연결된 필증도 등록된 최신 시연 번호로 표시합니다.
+      plate: sequence === 284 ? loadDemoPlateCorrection() || plate : plate,
       purpose,
       driverName: driver.name,
       driverPhone: driver.phone,

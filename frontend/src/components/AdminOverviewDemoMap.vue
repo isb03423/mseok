@@ -1,33 +1,16 @@
 <script setup>
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 
-// 지도 좌표는 시연용 SVG에서만 쓰는 좌표입니다. 지도의 확대는 이 좌표 전체에 같은 비율로 적용합니다.
-const points = [
-  [91, 46, 0],
-  [113, 56, 1],
-  [132, 41, 0],
-  [152, 56, 0],
-  [100, 78, 0],
-  [121, 89, 1],
-  [147, 80, 1],
-  [169, 79, 0],
-  [85, 99, 1],
-  [104, 119, 1],
-  [133, 113, 0],
-  [159, 110, 1],
-  [186, 104, 0],
-  [77, 125, 0],
-  [93, 151, 0],
-  [122, 147, 0],
-  [154, 142, 1],
-  [177, 154, 0],
-  [102, 175, 0],
-  [139, 174, 1],
-  [161, 174, 0],
-  [78, 191, 1],
-  [113, 204, 0],
-  [144, 196, 0],
-]
+const props = defineProps({ markers: { type: Array, default: () => [] } })
+const emit = defineEmits(['retry'])
+// 지도 SDK 없이도 전달받은 시설 좌표의 대략적인 분포를 보여 줍니다.
+// 개략도는 정밀한 지도 좌표나 시설 접근 경로를 확인하는 용도로 사용하지 않습니다.
+const points = computed(() => props.markers.filter(({ latitude, longitude }) =>
+  latitude >= 33 && latitude <= 39 && longitude >= 124 && longitude <= 132).map((marker) => ({
+  ...marker,
+  x: 72 + (marker.longitude - 124) * 17,
+  y: 28 + (39 - marker.latitude) * 32,
+})))
 const zoom = ref(1)
 function changeZoom(amount) {
   zoom.value = Math.min(2, Math.max(1, Number((zoom.value + amount).toFixed(1))))
@@ -36,7 +19,7 @@ function changeZoom(amount) {
 
 <template>
   <div class="overview-map__demo">
-    <svg viewBox="50 22 168 217" role="img" aria-label="시연용 대한민국 방역시설 분포도">
+    <svg viewBox="50 22 168 217" role="img" aria-label="대한민국 방역시설 분포 개략도">
       <g :transform="`translate(133 120) scale(${zoom}) translate(-133 -120)`">
         <path
           class="overview-map__land"
@@ -47,16 +30,20 @@ function changeZoom(amount) {
           d="M88 68l25 19 18-19 30-3m-47 22-4 27 18 12 24-10 34-7m-76 5-29 12m47 0 2 28-22 16-30-8m52-8 26-13 40 8m-66 5 14 27 30 3m-66-14 2 23-17 13"
         />
         <g
-          v-for="([x, y, kind], index) in points"
-          :key="index"
-          :transform="`translate(${x} ${y})`"
-          :class="kind ? 'overview-map__pin--blue' : 'overview-map__pin--green'"
+          v-for="point in points"
+          :key="point.id"
+          :transform="`translate(${point.x} ${point.y})`"
+          :class="point.tone === 'checkpoint' ? 'overview-map__pin--blue' : 'overview-map__pin--green'"
         >
+          <title>{{ point.title }}</title>
           <path d="M0 5C-1 3-5 0-5-3a5 5 0 1 1 10 0c0 3-4 6-5 8z" />
           <circle cy="-3" r="1.8" fill="white" />
         </g>
       </g>
     </svg>
+    <button type="button" class="kakao-map__notice overview-map__fallback-note" @click="emit('retry')">
+      개략도 · 지도 다시 연결
+    </button>
     <div class="kakao-map__zoom overview-map__zoom">
       <button
         type="button"

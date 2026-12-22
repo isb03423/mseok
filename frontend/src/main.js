@@ -7,7 +7,6 @@ import 'virtual:uno.css'
 import './assets/styles/main.css'
 // 화면에서 사용하는 Element Plus 컴포넌트 스타일만 선택해 로드하고 앱 테마 변수로 덮어씁니다.
 import 'element-plus/theme-chalk/base.css';
-import 'element-plus/theme-chalk/el-message.css';
 import 'element-plus/theme-chalk/el-notification.css';
 import 'element-plus/theme-chalk/el-overlay.css';
 import 'element-plus/theme-chalk/el-dialog.css';
@@ -26,8 +25,6 @@ import './assets/styles/components/admin-overview.css'
 import './assets/styles/components/admin-vehicle-registration.css'
 // 출입 이력은 차량 조회의 공통 카드 스타일을 사용한 뒤 전용 배치를 적용합니다.
 import './assets/styles/components/admin-vehicle-visits.css'
-// GPS 관제는 기존 차량 카드 위에 지도와 목록, 차트 배치를 추가합니다.
-import './assets/styles/components/admin-gps-monitoring.css'
 // 거점 종합현황은 공통 카드와 차트를 공유하고 두 열 배치와 상태색을 추가합니다.
 import './assets/styles/components/hub-overview.css'
 // 이동 경로 조회는 공통 카드 스타일 뒤에 선택 조건과 지도 배치을 추가합니다.
