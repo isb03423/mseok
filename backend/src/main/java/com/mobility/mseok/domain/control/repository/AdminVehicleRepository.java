@@ -262,6 +262,7 @@ public class AdminVehicleRepository {
         params.addValue("limit", size);
         params.addValue("offset", offset);
 
+        // 출입 이력 조회와 동일하게 해당 방문에서 발급한 필증을 우선 표시한다.
         String sql = """
                 SELECT ve.entry_id,
                        ve.attempted_at,
@@ -269,14 +270,11 @@ public class AdminVehicleRepository {
                        f.facility_type,
                        ve.judgment,
                        ve.judgment_reason,
-                       COALESCE(ve.disinfection_id, di.disinfection_id) AS disinfection_id,
-                       CASE WHEN ve.disinfection_id IS NOT NULL THEN de.certificate_no
-                            ELSE di.certificate_no END AS certificate_no
+                       COALESCE(di.disinfection_id, de.disinfection_id) AS disinfection_id,
+                       COALESCE(di.certificate_no, de.certificate_no) AS certificate_no
                 FROM vehicle_entry ve
                 JOIN facility f ON f.facility_id = ve.facility_id
-                LEFT JOIN disinfection de ON de.disinfection_id = ve.disinfection_id
-                LEFT JOIN disinfection di ON di.entry_id = ve.entry_id
-                """ + where + """
+                """ + VisitRepository.ISSUED_CERTIFICATE_JOIN + VisitRepository.JUDGMENT_CERTIFICATE_JOIN + where + """
                  ORDER BY ve.attempted_at DESC, ve.entry_id DESC
                 LIMIT :limit OFFSET :offset
                 """;
