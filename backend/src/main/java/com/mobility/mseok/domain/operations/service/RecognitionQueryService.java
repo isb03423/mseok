@@ -18,15 +18,29 @@ import lombok.RequiredArgsConstructor;
 @Transactional(readOnly = true)
 public class RecognitionQueryService {
 
+    // 확정되지 않은 인식 번호는 등록 여부만 조회하고 출입 기록의 차량 연결은 정정 단계에서 확정한다.
+    static final String CANDIDATE_REGISTRATION_COLUMN = """
+            CASE WHEN e.plate_no IS NULL AND r.result <> 'SUCCESS' AND r.recognized_plate IS NOT NULL THEN
+                EXISTS (SELECT 1 FROM vehicle candidate WHERE candidate.plate_no = r.recognized_plate
+                    AND candidate.status = 'ACTIVE' AND candidate.registered_at <= r.recognized_at)
+            END AS "candidateRegistered",
+            """;
+
     private static final String EVENT_COLUMNS = """
             SELECT r.recognition_id AS "eventId", r.recognition_id AS "recognitionId",
                 r.recognized_at AS "recognizedAt",
                 coalesce(original.corrected_plate, e.plate_no, r.recognized_plate) AS "plateNumber",
                 r.result AS "recognitionStatus",
-                r.confidence, coalesce(v.vehicle_type, p.vehicle_type) AS "vehicleCategory",
-                coalesce(p.driver_name, u.user_name) AS driver_name,
-                coalesce(p.driver_phone, u.phone) AS driver_phone,
+                r.detection_confidence AS "detectionConfidence", r.ocr_confidence AS "ocrConfidence",
+                coalesce(v.vehicle_type, d.vehicle_type) AS "vehicleCategory",
+                coalesce(d.driver_name, u.user_name) AS driver_name,
+                coalesce(d.driver_phone, u.phone) AS driver_phone,
                 e.vehicle_id IS NOT NULL AS registered,
+            """ + CANDIDATE_REGISTRATION_COLUMN + """
+                e.entry_id AS "visitId", e.judgment, e.judgment_reason AS "judgmentReason",
+                e.gate_command AS "gateCommand", e.entry_result AS "entryResult",
+                e.manual_decision AS "manualDecision", e.visit_purpose AS "visitPurpose",
+                e.manual_decision_reason AS "manualDecisionReason", e.violation_type AS "violationType",
                 CASE WHEN r.image_path LIKE 'https://%' THEN r.image_path END AS "snapshotUrl"
             """;
 
@@ -38,7 +52,7 @@ public class RecognitionQueryService {
             LEFT JOIN vehicle_entry e ON e.recognition_id = original.recognition_id
             LEFT JOIN vehicle v ON v.vehicle_id = e.vehicle_id
             LEFT JOIN user_account u ON u.user_id = v.owner_user_id
-            LEFT JOIN visit_disinfection_draft p ON p.entry_id = e.entry_id
+            LEFT JOIN disinfection d ON d.entry_id = e.entry_id
             """;
 
     private final OperationRepository db;
@@ -52,7 +66,6 @@ public class RecognitionQueryService {
         params.put("afterEvent", afterEventId == null ? Long.MAX_VALUE : afterEventId);
         var events = db.list(EVENT_COLUMNS + JOINS + """
                 WHERE r.facility_id = coalesce(:facility, r.facility_id)
-                    AND coalesce(original.corrected_plate, e.plate_no, r.recognized_plate) IS NOT NULL
                     AND (CAST(:camera AS text) IS NULL OR r.camera_code = :camera)
                     AND (r.recognized_at > :since
                         OR (r.recognized_at = :since AND r.recognition_id > :afterEvent))
@@ -85,14 +98,19 @@ public class RecognitionQueryService {
                     r.recognized_plate AS "recognizedPlate", original.corrected_plate AS "correctedPlate",
                     coalesce(original.corrected_plate, e.plate_no, r.recognized_plate) AS "plateNumber",
                     e.vehicle_id IS NOT NULL AS registered,
-                    r.confidence, r.result, CASE WHEN r.image_path LIKE 'https://%' THEN r.image_path END AS "imageUrl",
-                    coalesce(v.vehicle_type, p.vehicle_type) AS "vehicleCategory",
-                    coalesce(p.driver_name, u.user_name) AS driver_name,
-                    coalesce(p.driver_phone, u.phone) AS driver_phone,
-                    coalesce(p.route_from, plan.route_from) AS "routeFrom",
-                    coalesce(p.route_to, plan.route_to) AS "routeTo",
-                    e.entry_id AS "visitId", p.issued_disinfection_id AS "certificateId",
-                    p.entry_id IS NOT NULL AS "hasVisitDraft"
+                """ + CANDIDATE_REGISTRATION_COLUMN + """
+                    e.judgment, e.judgment_reason AS "judgmentReason", e.gate_command AS "gateCommand",
+                    e.entry_result AS "entryResult", e.manual_decision AS "manualDecision",
+                    e.visit_purpose AS "visitPurpose", e.manual_decision_reason AS "manualDecisionReason",
+                    e.violation_type AS "violationType",
+                    r.detection_confidence AS "detectionConfidence", r.ocr_confidence AS "ocrConfidence",
+                    r.result, CASE WHEN r.image_path LIKE 'https://%' THEN r.image_path END AS "imageUrl",
+                    coalesce(v.vehicle_type, d.vehicle_type) AS "vehicleCategory",
+                    coalesce(d.driver_name, u.user_name) AS driver_name,
+                    coalesce(d.driver_phone, u.phone) AS driver_phone,
+                    coalesce(d.route_from, plan.route_from) AS "routeFrom",
+                    coalesce(d.route_to, plan.route_to) AS "routeTo",
+                    e.entry_id AS "visitId", d.disinfection_id AS "certificateId"
                 """ + JOINS + """
                 LEFT JOIN LATERAL (
                     SELECT route_from, route_to FROM driver_travel_plan tp

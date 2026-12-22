@@ -4,8 +4,6 @@ package com.mobility.mseok.domain.operations.dto;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 
-import com.mobility.mseok.domain.vehicle.enums.VehicleType;
-
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
@@ -37,7 +35,9 @@ public final class OperationRequests {
 
     public record PlateEvent(@NotNull @Positive Long facilityId, @NotBlank @Size(max = 30) String cameraCode,
             @NotNull OffsetDateTime detectedAt, @NotNull RecognitionResult recognitionResult,
-            @Size(max = 20) String plateNumber, @DecimalMin("0") @DecimalMax("1") BigDecimal confidence,
+            @Size(max = 20) String plateNumber,
+            @DecimalMin("0") @DecimalMax("1") BigDecimal detectionConfidence,
+            @DecimalMin("0") @DecimalMax("1") BigDecimal ocrConfidence,
             @Size(max = 255) String imagePath, @NotBlank @Size(max = 100) String eventKey) {
     }
 
@@ -45,23 +45,30 @@ public final class OperationRequests {
             @NotNull OffsetDateTime occurredAt) {
     }
 
-    public record VisitCreate(@NotNull @Positive Long facilityId, @Positive Long recognitionId,
-            @NotBlank @Size(max = 20) String plateNumber,
-            @Size(max = 50) String driverName, @Size(max = 20) String driverPhone, VehicleType vehicleType,
-            @Size(max = 100) String speciesOrCargo, OffsetDateTime disinfectedAt, @Size(max = 100) String routeFrom,
-            @Size(max = 100) String routeTo, @Size(max = 255) String disinfectionNote,
-            @Size(max = 50) String disinfectionZoneType, @Size(max = 50) String regionName) {
+    public enum ManualDecision {
+        APPROVED,
+        REJECTED
     }
 
-    public record VisitUpdate(@Size(max = 20) String plateNumber, @Size(max = 50) String driverName,
-            @Size(max = 20) String driverPhone, @Size(max = 100) String speciesOrCargo,
-            @Size(max = 100) String routeFrom, @Size(max = 100) String routeTo,
-            @Size(max = 255) String disinfectionNote, @Size(max = 50) String disinfectionZoneType,
-            @Size(max = 50) String regionName) {
+    public record VisitCreate(@Positive Long facilityId, @Positive Long recognitionId,
+            @NotBlank @Size(max = 20) String plateNumber) {
     }
 
-    public record Completion(@NotNull OffsetDateTime completedAt, @Size(max = 255) String disinfectionNote,
-            @Size(max = 100) String routeFrom, @Size(max = 100) String routeTo,
+    public record PlateCorrection(@NotBlank @Size(max = 20) String plateNumber) {
+    }
+
+    public record EntryDecision(@NotNull ManualDecision decision,
+            @Size(max = 255) String visitPurpose, @NotBlank @Size(max = 255) String reason) {
+    }
+
+    public record Completion(@NotNull OffsetDateTime completedAt,
+            @Size(max = 20) String plateNumber,
+            @Size(max = 50) String driverName,
+            @Size(max = 20) String driverPhone,
+            @Size(max = 100) String vehicleType,
+            @Size(max = 100) String routeFrom,
+            @Size(max = 100) String routeTo,
+            @Size(max = 255) String disinfectionNote,
             @Size(max = 100) String idempotencyKey) {
     }
 

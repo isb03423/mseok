@@ -66,25 +66,12 @@ public class AdminVehicleRepository {
                 rs.getLong("needs_check_count")));
     }
 
-    public List<String> findVehicleClasses(Long scopeFacilityId) {
-        MapSqlParameterSource params = new MapSqlParameterSource();
-        StringBuilder sql = new StringBuilder("""
-                SELECT DISTINCT v.vehicle_class
-                FROM vehicle v
-                WHERE v.vehicle_class IS NOT NULL AND btrim(v.vehicle_class) <> ''
-                """);
-        // 차종 선택지의 조회 범위도 차량 목록과 일치시킨다.
-        appendVehicleScope(sql, params, scopeFacilityId);
-        sql.append(" ORDER BY v.vehicle_class");
-        return jdbc.queryForList(sql.toString(), params, String.class);
-    }
-
-    public long countVehicles(Long scopeFacilityId, String region, String vehicleClass, String vehicleType,
+    public long countVehicles(Long scopeFacilityId, String region, String vehicleType,
             String status,
             Boolean gpsEquipped, String plateNumber, ControlSupport.TimeRange registeredRange) {
         MapSqlParameterSource params = new MapSqlParameterSource();
         String where = buildVehicleWhere(
-                params, scopeFacilityId, region, vehicleClass, vehicleType, status, gpsEquipped, plateNumber,
+                params, scopeFacilityId, region, vehicleType, status, gpsEquipped, plateNumber,
                 registeredRange);
         String sql = """
                 SELECT COUNT(*)
@@ -95,13 +82,13 @@ public class AdminVehicleRepository {
         return count == null ? 0L : count;
     }
 
-    public List<AdminVehicleListResponse.Item> findVehicles(Long scopeFacilityId, String region, String vehicleClass,
+    public List<AdminVehicleListResponse.Item> findVehicles(Long scopeFacilityId, String region,
             String vehicleType,
             String status, Boolean gpsEquipped, String plateNumber, ControlSupport.TimeRange registeredRange,
             String orderByClause, long offset, int size) {
         MapSqlParameterSource params = new MapSqlParameterSource();
         String where = buildVehicleWhere(
-                params, scopeFacilityId, region, vehicleClass, vehicleType, status, gpsEquipped, plateNumber,
+                params, scopeFacilityId, region, vehicleType, status, gpsEquipped, plateNumber,
                 registeredRange);
         params.addValue("limit", size);
         params.addValue("offset", offset);
@@ -110,7 +97,6 @@ public class AdminVehicleRepository {
                 SELECT v.vehicle_id,
                        v.plate_no,
                        v.vehicle_type,
-                       v.vehicle_class,
                        f.region,
                        EXISTS (
                            SELECT 1 FROM gps_track gt
@@ -125,7 +111,6 @@ public class AdminVehicleRepository {
         return jdbc.query(sql, params, (rs, rowNum) -> new AdminVehicleListResponse.Item(
                 rs.getLong("vehicle_id"),
                 rs.getString("plate_no"),
-                rs.getString("vehicle_class"),
                 rs.getString("vehicle_type"),
                 rs.getString("region"),
                 rs.getBoolean("gps_equipped"),
@@ -139,7 +124,6 @@ public class AdminVehicleRepository {
                        v.plate_no,
                        v.status,
                        v.vehicle_type,
-                       v.vehicle_class,
                        v.home_facility_id,
                        f.region,
                        v.registered_at,
@@ -162,7 +146,6 @@ public class AdminVehicleRepository {
                         rs.getLong("vehicle_id"),
                         rs.getString("plate_no"),
                         rs.getString("status"),
-                        rs.getString("vehicle_class"),
                         rs.getString("vehicle_type"),
                         ControlSupport.getNullableLong(rs, "home_facility_id"),
                         rs.getString("region"),
@@ -286,12 +269,13 @@ public class AdminVehicleRepository {
                        f.facility_type,
                        ve.judgment,
                        ve.judgment_reason,
-                       COALESCE(ve.disinfection_id, vdd.issued_disinfection_id) AS disinfection_id,
-                       d.certificate_no
+                       COALESCE(ve.disinfection_id, di.disinfection_id) AS disinfection_id,
+                       CASE WHEN ve.disinfection_id IS NOT NULL THEN de.certificate_no
+                            ELSE di.certificate_no END AS certificate_no
                 FROM vehicle_entry ve
                 JOIN facility f ON f.facility_id = ve.facility_id
-                LEFT JOIN visit_disinfection_draft vdd ON vdd.entry_id = ve.entry_id
-                LEFT JOIN disinfection d ON d.disinfection_id = COALESCE(ve.disinfection_id, vdd.issued_disinfection_id)
+                LEFT JOIN disinfection de ON de.disinfection_id = ve.disinfection_id
+                LEFT JOIN disinfection di ON di.entry_id = ve.entry_id
                 """ + where + """
                  ORDER BY ve.attempted_at DESC, ve.entry_id DESC
                 LIMIT :limit OFFSET :offset
@@ -309,17 +293,13 @@ public class AdminVehicleRepository {
     }
 
     private String buildVehicleWhere(MapSqlParameterSource params, Long scopeFacilityId, String region,
-            String vehicleClass, String vehicleType, String status, Boolean gpsEquipped, String plateNumber,
+            String vehicleType, String status, Boolean gpsEquipped, String plateNumber,
             ControlSupport.TimeRange registeredRange) {
         StringBuilder where = new StringBuilder("WHERE 1 = 1");
         appendVehicleScope(where, params, scopeFacilityId);
         if (region != null) {
             where.append(" AND f.region ILIKE ANY (ARRAY[:regionPatterns])");
             params.addValue("regionPatterns", ControlSupport.regionPatterns(region));
-        }
-        if (vehicleClass != null) {
-            where.append(" AND v.vehicle_class = :vehicleClass");
-            params.addValue("vehicleClass", vehicleClass);
         }
         if (vehicleType != null) {
             where.append(" AND v.vehicle_type = :vehicleType");
@@ -397,7 +377,6 @@ public class AdminVehicleRepository {
             long vehicleId,
             String plateNo,
             String status,
-            String vehicleClass,
             String vehicleType,
             Long homeFacilityId,
             String region,

@@ -39,10 +39,9 @@ public class AdminAnalyticsRepository {
                 FROM vehicle_entry ve
                 """ + VisitRepository.RECOGNIZED_PLATE_JOIN + """
                 JOIN facility f ON f.facility_id = ve.facility_id
-                WHERE ve.judgment <> 'FULFILLED'
-                  AND ve.review_status <> 'NONE'
-                  AND ve.attempted_at >= :todayStart
-                  AND ve.attempted_at < :tomorrowStart
+                WHERE ve.violation_type IS NOT NULL
+                  AND ve.violation_detected_at >= :todayStart
+                  AND ve.violation_detected_at < :tomorrowStart
                 """);
         if (region != null) {
             todaySql.append(" AND f.region ILIKE :regionPattern ESCAPE '\\'");
@@ -72,15 +71,15 @@ public class AdminAnalyticsRepository {
         MapSqlParameterSource params = new MapSqlParameterSource();
         String where = buildViolationRangeWhere(params, timeRange, region);
         String sql = """
-                SELECT ve.judgment_reason, COUNT(*) AS cnt
+                SELECT ve.violation_type, COUNT(*) AS cnt
                 FROM vehicle_entry ve
                 """ + VisitRepository.RECOGNIZED_PLATE_JOIN + """
                 JOIN facility f ON f.facility_id = ve.facility_id
-                """ + where + " GROUP BY ve.judgment_reason";
+                """ + where + " GROUP BY ve.violation_type";
 
         Map<String, Long> result = new HashMap<>();
         jdbc.query(sql, params, rs -> {
-            result.put(rs.getString("judgment_reason"), rs.getLong("cnt"));
+            result.put(rs.getString("violation_type"), rs.getLong("cnt"));
         });
         return result;
     }
@@ -90,16 +89,20 @@ public class AdminAnalyticsRepository {
                 .addValue("startAt", start, Types.TIMESTAMP_WITH_TIMEZONE)
                 .addValue("endAt", end, Types.TIMESTAMP_WITH_TIMEZONE);
         StringBuilder sql = new StringBuilder("""
-                SELECT COUNT(*) AS total_count,
-                       COUNT(*) FILTER (WHERE ve.judgment = 'FULFILLED') AS fulfilled_count,
-                       COUNT(*) FILTER (WHERE ve.judgment = 'UNFULFILLED') AS unfulfilled_count,
-                       COUNT(*) FILTER (WHERE ve.judgment = 'NEEDS_CHECK') AS needs_check_count,
-                       COUNT(*) FILTER (WHERE ve.judgment <> 'FULFILLED') AS suspected_count
+                SELECT COUNT(*) FILTER (WHERE ve.attempted_at >= :startAt AND ve.attempted_at < :endAt) AS total_count,
+                       COUNT(*) FILTER (WHERE ve.attempted_at >= :startAt AND ve.attempted_at < :endAt
+                           AND ve.judgment = 'FULFILLED') AS fulfilled_count,
+                       COUNT(*) FILTER (WHERE ve.attempted_at >= :startAt AND ve.attempted_at < :endAt
+                           AND ve.judgment = 'UNFULFILLED') AS unfulfilled_count,
+                       COUNT(*) FILTER (WHERE ve.attempted_at >= :startAt AND ve.attempted_at < :endAt
+                           AND ve.judgment = 'NEEDS_CHECK') AS needs_check_count,
+                       COUNT(*) FILTER (WHERE ve.violation_detected_at >= :startAt
+                           AND ve.violation_detected_at < :endAt) AS suspected_count
                 FROM vehicle_entry ve
                 """ + VisitRepository.RECOGNIZED_PLATE_JOIN + """
                 JOIN facility f ON f.facility_id = ve.facility_id
-                WHERE ve.attempted_at >= :startAt
-                  AND ve.attempted_at < :endAt
+                WHERE (ve.attempted_at >= :startAt AND ve.attempted_at < :endAt
+                    OR ve.violation_detected_at >= :startAt AND ve.violation_detected_at < :endAt)
                 """);
         if (region != null) {
             sql.append(" AND f.region ILIKE :regionPattern ESCAPE '\\'");
@@ -379,7 +382,7 @@ public class AdminAnalyticsRepository {
                 SELECT ve.entry_id,
                        ve.attempted_at,
                        COALESCE(pr.corrected_plate, ve.plate_no, pr.recognized_plate) AS plate_no,
-                       COALESCE(v.vehicle_type, vdd.vehicle_type) AS vehicle_type,
+                       COALESCE(v.vehicle_type, di.vehicle_type) AS vehicle_type,
                        f.facility_name,
                        f.facility_type,
                        ve.judgment
@@ -387,7 +390,7 @@ public class AdminAnalyticsRepository {
                 """ + VisitRepository.RECOGNIZED_PLATE_JOIN + """
                 JOIN facility f ON f.facility_id = ve.facility_id
                 LEFT JOIN vehicle v ON v.vehicle_id = ve.vehicle_id
-                LEFT JOIN visit_disinfection_draft vdd ON vdd.entry_id = ve.entry_id
+                LEFT JOIN disinfection di ON di.entry_id = ve.entry_id
                 WHERE 1 = 1
                 """);
         if (region != null) {
@@ -441,13 +444,15 @@ public class AdminAnalyticsRepository {
     private String buildViolationRangeWhere(MapSqlParameterSource params, ControlSupport.TimeRange timeRange,
             String region) {
         StringBuilder where = new StringBuilder(
-                "WHERE ve.judgment <> 'FULFILLED' AND ve.review_status <> 'NONE'");
+                "WHERE ve.violation_type IS NOT NULL");
         if (timeRange.start() != null) {
-            where.append(" AND ve.attempted_at >= :fromAt");
+            where.append(" AND ve.violation_detected_at >= :fromAt");
             params.addValue("fromAt", timeRange.start(), Types.TIMESTAMP_WITH_TIMEZONE);
         }
         if (timeRange.end() != null) {
-            where.append(timeRange.endExclusive() ? " AND ve.attempted_at < :toAt" : " AND ve.attempted_at <= :toAt");
+            where.append(timeRange.endExclusive()
+                    ? " AND ve.violation_detected_at < :toAt"
+                    : " AND ve.violation_detected_at <= :toAt");
             params.addValue("toAt", timeRange.end(), Types.TIMESTAMP_WITH_TIMEZONE);
         }
         if (region != null) {

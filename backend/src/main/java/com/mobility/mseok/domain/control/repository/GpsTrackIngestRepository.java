@@ -47,8 +47,9 @@ public class GpsTrackIngestRepository {
 
     public GpsTrackIngestResponse insert(Map<String, Object> params, BigDecimal speedKmh) {
         return jdbc.sql("""
-                INSERT INTO gps_track (vehicle_id, latitude, longitude, recorded_at, received_at, speed_kmh, source)
-                VALUES (:vehicleId, :latitude, :longitude, :recordedAt, :receivedAt, :speedKmh, 'DEVICE')
+                INSERT INTO gps_track (vehicle_id, latitude, longitude, recorded_at, received_at, speed_kmh, source,
+                    trip_scoped)
+                VALUES (:vehicleId, :latitude, :longitude, :recordedAt, :receivedAt, :speedKmh, 'DEVICE', TRUE)
                 RETURNING track_id, vehicle_id, latitude, longitude, recorded_at, received_at, speed_kmh, source
                 """).params(params).param("speedKmh", speedKmh, Types.NUMERIC)
                 .query(GpsTrackIngestRepository::mapReading).single();

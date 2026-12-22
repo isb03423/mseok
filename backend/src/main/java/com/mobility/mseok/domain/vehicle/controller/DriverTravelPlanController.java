@@ -2,6 +2,9 @@ package com.mobility.mseok.domain.vehicle.controller;
 
 import java.util.List;
 
+import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -11,10 +14,14 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import com.mobility.mseok.domain.control.dto.GpsTrackIngestRequest;
+import com.mobility.mseok.domain.control.dto.GpsTrackIngestResponse;
 import com.mobility.mseok.domain.vehicle.dto.TravelPlanRequest;
 import com.mobility.mseok.domain.vehicle.dto.TravelPlanResponse;
 import com.mobility.mseok.domain.vehicle.service.DriverTravelPlanService;
+import com.mobility.mseok.domain.vehicle.service.DriverTravelPlanStream;
 import com.mobility.mseok.global.response.ApiResponse;
 import com.mobility.mseok.global.security.JwtTokenProvider;
 
@@ -31,6 +38,16 @@ import lombok.RequiredArgsConstructor;
 public class DriverTravelPlanController {
 
     private final DriverTravelPlanService service;
+    private final DriverTravelPlanStream stream;
+
+    @Operation(summary = "본인 차량의 운행 상태 변경 구독(SSE)")
+    @GetMapping(value = "/travel-plans/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public ResponseEntity<SseEmitter> streamPlans(@AuthenticationPrincipal Jwt jwt) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noCache().noTransform())
+                .header("X-Accel-Buffering", "no")
+                .body(stream.subscribe(JwtTokenProvider.extractUserId(jwt), jwt.getExpiresAt()));
+    }
 
     @Operation(summary = "본인 차량의 현재 운행 경로 목록")
     @GetMapping("/travel-plans")
@@ -38,11 +55,24 @@ public class DriverTravelPlanController {
         return ApiResponse.success(service.activePlans(JwtTokenProvider.extractUserId(jwt)));
     }
 
-    @Operation(summary = "출발지·목적지 등록 및 운행 시작")
+    @Operation(summary = "본인 차량의 현재 또는 마지막 운행 상태")
+    @GetMapping("/vehicles/{vehicleId}/travel-plan")
+    public ApiResponse<TravelPlanResponse> current(@AuthenticationPrincipal Jwt jwt, @PathVariable long vehicleId) {
+        return ApiResponse.success(service.current(JwtTokenProvider.extractUserId(jwt), vehicleId));
+    }
+
+    @Operation(summary = "운행 시작 (출발지·목적지 입력은 선택)")
     @PostMapping("/vehicles/{vehicleId}/travel-plan")
     public ApiResponse<TravelPlanResponse> start(@AuthenticationPrincipal Jwt jwt, @PathVariable long vehicleId,
-            @Valid @RequestBody TravelPlanRequest request) {
+            @Valid @RequestBody(required = false) TravelPlanRequest request) {
         return ApiResponse.success(service.start(JwtTokenProvider.extractUserId(jwt), vehicleId, request));
+    }
+
+    @Operation(summary = "운행 중인 본인 차량의 브라우저 GPS 위치 등록")
+    @PostMapping("/travel-plans/{planId}/gps-tracks")
+    public ApiResponse<GpsTrackIngestResponse> recordGps(@AuthenticationPrincipal Jwt jwt, @PathVariable long planId,
+            @Valid @RequestBody GpsTrackIngestRequest request) {
+        return ApiResponse.success(service.recordGps(JwtTokenProvider.extractUserId(jwt), planId, request));
     }
 
     @Operation(summary = "이동경로 운행 종료")

@@ -35,7 +35,6 @@ public class AdminVehicleController {
     public ApiResponse<AdminVehicleListResponse> getVehicles(
             @AuthenticationPrincipal Jwt jwt,
             @RequestParam(required = false) String region,
-            @RequestParam(required = false) String vehicleClass,
             @RequestParam(required = false) String vehicleType,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) Boolean gpsEquipped,
@@ -47,7 +46,7 @@ public class AdminVehicleController {
             @RequestParam(defaultValue = "20") int size) {
         FacilityAccess.Scope scope = facilityAccess.resolve(jwt);
         return ApiResponse.success(vehicleService.getVehicles(
-                scope, region, vehicleClass, vehicleType, status, gpsEquipped,
+                scope, region, vehicleType, status, gpsEquipped,
                 plateNumber, registeredFrom, registeredTo, sort, page, size));
     }
 

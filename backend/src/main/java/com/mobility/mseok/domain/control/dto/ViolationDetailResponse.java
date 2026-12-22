@@ -10,7 +10,6 @@ public record ViolationDetailResponse(
         long violationId,
         String plateNumber,
         String status,
-        String vehicleCategory,
         String vehicleType,
         boolean registered,
         OffsetDateTime latestDisinfectionAt,

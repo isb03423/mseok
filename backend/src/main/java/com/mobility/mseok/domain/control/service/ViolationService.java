@@ -104,14 +104,13 @@ public class ViolationService {
         return new ViolationDetailResponse(
                 header.entryId(),
                 header.displayPlateNo(),
-                header.judgment(),
-                header.vehicleClass(),
+                "NO_RECORD".equals(header.violationType()) ? "UNFULFILLED" : "NEEDS_CHECK",
                 header.vehicleType(),
                 header.registered(),
                 latestDisinfection.map(ViolationRepository.LatestDisinfectionInfo::completedAt).orElse(null),
                 certificateStatus,
                 entryRecord,
-                header.judgmentReason(),
+                header.violationType(),
                 actions);
     }
 

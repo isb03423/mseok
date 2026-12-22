@@ -11,8 +11,7 @@ import com.mobility.mseok.global.response.PageInfo;
 public record AdminVehicleListResponse(
         Summary summary,
         List<Item> items,
-        PageInfo pageInfo,
-        List<String> availableVehicleClasses) {
+        PageInfo pageInfo) {
 
     public record Summary(
             long totalCount,
@@ -27,7 +26,6 @@ public record AdminVehicleListResponse(
     public record Item(
             long vehicleId,
             String plateNumber,
-            String vehicleClass,
             String vehicleType,
             String region,
             boolean gpsEquipped,

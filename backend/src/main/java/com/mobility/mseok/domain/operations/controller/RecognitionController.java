@@ -5,6 +5,9 @@ import java.time.OffsetDateTime;
 import java.util.Map;
 
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -13,8 +16,10 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import com.mobility.mseok.domain.operations.service.FieldServiceClient;
+import com.mobility.mseok.domain.operations.service.PlateEventStream;
 import com.mobility.mseok.domain.operations.service.RecognitionQueryService;
 import com.mobility.mseok.global.exception.BusinessException;
 import com.mobility.mseok.global.exception.ErrorCode;
@@ -35,8 +40,20 @@ public class RecognitionController {
     private final RecognitionQueryService recognitions;
     private final FacilityAccess access;
     private final FieldServiceClient field;
+    private final PlateEventStream plateEventStream;
 
-    @Operation(summary = "번호판 인식 이벤트 조회 (HUB-04)", description = "인식 시각과 이벤트 ID를 기준으로 미인식 기록을 제외한 다음 이벤트를 조회합니다.")
+    @Operation(summary = "번호판 인식 이벤트 갱신 구독(SSE)")
+    @GetMapping(value = "/plate-events/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public ResponseEntity<SseEmitter> stream(@AuthenticationPrincipal Jwt jwt,
+            @RequestParam(required = false) Long facilityId) {
+        Long facility = access.resolve(jwt).restrict(facilityId);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noCache().noTransform())
+                .header("X-Accel-Buffering", "no")
+                .body(plateEventStream.subscribe(facility, jwt.getExpiresAt()));
+    }
+
+    @Operation(summary = "번호판 인식 이벤트 조회 (HUB-04)", description = "인식 시각과 이벤트 ID를 기준으로 인식 실패를 포함한 다음 이벤트를 조회합니다.")
     @GetMapping("/plate-events")
     public ApiResponse<Map<String, Object>> events(@AuthenticationPrincipal Jwt jwt,
             @RequestParam(required = false) Long facilityId, @RequestParam(required = false) String cameraId,

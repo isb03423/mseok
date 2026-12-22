@@ -10,7 +10,7 @@ Java 21과 PostgreSQL을 사용합니다. `.env.example`을 `.env`로 복사해 
 | `JWT_SECRET` | Base64로 인코딩한 32바이트 이상의 서명 키 |
 | `JWT_ACCESS_TOKEN_EXPIRATION`, `JWT_REFRESH_TOKEN_EXPIRATION` | 토큰 만료 시간(기본 `30m`, `14d`) |
 | `GPS_API_KEY` | GPS 수집 API 전용 키 |
-| `CORS_ALLOWED_ORIGINS` | 허용할 프론트엔드 Origin, 쉼표 구분(기본 `http://localhost:5173`) |
+| `CORS_ALLOWED_ORIGINS` | 허용할 프론트엔드 Origin, 쉼표 구분(기본 `http://localhost:5173,https://localhost`) |
 | `SWAGGER_ENABLED` | Swagger UI·API 문서 노출 여부. 운영에서는 `false` |
 
 실행 후 Swagger UI는 `http://localhost:8080/swagger-ui.html`에서 확인합니다.
@@ -34,9 +34,24 @@ macOS와 Linux에서는 `./gradlew`를 사용합니다.
 
 ## 출입 판정과 현장 연계
 
-판정과 필증 발급에는 판정 시각에 적용되는 `judgment_policy` 행이 필요합니다. 운영 기준값은 팀에서 확정한 후 등록합니다. PostgreSQL 통합 테스트는 별도 컨테이너에 합성 기준값을 생성합니다.
+판정과 필증 발급에는 판정 시각에 적용되는 `judgment_policy` 행이 필요합니다. Flyway V24는 적용 중인 기준이 없을 때 초기 기본 기준(유효기간 24시간, 재소독 기간 72시간, 탐지 신뢰도 0.50, OCR 신뢰도 0.80, 중복 차단 10초)을 자동 등록합니다. 운영 기준값은 팀에서 확정한 값으로 갱신해 사용합니다. PostgreSQL 통합 테스트는 별도 컨테이너에 합성 기준값을 생성합니다.
+
+Flyway V27부터 신규 소독필증번호는 `시설ID + 발급일(yyyyMMdd, KST) + 시설별 일일 순번(6자리)`을 붙여 발급합니다. 시설 ID 12의 2026년 12월 22일 첫 발급은 `1220261222000001`입니다. 기존 필증번호와 재출력 번호는 보존합니다. V27은 기존 DB에 순번 관리 테이블을 추가하고 필증번호 컬럼을 확장합니다. 기존 환경에서는 백엔드 재시작 시 자동 적용되며, 이전 버전으로 되돌릴 때도 이미 발급된 번호와 순번 테이블을 보존합니다.
+
+저신뢰도로 인식된 번호판이 아직 출입 기록에 확정되지 않았다면 인식 이벤트 및 상세 응답의 `candidateRegistered`로 등록 번호 일치 여부를 제공합니다. 관리자가 번호를 확인해 방문 기록에 반영하면 기존 `registered` 필드가 확정된 차량 등록 상태를 반환합니다.
 
 `FIELD_SERVICE_KEY`에 서비스 간 공유 키를 설정합니다. AI 백엔드에도 동일한 키를 설정하고 Java 백엔드의 `FIELD_SERVICE_BASE_URL`에 AI 백엔드 URL을 넣습니다. 내부 API 호출 시 `X-Service-Key` 헤더로 인증합니다. 영상 중계, OCR과 예측 모델의 설정은 AI 백엔드의 README에서 확인할 수 있습니다.
+
+AI 백엔드는 초음파 자동 인식 결과를 `POST /internal/plate-events`에 전송합니다. 해당 API는 기존 `X-Service-Key` 인증과 이벤트 키 중복 방지를 사용합니다. SSE `GET /api/hub/plate-events/stream`은 새로운 인식 이벤트의 저장이 커밋되면 권한 범위 내 관리자에게 갱신 신호를 전송합니다. Vue는 기존 이벤트 조회 API에서 실제 결과를 읽으며 연결 단절 시 조회로 복구합니다. 수동 인식은 `POST /api/hub/cameras/{cameraId}/plate-recognitions`를 사용합니다.
+
+Flyway V20은 `plate_recognition`에 `detection_confidence`와 `ocr_confidence` 컬럼을 추가합니다.
+Flyway V21은 `plate_recognition.confidence`를 제거하고 `judgment_policy`의 신뢰도 기준을 탐지와 OCR로 분리합니다.
+자동·수동 인식 성공은 탐지 신뢰도 0.50 이상, OCR 신뢰도 0.80 이상을 초기 기준으로 사용합니다.
+기존 정책의 `min_confidence` 값은 OCR 기준으로 이전되며, 기존 인식의 결과 및 이미 수집한 개별 신뢰도는 유지합니다.
+개별 신뢰도를 기록하기 전의 인식 건은 해당 값이 NULL입니다. 삭제 전 종합 신뢰도가 필요하면 마이그레이션 전 DB를 백업합니다.
+이벤트 조회와 인식 상세 API는 `detectionConfidence`, `ocrConfidence`로 각각 반환합니다.
+기존 기록 및 신뢰도가 없는 결과의 새 컬럼은 NULL입니다.
+V20 적용 후 새 AI 백엔드를 실행하면 두 신뢰도 값을 수신할 수 있습니다.
 
 GPS 관제·차량 조회는 출처(`MOCK`, `DEVICE`)와 관계없이 `gps_track`의 모든 측정 기록을 조회합니다. 차량 등록에는 현행 즉시 등록 정책을 적용하고, 새 화면에서 제출한 소유 구분과 개인정보 동의를 별도로 보존합니다.
 

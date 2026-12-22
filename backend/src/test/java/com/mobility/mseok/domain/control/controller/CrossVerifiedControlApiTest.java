@@ -59,6 +59,7 @@ import com.mobility.mseok.domain.control.service.VisitService;
 import com.mobility.mseok.domain.control.support.ControlClock;
 import com.mobility.mseok.domain.control.support.ControlSupport.TimeRange;
 import com.mobility.mseok.domain.facility.entity.Facility;
+import com.mobility.mseok.domain.facility.enums.FacilityType;
 import com.mobility.mseok.global.exception.BusinessException;
 import com.mobility.mseok.global.exception.ErrorCode;
 import com.mobility.mseok.global.exception.GlobalExceptionHandler;
@@ -270,11 +271,11 @@ class CrossVerifiedControlApiTest {
     @Test
     @DisplayName("COM-03 이미 완료한 검토에 조치를 등록하면 409 응답")
     void rejectsActionOnCompletedViolation() throws Exception {
-        authenticate(UserRole.HUB_ADMIN, true);
+        authenticate(UserRole.CONTROL_ADMIN, true);
         when(violations.lockViolationForUpdate(1L))
                 .thenReturn(Optional.of(new LockedViolation(1L, FACILITY_ID, "UNFULFILLED", "DONE")));
         mvc.perform(route("POST", "/api/biosecurity-violations/1/actions")
-                .header(HttpHeaders.AUTHORIZATION, bearer(UserRole.HUB_ADMIN)))
+                .header(HttpHeaders.AUTHORIZATION, bearer(UserRole.CONTROL_ADMIN)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("STATE_CONFLICT"));
         verify(violations).lockViolationForUpdate(1L);
@@ -284,7 +285,7 @@ class CrossVerifiedControlApiTest {
     @Test
     @DisplayName("COM-03 검토 상태 변경과 조치 이력 등록 후 201 응답")
     void recordsActionForPendingViolation() throws Exception {
-        authenticate(UserRole.HUB_ADMIN, true);
+        authenticate(UserRole.CONTROL_ADMIN, true);
         when(violations.lockViolationForUpdate(1L))
                 .thenReturn(Optional.of(new LockedViolation(1L, FACILITY_ID, "UNFULFILLED", "PENDING")));
         when(violations.insertAction(eq(1L), any(OffsetDateTime.class), eq(USER_ID), eq("RESTRICT_ENTRY"),
@@ -292,7 +293,7 @@ class CrossVerifiedControlApiTest {
         when(violations.findUserName(USER_ID)).thenReturn("테스트 관리자");
 
         mvc.perform(route("POST", "/api/biosecurity-violations/1/actions")
-                .header(HttpHeaders.AUTHORIZATION, bearer(UserRole.HUB_ADMIN)))
+                .header(HttpHeaders.AUTHORIZATION, bearer(UserRole.CONTROL_ADMIN)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.actionId").value(9))
                 .andExpect(jsonPath("$.data.reviewStatus").value("DONE"))
@@ -369,6 +370,7 @@ class CrossVerifiedControlApiTest {
         if (role == UserRole.HUB_ADMIN) {
             Facility facility = mock(Facility.class);
             when(facility.getFacilityId()).thenReturn(FACILITY_ID);
+            when(facility.getFacilityType()).thenReturn(FacilityType.DISINFECTION_HUB);
             when(facility.isActive()).thenReturn(true);
             when(account.getFacility()).thenReturn(facility);
         }
