@@ -230,9 +230,11 @@
 /* 같은 열 구성의 표를 나란히 배치하고, 카드 너비를 넘으면 가로로 이동합니다. */
 .biosecurity-stats__table {
   display: flex;
+  flex: 1 1 auto;
+  min-block-size: 0;
   gap: 12px;
   align-items: flex-start;
-  overflow-x: auto;
+  overflow: auto;
 }
 
 .biosecurity-stats__table table {
@@ -285,9 +287,6 @@
     height: clamp(174px, calc(100svh - 750px), 220px);
   }
 
-  .biosecurity-stats__table :is(th, td) {
-    padding-block: 5px;
-  }
 }
 
 /* 작은 화면에서 두 차트를 위아래로 배치하고 필터와 요약 카드는 가로 너비에 맞춰 줄을 나눕니다. */

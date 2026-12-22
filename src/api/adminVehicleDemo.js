@@ -23,7 +23,7 @@ const fixtures = [
   ['29다 7351', '화물(8톤)', '사료 운반', '경기도 이천시', true, '2026-11-22', '확인 필요'],
 ]
 
-// 표에는 전체 지역명을 사용하고, 조회 조건은 이 이름을 시·도와 시·군·구 두 값으로 나누어 사용합니다.
+// 조회 조건은 시연용 지역을 시·도와 시·군·구 두 값으로 나누어 사용합니다.
 export const ADMIN_VEHICLES = fixtures.map(
   ([plate, type, purpose, region, gps, date, status = '등록'], index) => ({
     id: 'demo-vehicle-' + (index + 1),

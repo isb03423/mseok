@@ -11,7 +11,10 @@ import {
 } from 'lucide-vue-next'
 import cameraImage from '../assets/images/hub-camera-demo.png'
 import DisinfectionCertificate from '../components/DisinfectionCertificate.vue'
-import { HUB_PLATE_EVENTS, loadDemoAdmission, loadDemoPlateCorrection, saveDemoPlateCorrection, submitDemoAdmission, DEMO_ADMISSION_KEY } from '../api/hubPlateDemo.js'
+import {
+  HUB_PLATE_EVENTS, loadDemoAdmission, loadDemoPlateCorrection, saveDemoPlateCorrection, submitDemoAdmission,
+  DEMO_ADMISSION_KEY, DEMO_VISIT_DRAFT_KEY, loadDemoVisitDraft, saveDemoVisitDraft,
+} from '../api/hubPlateDemo.js'
 import { api, apiMessage, isDemoMode } from '../api/client.js'
 import { displayDateTime, getData, kstDateTime, postData, vehicleTypes } from '../api/operations.js'
 import { useApiQuery } from '../composables/useApiQuery.js'
@@ -20,19 +23,31 @@ import AppConfirmDialog from '../components/AppConfirmDialog.vue'
 import InlineFeedback from '../components/InlineFeedback.vue'
 import HubCameraStream from '../components/HubCameraStream.vue'
 import HubCertificateIssueDialog from '../components/HubCertificateIssueDialog.vue'
+import { formatAdminPhone, updateAdminPhoneInput } from '../utils/adminPhone.js'
 import { showConnectionWarning, showToast } from '../utils/feedback.js';
 
 const props = defineProps({ facility: { type: String, required: true }, facilityId: Number })
 const demoMode = isDemoMode()
 const REGION_OPTIONS = ['발생지', '위험지역', '관리지역', '기타']
-const TREATMENT_OPTIONS = ['차량 내부소독', '차량 외부 소독', '운전자 소독', '기타소독']
-// 소독내용은 여러 항목을 선택할 수 있으며 필증에 저장할 때 일관된 순서로 연결합니다.
-const treatments = ref([])
+const OTHER_TREATMENT = '기타 소독'
+const TREATMENT_OPTIONS = ['차량 내부 소독', '차량 외부 소독', '운전자 소독', OTHER_TREATMENT]
+const DEFAULT_TREATMENTS = ['차량 외부 소독', '운전자 소독']
+// 새 필증은 외부 소독과 운전자 소독을 기본 선택하고, 여러 항목을 정해진 순서로 저장합니다.
+const treatments = ref([...DEFAULT_TREATMENTS])
+const otherTreatment = ref('')
+// 등록 정보가 없는 차량에 한해 작성자가 필증 항목을 직접 입력합니다.
+const manualDetails = reactive({ name: '', phone: '', purpose: '' })
 // 출발지는 로그인 계정의 소속 시설명이고 도착지만 작성 상태로 관리합니다.
 const destination = ref('')
 const destinationEdited = ref(false)
 const routeText = computed(() => [props.facility, destination.value.trim()].filter(Boolean).join(' → '))
-const treatmentText = computed(() => TREATMENT_OPTIONS.filter((item) => treatments.value.includes(item)).join(', '))
+const treatmentText = computed(() => TREATMENT_OPTIONS.filter((item) => treatments.value.includes(item))
+  .map((item) => item === OTHER_TREATMENT && otherTreatment.value.trim()
+    ? `${item} (${otherTreatment.value.trim()})` : item).join(', '))
+// 기타 소독 선택을 해제하면 입력했던 설명도 제거합니다.
+watch(() => treatments.value.includes(OTHER_TREATMENT), (checked) => {
+  if (!checked) otherTreatment.value = ''
+})
 // 시연 모드에서는 대표 인식 건의 소독지역 선택 상태를 화면에 보관합니다.
 const demoInput = reactive({ plate: demoMode ? loadDemoPlateCorrection() : '', regions: [], otherRegion: '' })
 const enlarged = ref(false)
@@ -50,7 +65,7 @@ const edit = reactive({ region: '', regions: [] })
 // 현재 인식 건의 최종 차량번호와 등록 상태를 함께 보관해 상세 재조회 중에도 이전 OCR 번호가 나오지 않게 합니다.
 const confirmedRegistration = ref(null)
 const recognizing = ref(false)
-const admissionDraft = reactive({ purpose: '', reason: '' })
+const admissionDraft = reactive({ reason: '' })
 const admission = ref(null)
 const pendingAdmission = ref(null)
 const admissionBusy = ref(false)
@@ -184,30 +199,44 @@ const plateNumber = computed(() => {
 })
 // 등록 차량은 기존 업무 흐름을 사용하며 미등록 차량은 명시적인 Mock 승인 결과가 있어야 작성할 수 있습니다.
 const requiresAdmission = computed(() => Boolean(plateNumber.value && registered.value === false))
+// 출입 승인에 성공한 판정은 입력란과 판정 동작을 잠가 승인된 정보를 유지합니다.
+const admissionApproved = computed(() => admission.value?.decision === 'APPROVED')
 const canWriteCertificate = computed(() => Boolean(plateNumber.value && (registered.value === true ||
-  (demoMode && requiresAdmission.value && admission.value?.decision === 'APPROVED'))))
+  (demoMode && requiresAdmission.value && admissionApproved.value))))
 const admissionLabel = computed(() => {
-  if (admission.value?.decision === 'APPROVED') return '출입 승인'
+  if (admissionApproved.value) return '출입 승인'
   if (admission.value?.decision === 'REJECTED') return '출입 거부'
   return demoMode ? '판정 대기' : '판정 API 연동 대기'
 })
 
 // 정정된 번호로 바뀌면 다른 차량에 이전 판정이 남지 않도록 입력과 승인 정보를 초기화합니다.
 watch([() => selected.value?.id, plateNumber], ([id, plate], previous) => {
-  if (demoMode && previous?.[1] && previous[1] !== plate) sessionStorage.removeItem(DEMO_ADMISSION_KEY)
+  if (demoMode && previous?.[1] && previous[1] !== plate) {
+    sessionStorage.removeItem(DEMO_ADMISSION_KEY)
+    sessionStorage.removeItem(DEMO_VISIT_DRAFT_KEY)
+  }
   admission.value = demoMode ? loadDemoAdmission(id, plate) : null
-  admissionDraft.purpose = admission.value?.purpose ?? ''
   admissionDraft.reason = admission.value?.reason ?? ''
   pendingAdmission.value = null
   admissionError.value = ''
   admissionFormError.value = ''
   if (!completed.value) {
-    demoInput.regions = []
-    demoInput.otherRegion = ''
+    // 승인된 차량의 저장 초안만 복원해 다른 번호에 이전 필증 정보가 남지 않게 합니다.
+    const draft = demoMode && canWriteCertificate.value ? loadDemoVisitDraft(id, plate) : null
+    demoInput.regions = draft?.regions ?? []
+    demoInput.otherRegion = draft?.otherRegion ?? ''
     edit.regions = []
     edit.region = ''
-    treatments.value = []
-    destination.value = ''
+    // 저장된 초안의 선택은 유지하며 이전 띄어쓰기로 저장된 항목도 복원합니다.
+    treatments.value = draft?.treatments?.map((item) => ({ '차량 내부소독': '차량 내부 소독', 기타소독: OTHER_TREATMENT })[item] ?? item)
+      ?? [...DEFAULT_TREATMENTS]
+    otherTreatment.value = draft?.otherTreatment ?? ''
+    Object.assign(manualDetails, {
+      name: draft?.manualDetails?.name ?? '', phone: formatAdminPhone(draft?.manualDetails?.phone),
+      purpose: draft?.manualDetails?.purpose ?? '',
+    })
+    // 기존 시연 판정에 저장된 목적지는 복원하고 새 판정의 도착지는 필증에서 작성합니다.
+    destination.value = draft?.destination ?? (admissionApproved.value ? admission.value?.purpose ?? '' : '')
     destinationEdited.value = false
   }
 }, { immediate: true })
@@ -221,15 +250,16 @@ watch([recognition.data, plateNumber], ([detail, plate]) => {
 })
 
 function requestAdmission(decision) {
-  if (!demoMode || !requiresAdmission.value || admissionBusy.value || completed.value || correctingPlate.value) return
-  if (!admissionDraft.purpose.trim() || !admissionDraft.reason.trim()) {
-    admissionFormError.value = '방문 목적과 승인·거부 사유를 모두 입력해 주세요.'
+  if (!demoMode || !requiresAdmission.value || admissionApproved.value || admissionBusy.value || completed.value || correctingPlate.value) return
+  if (!admissionDraft.reason.trim()) {
+    admissionFormError.value = '출입 사유를 입력해 주세요.'
     return
   }
   admissionFormError.value = ''
   admissionError.value = ''
+  // 출입 사유로 먼저 판정하고 도착지는 승인 이후 소독필증에서 입력합니다.
   pendingAdmission.value = { recognitionId: selected.value.id, plateNumber: plateNumber.value,
-    purpose: admissionDraft.purpose.trim(), reason: admissionDraft.reason.trim(), decision }
+    reason: admissionDraft.reason.trim(), decision }
 }
 
 async function confirmAdmission() {
@@ -239,7 +269,10 @@ async function confirmAdmission() {
   admissionError.value = ''
   try {
     const result = await submitDemoAdmission(request)
-    if (selected.value?.id === result.recognitionId && plateNumber.value === result.plateNumber) admission.value = result
+    if (selected.value?.id === result.recognitionId && plateNumber.value === result.plateNumber) {
+      admission.value = result
+      admissionDraft.reason = result.reason
+    }
     pendingAdmission.value = null
     showToast(result.decision === 'APPROVED' ? '출입을 승인했습니다.' : '출입을 거부했습니다.')
   } catch (error) {
@@ -296,10 +329,10 @@ const certificateDetails = computed(() => {
   // 시연에서도 정정된 차량에 연결된 자료만 표시하고 이전 운전자의 정보는 사용하지 않습니다.
   const vehicle = HUB_PLATE_EVENTS.find((item) => item.plate === plateNumber.value && item.registered)
   return {
-    name: vehicle?.name || '',
-    phone: vehicle?.phone || '',
+    name: requiresAdmission.value ? manualDetails.name : vehicle?.name || '',
+    phone: requiresAdmission.value ? manualDetails.phone : vehicle?.phone || '',
     plate: plateNumber.value,
-    purpose: vehicle?.kind || '',
+    purpose: requiresAdmission.value ? manualDetails.purpose : vehicle?.kind || '',
     route: routeText.value,
     facility: props.facility,
     region: complete ? regionText.value : '',
@@ -367,6 +400,19 @@ async function saveVisit(plate = plateNumber.value, correcting = false) {
   // 차량번호 정정만 승인 전에도 허용합니다. 필증 작성 저장은 승인 조건을 확인합니다.
   if (!correcting && !canWriteCertificate.value) return false
   const record = selected.value
+  if (demoMode) {
+    if (!canIssue.value || !record) return false
+    try {
+      saveDemoVisitDraft({ recognitionId: record.id, plateNumber: plate, destination: destination.value.trim(),
+        regions: demoInput.regions, otherRegion: demoInput.otherRegion, treatments: treatments.value,
+        otherTreatment: otherTreatment.value, manualDetails: requiresAdmission.value ? { ...manualDetails } : undefined })
+      showToast('시연용 방문 초안이 저장되었습니다.')
+      return true
+    } catch (error) {
+      showToast(apiMessage(error, '방문 초안을 저장하지 못했습니다.'), 'error')
+      return false
+    }
+  }
   const info = recognition.data.value
   if (!record || !info || recognition.pending.value || writing.value || issueBusy.value || completed.value) return false
   const requested = plate.trim()
@@ -645,25 +691,27 @@ async function printCertificate() {
               </div>
             </dl>
           </div>
-          <!-- 미등록 차량은 목적 및 사유를 확인한 후에만 출입 판정을 기록합니다. -->
+
+          <!-- 미등록 차량은 출입 사유를 확인한 후에만 출입 판정을 기록합니다. -->
           <section v-if="requiresAdmission" class="hub-plate__admission flex flex-col gap-2" aria-labelledby="admission-title">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <h3 id="admission-title">미등록 차량 출입 판정</h3>
-              <span class="vehicle-register__badge" :class="{ 'vehicle-register__badge--danger': admission?.decision !== 'APPROVED' }" role="status">{{ admissionLabel }}</span>
+              <!-- 상태 배지와 판정 버튼을 한 줄에 두되 승인 버튼은 아래 입력 양식을 제출합니다. -->
+              <div class="hub-plate__admission-controls flex flex-wrap items-center justify-end gap-2 ml-auto">
+                <span class="vehicle-register__badge" :class="{ 'vehicle-register__badge--danger': !admissionApproved }" role="status">{{ admissionLabel }}</span>
+                <div v-if="demoMode" class="hub-plate__admission-actions">
+                  <button type="submit" form="plate-admission-form" class="gps-panel__button hub-plate__approve" :disabled="admissionBusy || completed || correctingPlate || admissionApproved">승인</button>
+                  <button type="button" class="gps-panel__button" :disabled="admissionBusy || completed || correctingPlate || admissionApproved" @click="requestAdmission('REJECTED')">거부</button>
+                </div>
+              </div>
             </div>
             <p v-if="!demoMode" class="hub-plate__admission-note" role="status">수동 출입 판정 API 연동 후 승인 및 거부를 기록할 수 있습니다.</p>
-            <form v-else class="flex flex-col gap-2" @submit.prevent="requestAdmission('APPROVED')">
-              <label for="admission-purpose">방문 목적 *</label>
-              <input id="admission-purpose" v-model.trim="admissionDraft.purpose" class="hub-plate__certificate-input" aria-label="방문 목적" maxlength="100" required :disabled="admissionBusy || completed" />
-              <label for="admission-reason">승인·거부 사유 *</label>
-              <textarea id="admission-reason" v-model.trim="admissionDraft.reason" class="hub-plate__certificate-input" aria-label="승인·거부 사유" maxlength="300" required :disabled="admissionBusy || completed" />
+            <form v-else id="plate-admission-form" class="flex flex-col gap-2" @submit.prevent="requestAdmission('APPROVED')">
+              <label for="admission-reason">출입 사유 *</label>
+              <textarea id="admission-reason" v-model.trim="admissionDraft.reason" class="hub-plate__certificate-input" aria-label="출입 사유" maxlength="300" required :disabled="admissionBusy || completed || admissionApproved" />
               <InlineFeedback :message="admissionFormError" />
-              <div class="flex flex-wrap gap-2">
-                <button type="submit" class="gps-panel__button" :disabled="admissionBusy || completed || correctingPlate">출입 승인</button>
-                <button type="button" class="gps-panel__button" :disabled="admissionBusy || completed || correctingPlate" @click="requestAdmission('REJECTED')">출입 거부</button>
-              </div>
             </form>
-            <p v-if="!canWriteCertificate" class="hub-plate__admission-note">출입 승인 후 소독필증을 작성하고 발급할 수 있습니다.</p>
+            <p class="hub-plate__admission-note">출입 승인 후 소독필증을 작성하고 발급할 수 있습니다.</p>
           </section>
         </section>
 
@@ -671,7 +719,7 @@ async function printCertificate() {
           class="vehicle-register__card hub-plate__certificate"
           aria-labelledby="plate-certificate-title"
         >
-          <form v-if="canEdit" id="plate-visit-draft" hidden @submit.prevent="saveVisit()"></form>
+          <form id="plate-visit-draft" hidden @submit.prevent="saveVisit()"></form>
           <header class="gps-panel__header">
             <h2 id="plate-certificate-title">
               <ClipboardList aria-hidden="true" />소독필증 작성
@@ -684,7 +732,7 @@ async function printCertificate() {
                 :class="{ 'hub-plate__badge--danger': certificateStatus !== '유효' }"
                 role="status"
               >{{ certificateStatus }}</span>
-              <button v-if="canEdit" type="submit" form="plate-visit-draft" class="gps-panel__button" :disabled="writing || issueBusy || correctingPlate || !canWriteCertificate">
+              <button type="submit" form="plate-visit-draft" class="gps-panel__button hub-plate__save" :disabled="!canIssue">
                 저장
               </button>
               <button
@@ -711,8 +759,19 @@ async function printCertificate() {
             heading-tag="h3"
             :serial="serial"
             :details="certificateDetails"
-            :notice="completed ? undefined : '소독 완료 기록을 확인할 수 없습니다.'"
+            notice=""
           >
+            <!-- 미등록 차량만 성명·연락처·차량용도를 직접 작성하며 출입 승인 시 입력할 수 있습니다. -->
+            <template v-if="requiresAdmission && !completed" #name>
+              <input v-model.trim="manualDetails.name" class="hub-plate__certificate-input" aria-label="성명" placeholder="성명 입력" maxlength="50" :disabled="!canIssue" />
+            </template>
+            <template v-if="requiresAdmission && !completed" #phone>
+              <!-- 연락처는 기존 관리자 전화번호 입력 양식처럼 숫자에 하이픈을 자동으로 넣습니다. -->
+              <input :value="manualDetails.phone" type="tel" inputmode="numeric" class="hub-plate__certificate-input" aria-label="연락처" placeholder="연락처 입력" maxlength="13" :disabled="!canIssue" @input="manualDetails.phone = updateAdminPhoneInput($event)" />
+            </template>
+            <template v-if="requiresAdmission && !completed" #purpose>
+              <input v-model.trim="manualDetails.purpose" class="hub-plate__certificate-input" aria-label="차량용도" placeholder="차량용도 입력" maxlength="100" :disabled="!canIssue" />
+            </template>
             <template #completion>
               <!-- 발급이 성공할 때까지 작성 중인 소독 기록은 진행중으로 표시합니다. -->
               <span
@@ -724,7 +783,7 @@ async function printCertificate() {
               </span>
             </template>
             <template v-if="selected && !completed" #route>
-              <!-- 소속 시설은 고정하고 도착지만 입력하여 작성 중인 차량 이동경로를 표시합니다. -->
+              <!-- 등록 차량과 출입 승인된 미등록 차량은 필증에서 도착지를 직접 입력합니다. -->
               <div class="flex flex-wrap items-center gap-2" role="group" aria-label="차량이동경로">
                 <span>{{ props.facility || '—' }}</span>
                 <span aria-hidden="true">→</span>
@@ -742,7 +801,7 @@ async function printCertificate() {
             <template v-if="selected && !completed" #treatment>
               <!-- 소독지역과 같은 공통 체크박스 배치를 사용하며 독립적으로 여러 소독내용을 선택합니다. -->
               <div class="hub-plate__region-field" role="group" aria-label="소독내용">
-                <label v-for="option in TREATMENT_OPTIONS" :key="option">
+                <label v-for="option in TREATMENT_OPTIONS.slice(0, -1)" :key="option">
                   <input
                     v-model="treatments"
                     type="checkbox"
@@ -750,6 +809,20 @@ async function printCertificate() {
                     :disabled="!canWriteCertificate || (!demoMode && !canEdit) || writing || issueBusy || correctingPlate"
                   />{{ option }}
                 </label>
+                <!-- 기타 소독과 입력칸을 묶어 줄바꿈되더라도 서로 떨어지지 않도록 합니다. -->
+                <div class="hub-plate__other-treatment">
+                  <label>
+                    <input v-model="treatments" type="checkbox" :value="OTHER_TREATMENT" :disabled="!canIssue" />{{ OTHER_TREATMENT }}
+                  </label>
+                  <input
+                    v-model.trim="otherTreatment"
+                    class="hub-plate__certificate-input"
+                    aria-label="기타 소독 내용"
+                    placeholder="내용 입력"
+                    maxlength="100"
+                    :disabled="!canIssue || !treatments.includes(OTHER_TREATMENT)"
+                  />
+                </div>
               </div>
             </template>
             <template v-if="demoMode && selected && !completed" #region>
@@ -798,8 +871,7 @@ async function printCertificate() {
       @confirm="confirmAdmission"
     >
       <p>{{ pendingAdmission?.plateNumber }} 차량의 출입을 {{ pendingAdmission?.decision === 'REJECTED' ? '거부' : '승인' }}하시겠습니까?</p>
-      <p>방문 목적: {{ pendingAdmission?.purpose }}</p>
-      <p>판정 사유: {{ pendingAdmission?.reason }}</p>
+      <p>출입 사유: {{ pendingAdmission?.reason }}</p>
     </AppConfirmDialog>
     <HubCertificateIssueDialog v-if="!demoMode" ref="issueDialog" @issued="applyIssuedCertificate" />
   </div>

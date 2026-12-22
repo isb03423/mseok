@@ -530,31 +530,13 @@
 }
 
 .overview-table {
-  overflow-x: auto;
   padding: 8px 10px 12px;
 }
 
-.overview-table table {
+.overview-table > table {
   width: 100%;
   border-collapse: collapse;
-  font-size: clamp(11px, 0.93vw, 14px);
   white-space: nowrap;
-}
-
-.overview-table th,
-.overview-table td {
-  padding: 7px 5px;
-  border-bottom: 1px solid var(--overview-line);
-  text-align: start;
-}
-
-.overview-table th {
-  background: var(--ops-header);
-}
-
-/* 최근 이력은 카드에 다섯 건만 표시합니다. */
-.overview-bottom .overview-table {
-  overflow: visible;
 }
 
 /* 날짜와 시간이 한 줄을 유지해 화면 폭이 좁아져도 표의 행 높이가 달라지지 않습니다. */
@@ -563,19 +545,9 @@
   overflow-wrap: normal;
 }
 
-.overview-table--compact .overview-table__date .cell {
-  padding-inline: 4px;
-}
-
 /* 통합관리자 종합현황의 최근 이력 표는 머리글과 값을 같은 열 가운데에 맞춥니다. */
 .overview-bottom .overview-table .el-table__cell {
   text-align: center;
-}
-
-@media (width < 1100px) {
-  .overview-table.overview-table--compact .el-table .el-table__cell {
-    padding-block: 4px;
-  }
 }
 
 .overview-status {
@@ -830,9 +802,6 @@
     min-height: 0;
   }
 
-  .admin-overview:not(.hub-overview, .biosecurity-stats) > .overview-bottom .overview-table :is(th, td) {
-    font-size: 13px;
-  }
 }
 
 /* 낮은 데스크톱 화면에서는 카드의 여백과 차트 높이를 줄여 하단의 이력까지 한 화면에 배치합니다. */
@@ -942,10 +911,6 @@
     padding-block: 4px 6px;
   }
 
-  .admin-overview:not(.hub-overview, .biosecurity-stats) > .overview-bottom .overview-table th,
-  .admin-overview:not(.hub-overview, .biosecurity-stats) > .overview-bottom .overview-table tbody td {
-    font-size: 12px;
-  }
 }
 
 /* 데스크톱은 집계, 가운데 세 열, 하단 두 열 순서로 배치합니다. */
@@ -999,14 +964,6 @@
     padding-bottom: 0;
   }
 
-  /* 업무 화면의 표는 유지하고 종합현황의 행 여백만 화면 높이에 맞춥니다. */
-  .ops-main--overview .overview-table .el-table__cell {
-    padding-block: clamp(2px, calc((100svh - 650px) / 50), 6px);
-  }
-
-  .ops-main--overview .overview-table .cell {
-    padding-inline: 5px;
-  }
 }
 
 /* 넓은 데스크톱에서는 원래 화면처럼 집계 카드와 이력 표 행에 여백을 배분합니다. */
@@ -1019,9 +976,6 @@
     padding-block: 15px;
   }
 
-  .ops-main--overview .overview-bottom .overview-table .el-table__cell {
-    padding-block: 10px;
-  }
 }
 
 /* 높이가 760px 미만인 노트북 화면에서도 제목과 표 다섯 행이 잘리지 않도록 여백을 조절합니다. */
@@ -1094,9 +1048,6 @@
     padding-block: 4px 5px;
   }
 
-  .overview-bottom .overview-table .cell {
-    line-height: 1.2;
-  }
 }
 
 @media (width >= 1100px) and (650px <= height < 700px) {
@@ -1154,9 +1105,6 @@
     text-overflow: ellipsis;
   }
 
-  .admin-overview:not(.hub-overview, .biosecurity-stats) > .overview-bottom .overview-table :is(th, tbody td) {
-    font-size: 11px;
-  }
 }
 
 @media (width <= 1360px) {

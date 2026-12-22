@@ -113,22 +113,6 @@
   margin-inline-start: auto;
 }
 
-/* 조치 버튼 열을 오른쪽에 고정하고, 강조된 행의 배경색을 함께 적용합니다. */
-.hub-detections .vehicle-register__table :is(th, td):last-child {
-  position: sticky;
-  inset-inline-end: 0;
-  background: var(--ops-grid-row-bg, var(--vehicle-panel));
-  box-shadow: -4px 0 8px rgb(35 59 80 / 6%);
-}
-
-.hub-detections .vehicle-register__table thead th:last-child {
-  background: var(--ops-header);
-}
-
-.hub-detections :where(table) {
-  font-size: clamp(11px, 0.91vw, 14px);
-}
-
 .hub-detections__bottom {
   grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
 }
@@ -137,15 +121,6 @@
 .hub-detections__bottom > .vehicle-register__results {
   display: flex;
   flex-direction: column;
-}
-
-.hub-detections__bottom .vehicle-register__table {
-  display: flex;
-  flex: 1 0 auto;
-}
-
-.hub-detections__bottom .vehicle-register__table tr {
-  height: 34px;
 }
 
 .hub-detections__chart {
@@ -396,16 +371,10 @@
     margin-bottom: 4px;
   }
 
-  .hub-detections__left .app-data-table.el-table .el-table__cell {
-    padding-block: 2px;
-  }
-
-  .hub-detections__bottom .vehicle-register__table tr {
-    height: auto;
-  }
-
-  .hub-detections__bottom .vehicle-register__table {
-    flex: 0 0 auto;
+  /* 고정 높이 관제 화면의 목록은 카드 내부 그리드에서만 스크롤합니다. */
+  .hub-detections__left .vehicle-register__results > .app-grid-body {
+    contain: size;
+    min-block-size: 96px;
   }
 
   .hub-detections__chart {
@@ -414,15 +383,6 @@
     margin-top: 4px;
   }
 
-  .hub-detections__left .app-pagination {
-    margin-top: 4px;
-  }
-
-  .hub-detections__left .app-pagination__button {
-    min-width: 26px;
-    height: 26px;
-    padding-inline: 5px;
-  }
 }
 
 /* 아주 낮은 창에서는 카드 내용이 잘리지 않도록 문서 높이를 자연스럽게 늘립니다. */

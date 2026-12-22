@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { RotateCw, Search } from 'lucide-vue-next'
 import { ElTableColumn } from 'element-plus'
-import { DISTRICTS_BY_PROVINCE, regionSearchNames } from '../constants/koreanDistricts.js'
+import { PROVINCES, regionSearchNames } from '../constants/koreanDistricts.js'
 import { apiMessage, isDemoMode } from '../api/client.js'
 import { displayDateTime, loadAllPages, loadFacilities, syncFacilities } from '../api/operations.js'
 import { useApiQuery } from '../composables/useApiQuery.js'
@@ -28,7 +28,8 @@ const refreshing = ref(false)
 const refreshError = ref('')
 const table = ref(null)
 const catalogProvinces = ref([])
-const provinces = computed(() => [...new Set([...Object.keys(DISTRICTS_BY_PROVINCE), ...catalogProvinces.value])])
+// 공통 시·도와 서버가 반환한 시설 소재지를 합쳐 검색 선택지를 만듭니다.
+const provinces = computed(() => [...new Set([...PROVINCES, ...catalogProvinces.value])])
 const fmt = new Intl.NumberFormat('ko-KR')
 
 const demoMode = isDemoMode()
@@ -235,7 +236,7 @@ function facilityRowClass({ row }) {
           </label>
         </div>
         <ApiQueryStatus :pending="catalog.pending.value" :error="catalog.error.value" @retry="catalog.retry" />
-        <div class="vehicle-register__table facility-overview__table">
+        <div class="app-grid-body vehicle-register__table facility-overview__table">
           <AppDataTable
             ref="table"
             :data="facilities"

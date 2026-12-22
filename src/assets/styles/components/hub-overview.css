@@ -21,6 +21,18 @@
   flex-direction: column;
 }
 
+/* 데스크톱 종합현황에서는 하단 이력 카드가 남은 작업 영역 높이를 사용합니다. */
+@media (width >= 1100px) and (height >= 650px) {
+  .hub-overview {
+    flex: 1;
+    grid-template-rows: auto minmax(min-content, 1fr);
+  }
+
+  .hub-overview__grid {
+    grid-template-rows: auto minmax(min-content, 1fr);
+  }
+}
+
 .hub-tone--normal {
   --hub-tone: var(--hub-normal);
   --hub-tint: var(--status-normal-bg);
@@ -119,18 +131,6 @@
   margin: 14px 12px 8px;
 }
 
-.hub-table table {
-  font-size: clamp(11px, 1vw, 15px);
-}
-
-.hub-table th[scope='row'] {
-  background: transparent;
-}
-
-.hub-table :is(th, td) {
-  padding-block: 5px;
-}
-
 /* 노트북에서는 도넛과 추이 그래프의 높이를 줄여 아래 이력 표의 행이 들어올 공간을 확보합니다. */
 @media (width >= 1100px) and (650px <= height < 900px) {
   .ops-main--overview:has(> .hub-overview) {
@@ -222,9 +222,6 @@
     padding-inline: 4px;
   }
 
-  .hub-table .el-table__cell .cell {
-    padding-inline: 4px;
-  }
 }
 
 /* 최근 소독 이력과 미이행 의심 표의 배지는 같은 20px 높이와 상태별 팔레트를 사용합니다. */

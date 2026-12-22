@@ -1,67 +1,49 @@
-/* 차량번호와 경로 조건을 한곳에 두고 세부 조건을 펼쳐도 목록 카드 폭을 유지합니다. */
+/* 검색 조건 네 개를 두 줄에 배치하고 남는 카드 높이를 차량 목록에 사용합니다. */
 .vehicle-tracks__criteria {
   display: grid;
-  gap: 8px;
-  padding: 10px;
+  gap: 6px;
+  padding: 8px 10px;
   border-bottom: 1px solid var(--vehicle-border);
 }
 
-.vehicle-tracks__search {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 6px;
-  align-items: center;
-}
-
-.vehicle-tracks__search .vehicle-register__plate-search:has(input:focus-visible),
-.vehicle-tracks__filter-button:focus-visible,
-.vehicle-tracks__filters :is(input, select):focus-visible {
+.vehicle-tracks__filters :is(input:not([type='search']), select):focus-visible {
   outline: 2px solid var(--auth-focus);
   outline-offset: -2px;
-}
-
-.vehicle-tracks .vehicle-tracks__filter-button {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding-inline: 8px;
-  font-size: 13px;
-  font-weight: 650;
-}
-
-.vehicle-tracks__filter-button svg {
-  width: 15px;
-  height: 15px;
-}
-
-.vehicle-tracks .vehicle-tracks__filter-button:where(:hover, [aria-expanded='true']) {
-  background: var(--auth-hover);
 }
 
 .vehicle-tracks__filters {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  padding: 8px;
-  border: 1px solid var(--vehicle-border);
-  border-radius: 8px;
+  gap: 6px 8px;
 }
 
 .vehicle-tracks__filters label {
   display: grid;
-  gap: 4px;
+  min-width: 0;
+  gap: 3px;
   color: var(--auth-label);
   font-size: 13px;
   font-weight: 650;
 }
 
-.vehicle-tracks__filters label:has(input) {
-  grid-column: 1 / -1;
+.vehicle-tracks__filters :is(input, select, .vehicle-register__plate-search) {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 36px;
+  font-size: 13px;
+}
+
+.vehicle-tracks__filters .vehicle-register__plate-search input {
+  min-height: 34px;
+}
+
+.vehicle-tracks__filters input[type='datetime-local'] {
+  padding-inline: 6px;
 }
 
 .vehicle-tracks__main {
   display: grid;
-  grid-template-columns: minmax(0, 1.16fr) minmax(354px, 1.08fr) minmax(270px, 0.79fr);
+  grid-template-columns: minmax(0, 1.16fr) minmax(354px, 1.08fr) minmax(480px, 0.9fr);
   grid-template-areas: 'map events catalog';
   gap: 10px;
 }
@@ -83,6 +65,7 @@
 
 .vehicle-tracks__catalog {
   grid-area: catalog;
+  container-type: inline-size;
 }
 
 /* 범례 위 지도가 작업 영역의 남는 높이를 채우도록 하고, 작은 화면에서도 지도 높이를 확보합니다. */
@@ -152,17 +135,9 @@
 
 /* 카드 안의 검색창·안내 문구와 같은 좌우 여백(10px)을 두어 표가 카드 테두리에 붙지 않게 합니다. */
 .vehicle-tracks__table-area {
-  flex: 1 1 0;
+  flex: 1 1 auto;
   min-height: 220px;
   padding: 8px 10px 0;
-}
-
-.vehicle-tracks__table-area .app-data-table.el-table {
-  font-size: 13px;
-}
-
-.vehicle-tracks__table-area .app-data-table.el-table .cell {
-  padding-inline: 5px;
 }
 
 .vehicle-tracks__event-time {
@@ -171,8 +146,7 @@
 }
 
 .vehicle-tracks__catalog .vehicle-tracks__pagination {
-  margin-top: auto;
-  padding: 10px 4px;
+  margin: 10px 4px;
 }
 
 .vehicle-tracks__sequence {
@@ -241,7 +215,7 @@
 }
 
 /* 등록 조회와 하단 여백을 맞추고, 남는 높이는 지도와 이벤트 목록이 있는 줄에 배분합니다. */
-@media (width > 1250px) {
+@media (width > 1420px) {
   .ops-workspace:has(> .ops-main > .vehicle-tracks),
   .ops-main:has(> .vehicle-tracks),
   .vehicle-register.vehicle-tracks {
@@ -259,7 +233,7 @@
     padding-block-end: 20px;
   }
 
-  /* 데스크톱에서는 차량 목록·이벤트 카드가 지도 카드 높이를 넘지 않도록 고정해 검색 조건을 열어도 페이지 스크롤이 생기지 않게 합니다. */
+  /* 데스크톱에서는 차량 목록·이벤트 카드가 지도 카드 높이를 넘지 않도록 고정합니다. */
   .vehicle-tracks__catalog,
   .vehicle-tracks__events {
     height: 0;
@@ -267,19 +241,27 @@
   }
 
   .vehicle-tracks__table-area {
+    contain: size;
     min-height: 0;
   }
 }
 
 /* 가로 공간이 줄면 지도와 차량 목록을 먼저 배치하고 이벤트 표에는 한 줄의 전체 폭을 줍니다. */
-@media (width < 1230px) {
+@media (width <= 1420px) {
   .vehicle-tracks__main {
-    grid-template-columns: minmax(0, 1.35fr) minmax(270px, 1fr);
+    grid-template-columns: minmax(0, 1.35fr) minmax(480px, 1fr);
     grid-template-areas: 'map catalog' 'events events';
   }
 
   .vehicle-tracks__notice {
     margin-top: 8px;
+  }
+}
+
+/* 휴대전화처럼 날짜 입력 두 개를 나란히 표시할 공간이 없으면 잘리지 않도록 한 열로 배치합니다. */
+@container (width < 450px) {
+  .vehicle-tracks__filters {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

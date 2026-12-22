@@ -340,6 +340,20 @@
   min-height: 26px;
 }
 
+/* 소독내용은 항목 문구가 길어 기타 체크박스와 입력칸을 함께 배치하고 남는 폭을 입력칸에 할당합니다. */
+.hub-plate__other-treatment {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 140px;
+  align-items: center;
+  gap: 6px;
+}
+
+.hub-plate__other-treatment .hub-plate__certificate-input {
+  min-width: 0;
+  flex: 1 1 0;
+}
+
 /* 일반 입력칸과 기타 소독지역 입력칸의 표 내부 높이를 통일합니다. */
 .hub-plate__paper .hub-plate__certificate-input {
   height: 26px;
@@ -369,14 +383,22 @@
   font-weight: 650;
 }
 
-/* 작성 카드의 발급 버튼을 기존 발급 이력의 주 동작과 같은 색으로 표시합니다. */
-.hub-plate__certificate-actions .hub-plate__issue:enabled {
+/* 필증 저장·발급과 출입 판정 버튼은 동일한 크기를 사용합니다. */
+.hub-plate__certificate-actions :is(.hub-plate__save, .hub-plate__issue),
+.hub-plate__admission-actions .gps-panel__button {
+  min-width: 40px;
+  min-height: 31px;
+}
+
+.hub-plate__certificate-actions .hub-plate__issue:enabled,
+.hub-plate__admission-actions .hub-plate__approve:enabled {
   border-color: var(--auth-action);
   background: var(--auth-action);
   color: white;
 }
 
-.hub-plate__certificate-actions .hub-plate__issue:enabled:hover {
+.hub-plate__certificate-actions .hub-plate__issue:enabled:hover,
+.hub-plate__admission-actions .hub-plate__approve:enabled:hover {
   border-color: var(--auth-action-hover);
   background: var(--auth-action-hover);
 }
@@ -551,11 +573,10 @@
   }
 }
 
-/* 차량 인식 결과 아래에 방문 목적과 수동 판정 결과를 배치합니다. */
+/* 인식 결과와 같은 좌우 여백을 두어 입력창이 카드 테두리에 붙지 않게 합니다. */
 .hub-plate__admission {
   border-top: 1px solid var(--vehicle-border);
-  padding-top: 12px;
-  margin-top: 8px;
+  padding: 8px 12px;
 }
 
 .hub-plate__admission h3,
@@ -567,20 +588,70 @@
 .hub-plate .hub-plate__admission :is(input, textarea) {
   width: 100%;
   min-width: 0;
+  min-height: 38px;
+  padding: 6px 10px;
+  font-size: 14px;
 }
 
-.hub-plate__admission textarea {
-  min-height: 64px;
-  resize: vertical;
+.hub-plate .hub-plate__admission textarea {
+  height: 40px;
+  min-height: 40px;
+  overflow-y: auto;
+  resize: none;
 }
 
-/* 미등록 판정 양식이 열린 경우 필증 표를 가리지 않도록 작업 영역이 내용 높이만큼 늘어납니다. */
-@media screen and (width > 1050px) {
-  .hub-plate:has(.hub-plate__admission) .hub-plate__workspace {
-    flex: 1 0 auto;
+.hub-plate__admission-controls {
+  width: max-content;
+  max-width: 100%;
+}
+
+/* 판정 버튼 두 개를 저장 버튼과 같은 폭으로 나란히 배치합니다. */
+.hub-plate__admission-actions {
+  display: grid;
+  width: 86px;
+  max-width: 100%;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+/* 출입 판정은 인식 결과 아래에 유지하고, 화면이 좁을 때는 필증 내부에서만 스크롤합니다. */
+@media screen and (width > 1250px) {
+  .hub-plate__workspace {
+    grid-template-rows: minmax(0, 1fr);
   }
 
-  .hub-plate:has(.hub-plate__admission) .hub-plate__panel {
-    grid-template-rows: auto auto;
+  .hub-plate__paper {
+    contain: size;
+  }
+
+  .hub-plate__admission form {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+  }
+
+  .hub-plate__admission form > .inline-feedback {
+    grid-column: 1 / -1;
+  }
+
+  /* 미등록 판정 입력과 필증의 상단 여백을 줄여 기존 표의 행 높이를 확보합니다. */
+  .hub-plate__admission {
+    gap: 4px;
+    padding-block: 6px;
+  }
+
+  .hub-plate .hub-plate__admission textarea {
+    height: 34px;
+    min-height: 34px;
+  }
+
+  .hub-plate__panel:has(.hub-plate__admission) .hub-plate__paper {
+    padding-block: 6px 4px;
+  }
+
+  .hub-plate__panel:has(.hub-plate__admission) .hub-plate__paper > img {
+    position: absolute;
+    inset-block-start: 6px;
+    inset-inline-start: 16px;
   }
 }

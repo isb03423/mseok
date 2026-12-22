@@ -5,20 +5,24 @@ const SSE_TOAST_DEDUPE_MS = 1500;
 const recentWarningToasts = new Set();
 let lastEventNotificationAt = 0;
 
-// 화면 본문과 분리된 공통 알림을 사용하고, 테마 변수는 앱의 최상위 요소에서 상속받습니다.
-function feedbackTarget() {
-    return document.querySelector('.app-theme') ?? document.body;
+// 관리자 화면에서는 현재 헤더의 실제 하단에서 여백을 두고 모든 안내를 시작합니다.
+function headerFeedbackOffset() {
+    if (typeof document === 'undefined') return 16;
+    const headerBottom = document.querySelector('.ops-header')?.getBoundingClientRect().bottom ?? 0;
+    return Math.max(16, Math.ceil(headerBottom + 12));
 }
 
-// 우측 상단에 이미 떠 있는 ElMessage 토스트가 있으면 그 아래로 ElNotification을 배치해 겹침을 막습니다.
-function notificationOffset() {
-    if (typeof document === 'undefined') return 16;
-    let bottom = 0;
-    for (const element of document.querySelectorAll('.el-message.is-right')) {
-        const rect = element.getBoundingClientRect();
-        if (rect.bottom > bottom) bottom = rect.bottom;
+// 작업 토스트와 실시간 알림을 같은 목록에 추가해 발생한 순서대로 세로 배치합니다.
+function feedbackTarget() {
+    const root = document.querySelector('.app-theme') ?? document.body;
+    let stack = root.querySelector(':scope > .feedback-stack');
+    if (!stack) {
+        stack = document.createElement('div');
+        stack.className = 'feedback-stack';
+        root.append(stack);
     }
-    return bottom > 0 ? Math.ceil(bottom + 12) : 16;
+    stack.style.setProperty('--feedback-top', `${headerFeedbackOffset()}px`);
+    return stack;
 }
 
 export function showToast(message, type = 'success', { dedupeWithEvent = true } = {}) {
@@ -53,7 +57,6 @@ export function showConnectionWarning(title, message) {
         message,
         type: 'warning',
         position: 'top-right',
-        offset: notificationOffset(),
         duration: 0,
         appendTo: feedbackTarget(),
     });
@@ -80,7 +83,6 @@ export function showEventNotification({ title, message, severity, onClick }) {
         message,
         type,
         position: 'top-right',
-        offset: notificationOffset(),
         duration,
         appendTo: feedbackTarget(),
         onClick,

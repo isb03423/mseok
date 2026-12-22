@@ -8,7 +8,7 @@ import {
   BIOSECURITY_REGIONS,
   BIOSECURITY_STATS,
 } from '../api/adminBiosecurityStatsDemo.js'
-import { DISTRICTS_BY_PROVINCE, shortProvinceName } from '../constants/koreanDistricts.js'
+import { PROVINCES, shortProvinceName } from '../constants/koreanDistricts.js'
 import { isDemoMode } from '../api/client.js'
 import { datePart, getData } from '../api/operations.js'
 import { useApiQuery } from '../composables/useApiQuery.js'
@@ -20,7 +20,7 @@ const props = defineProps({ data: { type: Object, default: () => BIOSECURITY_STA
 const period = ref('monthly')
 const region = ref('')
 const demoMode = isDemoMode()
-const provinces = Object.keys(DISTRICTS_BY_PROVINCE)
+const provinces = PROVINCES
 const provinceAliases = new Map(BIOSECURITY_REGIONS.map(({ name, province }) => [name, province]))
 const formatNumber = new Intl.NumberFormat('ko-KR')
 const fmt = (value) => formatNumber.format(value)

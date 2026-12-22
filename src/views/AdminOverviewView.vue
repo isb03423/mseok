@@ -467,7 +467,7 @@ const gpsOption = computed(() => ({
             전체보기 <ChevronRight />
           </button>
         </header>
-        <div class="overview-table overview-table--compact">
+        <div class="app-grid-body overview-table overview-table--compact">
           <AppDataTable
             :data="visits.map(([time, plate, facility, name, status, id]) => ({ id: id ?? plate, time, plate, facility, name, status }))"
             row-key="id"

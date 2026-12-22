@@ -417,6 +417,35 @@ describe('토스트와 SSE 알림 중복 방지', () => {
         vi.useRealTimers();
     });
 
+    // 관리자 헤더 아래에 작업 알림과 연결 경고가 발생 순서대로 함께 쌓이는지 확인합니다.
+    it('토스트와 연결 경고를 헤더 아래의 동일한 목록에 순서대로 표시한다', async () => {
+        const root = document.createElement('div');
+        root.className = 'app-theme';
+        const header = document.createElement('header');
+        header.className = 'ops-header';
+        root.append(header);
+        document.body.append(root);
+        vi.spyOn(header, 'getBoundingClientRect').mockReturnValue({ bottom: 50 });
+
+        const toast = feedback.showToast('작업 완료 위치 확인');
+        const notice = feedback.showConnectionWarning('연결 위치 확인', '테스트 알림');
+        const nextToast = feedback.showToast('두 번째 작업 완료');
+        await nextTick();
+
+        const stack = root.querySelector('.feedback-stack');
+        expect(stack.style.getPropertyValue('--feedback-top')).toBe('62px');
+        const items = [...stack.children];
+        expect(items).toHaveLength(3);
+        expect(items[0].textContent).toContain('작업 완료 위치 확인');
+        expect(items[1].textContent).toContain('연결 위치 확인');
+        expect(items[2].textContent).toContain('두 번째 작업 완료');
+
+        toast.close();
+        notice.close();
+        nextToast.close();
+        root.remove();
+    });
+
     it('SSE 알림 직후 발생하는 경고 토스트는 생략하고, 직전 경고 토스트는 닫아 SSE 알림만 남긴다', () => {
         const warningBefore = feedback.showToast('번호판 글자를 읽지 못했습니다.', 'warning');
         expect(warningBefore).not.toBeNull();

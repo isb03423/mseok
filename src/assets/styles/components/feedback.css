@@ -30,6 +30,36 @@
     box-shadow: 0 12px 32px rgb(20 28 38 / 18%);
 }
 
+/* 두 종류의 알림을 헤더 아래 5px 간격으로 쌓고, 닫힌 알림의 자리는 다음 알림이 채웁니다. */
+.feedback-stack {
+    position: fixed;
+    z-index: 9999;
+    inset-block-start: var(--feedback-top, 16px);
+    inset-inline-end: 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 5px;
+    inline-size: max-content;
+    max-inline-size: calc(100vw - 32px);
+    max-block-size: calc(100dvh - var(--feedback-top, 16px) - 16px);
+    overflow: auto;
+}
+
+.feedback-stack:empty {
+    display: none;
+}
+
+/* Element Plus의 개별 고정 좌표를 해제해 목록의 순서와 카드 높이에 따라 배치합니다. */
+.feedback-stack > :is(.el-message, .el-notification) {
+    position: relative;
+    inset: auto !important;
+    flex-shrink: 0;
+    max-inline-size: 100%;
+    transform: none;
+    transition-property: opacity;
+}
+
 .app-theme .el-message,
 .app-theme .el-notification {
     max-inline-size: calc(100vw - 2rem);

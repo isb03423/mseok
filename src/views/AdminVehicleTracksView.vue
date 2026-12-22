@@ -11,14 +11,13 @@ import {
   Route,
   Search,
   ShieldCheck,
-  SlidersHorizontal,
   TriangleAlert,
   Warehouse,
 } from 'lucide-vue-next'
 import { ElTableColumn } from 'element-plus'
 import { loadDemoPlateCorrection } from '../api/hubPlateDemo.js'
 import { DEMO_VEHICLE_TRACKS } from '../api/adminVehicleTrackDemo.js'
-import { DISTRICTS_BY_PROVINCE, regionSearchNames } from '../constants/koreanDistricts.js'
+import { PROVINCES, regionSearchNames } from '../constants/koreanDistricts.js'
 import { isDemoMode } from '../api/client.js'
 import { getData, kstDateTime, loadVehicles, vehicleStatusLabels } from '../api/operations.js'
 import { useApiQuery } from '../composables/useApiQuery.js'
@@ -43,18 +42,12 @@ const vehicleId = computed(() => selectedVehicle.value?.id)
 const plate = ref(target?.plate && target.plate !== '—' ? target.plate : '')
 const keyword = useDebouncedSearch(plate)
 const page = ref(1)
-const showFilters = ref(Boolean(target))
-// 카드 전체 높이에 맞춰 기본 13건, 검색 조건을 펼치면 7건으로 조정해 빈 공간과 페이지 스크롤을 모두 줄입니다.
-const pageSize = computed(() => (showFilters.value ? 7 : 13))
-watch(pageSize, (next, prev) => {
-  page.value = Math.floor(((page.value - 1) * prev) / next) + 1
-}, { flush: 'sync' })
+// 검색 조건을 두 줄로 고정하여 확보한 목록 공간에 차량을 표시합니다.
+const pageSize = 13
 const region = ref('')
-// 경로 분류 대신 출입 이력에서 계산된 방역 이행 상태를 화면에서 필터링합니다.
-const biosecurityFilter = ref('')
 const selectedEvent = ref(null)
 const eventsTable = ref(null)
-const provinces = Object.keys(DISTRICTS_BY_PROVINCE)
+const provinces = PROVINCES
 const plateKey = (value) => value.replace(/\s/g, '').toUpperCase()
 
 // ISO 형식의 날짜 문자열끼리 비교해 출발 시간이 선택한 조회 기간에 들어오는 경로를 찾습니다.
@@ -62,7 +55,7 @@ const invalidRange = computed(() => Boolean(start.value && end.value && start.va
 // 번호 검색은 목록만 갱신합니다. 새 차량을 선택할 때 경로를 바꾸므로 검색 중에도 현재 경로를 볼 수 있습니다.
 watch(keyword, () => { page.value = 1 }, { flush: 'sync' })
 const catalog = useApiQuery(() => !demoMode && ({
-  page: page.value - 1, size: pageSize.value, plateNumber: keyword.value, gpsEquipped: true,
+  page: page.value - 1, size: pageSize, plateNumber: keyword.value, gpsEquipped: true,
 }), loadVehicles)
 const result = useApiQuery(() => !demoMode && !invalidRange.value && vehicleId.value && ({
   id: vehicleId.value, from: start.value && start.value + ':00+09:00',
@@ -71,10 +64,11 @@ const result = useApiQuery(() => !demoMode && !invalidRange.value && vehicleId.v
 const demoMatches = computed(() => DEMO_VEHICLE_TRACKS.map((item) =>
   item.id === 'track-hongseong' ? { ...item, plate: loadDemoPlateCorrection() || item.plate } : item,
 ).filter((item) => plateKey(item.plate).includes(plateKey(keyword.value))))
+// 차량 목록에는 등록 상태를 표시하고 지역 조건은 선택 차량의 경로 조회에서 사용합니다.
 const vehicles = computed(() => demoMode
-  ? demoMatches.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value)
+  ? demoMatches.value.slice((page.value - 1) * pageSize, page.value * pageSize)
   : catalog.data.value?.items.map((item) => ({
-    id: item.vehicleId, plate: item.plateNumber, registeredAt: item.region ?? '—',
+    id: item.vehicleId, plate: item.plateNumber,
     registration: vehicleStatusLabels[item.status] ?? '—',
   })) ?? [])
 const awaitingTarget = ref(Boolean(target && target.id == null && plate.value))
@@ -87,21 +81,19 @@ watch([vehicles, () => catalog.pending.value], ([items, pending]) => {
 // 새 페이지를 불러오는 동안 직전 페이지 수를 유지해 페이지 버튼이 사라지지 않게 합니다.
 const pageInfo = computed((previous) => catalog.data.value?.pageInfo ?? previous)
 const vehicleCount = computed(() => demoMode ? demoMatches.value.length : catalog.data.value?.pageInfo?.totalElements)
-const pageCount = computed(() => demoMode ? Math.ceil(demoMatches.value.length / pageSize.value) : pageInfo.value?.totalPages ?? 1)
+const pageCount = computed(() => demoMode ? Math.ceil(demoMatches.value.length / pageSize) : pageInfo.value?.totalPages ?? 1)
 
 const track = computed(() => {
   if (invalidRange.value) return null
   if (!demoMode) {
     const data = result.data.value
     if (!data || (!data.coordinates.length && !data.events.length)) return null
-    // 화면의 이행 상태 필터는 서버가 판정한 전체 경로 이행 상태와 비교합니다.
-    if (biosecurityFilter.value === 'complete' && data.summary.biosecurityStatus !== 'FULFILLED') return null
-    if (biosecurityFilter.value === 'review' && data.summary.biosecurityStatus !== 'SUSPECTED') return null
     return {
       completed: data.summary.biosecurityStatus === 'FULFILLED', distance: data.summary.totalDistanceKm,
       points: data.coordinates,
       events: data.events.map((item) => ({
         id: item.seq, time: kstDateTime(item.occurredAt), type: item.eventType || '시설 방문',
+        facilityType: item.facilityType,
         site: item.facilityName, linked: item.biosecurityLinked,
         latitude: item.latitude, longitude: item.longitude,
       })),
@@ -114,8 +106,7 @@ const track = computed(() => {
         item.id === vehicleId.value &&
         (!start.value || departure >= start.value) &&
         (!end.value || departure <= end.value) &&
-        (!region.value || item.region === region.value) &&
-        (!biosecurityFilter.value || item.completed === (biosecurityFilter.value === 'complete'))
+        (!region.value || item.region === region.value)
       )
     }) ?? null
   )
@@ -125,7 +116,7 @@ const track = computed(() => {
 const events = computed(() => track.value?.events ?? [])
 const departure = computed(() => events.value[0])
 const arrival = computed(() => events.value.at(-1))
-const visits = computed(() => demoMode ? events.value.filter((event) => event.type !== '이동 시작').length : result.data.value?.summary.visitedFacilityCount ?? 0)
+const visits = computed(() => demoMode ? events.value.length : result.data.value?.summary.visitedFacilityCount ?? 0)
 const elapsed = computed(() => {
   if (!demoMode) {
     const minutes = result.data.value?.summary.totalDurationMin
@@ -147,13 +138,13 @@ const routeMarkers = computed(() => {
     const tone = eventTone(index)
     return point ? [{
       ...point, id: index, label: '지도 ' + event.site, tone: eventTones[tone],
-      text: tone === 'start' ? '출발' : tone === 'end' ? '도착' : String(index + 1),
+      text: eventLabel(index),
     }] : []
   })
   const path = trackPath.value
   const endpoints = [
-    { point: path[0], id: 'gps-start', label: 'GPS 출발점', text: '출발', tone: 'green' },
-    { point: path.length > 1 ? path.at(-1) : null, id: 'gps-end', label: 'GPS 도착점', text: '도착', tone: 'red' },
+    { point: path[0], id: 'gps-start', label: 'GPS 시작점', text: 'GPS 시작', tone: 'blue' },
+    { point: path.length > 1 ? path.at(-1) : null, id: 'gps-end', label: 'GPS 끝점', text: 'GPS 끝', tone: 'blue' },
   ]
   for (const { point, ...marker } of endpoints) {
     if (point && !markers.some((item) => item.latitude === point.latitude && item.longitude === point.longitude)) {
@@ -190,7 +181,7 @@ const summary = computed(() => [
 ])
 
 // 다른 차량이나 조회 조건으로 바꾸면 이전 경로의 이벤트 선택을 해제합니다.
-watch([vehicleId, start, end, region, biosecurityFilter], () => { selectedEvent.value = null })
+watch([vehicleId, start, end, region], () => { selectedEvent.value = null })
 
 // 행과 지도 마커는 이벤트의 같은 순번을 사용해 양쪽에서 선택 상태가 일치합니다.
 function toggleEvent(index) {
@@ -213,9 +204,18 @@ async function selectMapEvent(index) {
   if (selectedEvent.value === index) eventsTable.value?.scrollToRow(index)
 }
 
+// 서버의 이벤트 유형을 사용하고 기간 내 첫 행과 마지막 행을 출발·도착으로 추정하지 않습니다.
+// 시설 종류가 포함된 응답에서는 일반 출입 기록을 경유 이벤트로 구분합니다.
 function eventTone(index) {
-  if (index === 0) return 'start'
-  return index === events.value.length - 1 ? 'end' : 'stop'
+  const { type, facilityType } = events.value[index]
+  if (type === 'DEPARTURE' || (type === 'OUT' && (!facilityType || facilityType === 'DISINFECTION_HUB'))) return 'start'
+  if (type === 'ARRIVAL' || (type === 'IN' && (!facilityType || facilityType === 'LIVESTOCK_FACILITY'))) return 'end'
+  return 'stop'
+}
+
+function eventLabel(index) {
+  const tone = eventTone(index)
+  return tone === 'start' ? '출발' : tone === 'end' ? '도착' : String(index + 1)
 }
 </script>
 
@@ -254,25 +254,10 @@ function eventTone(index) {
           <small v-if="vehicleCount != null">{{ vehicleCount.toLocaleString('ko-KR') }}대</small>
         </header>
         <div class="vehicle-tracks__criteria">
-          <div class="vehicle-tracks__search" role="search" aria-label="경로 조회 차량 검색">
-            <label class="vehicle-register__plate-search">
-              <Search aria-hidden="true" />
-              <input v-model.trim="plate" type="search" aria-label="차량번호 검색" placeholder="차량번호 검색" />
-            </label>
-            <button
-              type="button"
-              class="vehicle-register__reset vehicle-tracks__filter-button"
-              :aria-expanded="showFilters"
-              aria-controls="track-search-filters"
-              @click="showFilters = !showFilters"
-            >
-              <SlidersHorizontal aria-hidden="true" />검색 조건
-            </button>
-          </div>
-          <!-- 기간·지역·이행 상태는 현재 선택 차량의 경로에 바로 적용합니다. -->
-          <form v-show="showFilters" id="track-search-filters" class="vehicle-tracks__filters" @submit.prevent>
+          <!-- 기간과 지역은 선택 차량의 경로에 바로 적용하고 차량번호는 목록을 검색합니다. -->
+          <form class="vehicle-tracks__filters" role="search" aria-label="이동 경로 검색 조건" @submit.prevent>
             <label>
-              조회 시작
+              조회 시작 일시
               <input
                 v-model="start"
                 type="datetime-local"
@@ -281,7 +266,7 @@ function eventTone(index) {
               />
             </label>
             <label>
-              조회 종료
+              조회 종료 일시
               <input
                 v-model="end"
                 type="datetime-local"
@@ -290,24 +275,23 @@ function eventTone(index) {
               />
             </label>
             <label>
+              차량번호 검색
+              <span class="vehicle-register__plate-search">
+                <Search aria-hidden="true" />
+                <input v-model.trim="plate" type="search" aria-label="차량번호 검색" placeholder="차량번호 검색" />
+              </span>
+            </label>
+            <label>
               지역
               <select v-model="region">
                 <option value="">전체 지역</option>
                 <option v-for="name in provinces" :key="name">{{ name }}</option>
               </select>
             </label>
-            <label>
-              방역 이행
-              <select v-model="biosecurityFilter">
-                <option value="">전체</option>
-                <option value="complete">이행 완료</option>
-                <option value="review">확인 필요</option>
-              </select>
-            </label>
           </form>
           <InlineFeedback v-if="invalidRange" message="조회 시작은 종료보다 늦을 수 없습니다." />
         </div>
-        <div class="vehicle-tracks__table-area" :aria-busy="catalog.pending.value">
+        <div class="app-grid-body vehicle-tracks__table-area" :aria-busy="catalog.pending.value">
           <ApiQueryStatus :pending="catalog.pending.value" :error="catalog.error.value" @retry="catalog.retry" />
           <AppDataTable
             v-if="!catalog.pending.value && !catalog.error.value"
@@ -326,13 +310,12 @@ function eventTone(index) {
                 <span class="app-data-table__primary">{{ row.plate }}</span>
               </template>
             </ElTableColumn>
-            <ElTableColumn label="등록 상태" width="76">
+            <ElTableColumn label="등록 상태" min-width="76">
               <template #default="{ row }">
                 <span v-if="row.registration === '등록'" class="vehicle-register__badge">{{ row.registration }}</span>
                 <span v-else>{{ row.registration }}</span>
               </template>
             </ElTableColumn>
-            <ElTableColumn prop="registeredAt" label="등록지역" min-width="90" />
           </AppDataTable>
         </div>
         <AppPagination
@@ -377,7 +360,7 @@ function eventTone(index) {
         <div v-if="track" class="vehicle-tracks__legend" aria-label="이동 경로 범례">
           <span class="vehicle-track-tone--start"><MapPin aria-hidden="true" />출발지</span>
           <span class="vehicle-track-tone--end"><MapPin aria-hidden="true" />도착지</span>
-          <span v-if="events.length > 2" class="vehicle-track-tone--stop"><i aria-hidden="true"></i>경유지</span>
+          <span v-if="events.some((_, index) => eventTone(index) === 'stop')" class="vehicle-track-tone--stop"><i aria-hidden="true"></i>경유지</span>
           <span class="vehicle-track-tone--stop"
             ><i class="vehicle-tracks__legend-line" aria-hidden="true"></i>이동 경로</span
           >
@@ -386,37 +369,34 @@ function eventTone(index) {
 
       <section class="vehicle-register__card vehicle-tracks__events" aria-labelledby="track-events-title">
         <header class="gps-panel__header">
-          <h2 id="track-events-title"><List aria-hidden="true" />이동 경로 이벤트 목록</h2>
+          <h2 id="track-events-title"><List aria-hidden="true" />이동 경로</h2>
         </header>
-        <div v-if="track" class="vehicle-tracks__table-area">
+        <div v-if="track" class="app-grid-body vehicle-tracks__table-area">
           <AppDataTable
             ref="eventsTable"
             :data="events"
             :current-row-key="selectedEvent ?? ''"
-            aria-label="이동 경로 이벤트 목록"
+            aria-label="이동 경로"
             empty-text="이동 경로 이벤트가 없습니다."
-            :max-height="460"
+            height="100%"
             :row-class-name="({ rowIndex }) => (selectedEvent === rowIndex ? 'is-selected' : '')"
             clickable
             @row-click="selectEventRow"
           >
-            <ElTableColumn label="순서" width="54">
+            <ElTableColumn label="순서" width="60">
               <template #default="{ $index }">
                 <span class="vehicle-tracks__sequence" :class="'vehicle-track-tone--' + eventTone($index)">{{
-                  events.length > 1 && $index === 0
-                    ? '출발'
-                    : events.length > 1 && $index === events.length - 1
-                      ? '도착'
-                      : $index + 1
+                  eventLabel($index)
                 }}</span>
               </template>
             </ElTableColumn>
-            <ElTableColumn label="일시" width="88">
+            <!-- 공통 그리드 행 높이를 유지하도록 날짜와 시간을 한 줄로 표시합니다. -->
+            <ElTableColumn label="일시" min-width="154">
               <template #default="{ row }">
-                <span class="vehicle-tracks__event-time">{{ dateText(row.time) }}<br />{{ timeText(row.time) }}</span>
+                <span class="vehicle-tracks__event-time">{{ dateText(row.time) }} {{ timeText(row.time) }}</span>
               </template>
             </ElTableColumn>
-            <ElTableColumn label="시설명" min-width="150">
+            <ElTableColumn label="시설명" min-width="150" show-overflow-tooltip>
               <template #default="{ row }">
                 <span class="app-data-table__primary">{{ row.site || '—' }}</span>
               </template>

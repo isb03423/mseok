@@ -153,12 +153,8 @@
 
 /* ElTable이 고정 헤더와 본문 스크롤을 자체 관리하도록 표 컨테이너 높이를 명시합니다. */
 .facility-overview__table {
-  height: 308px;
-  overflow: hidden;
-}
-
-.facility-overview__table :is(th, td) {
-  padding-block: 9px;
+  min-height: 308px;
+  contain: size;
 }
 
 .facility-overview__badge {
@@ -200,31 +196,6 @@
     max-height: none;
   }
 
-  /* 두 목록의 열 너비와 행 높이를 통일하고, 검색 결과가 달라져도 같은 간격을 유지합니다. */
-  .facility-overview__table table {
-    table-layout: fixed;
-  }
-
-  .facility-overview__table thead tr {
-    height: 38px;
-  }
-
-  .facility-overview__table tbody tr {
-    height: 43px;
-  }
-
-  .facility-overview__table thead th:nth-child(1) {
-    width: 24%;
-  }
-
-  .facility-overview__table thead th:nth-child(2) {
-    width: 26%;
-  }
-
-  .facility-overview__table :is(th, td) {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
 }
 
 @media (width <= 970px) {

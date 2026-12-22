@@ -120,6 +120,11 @@
 }
 
 .vehicle-register__filter-row {
+  grid-template-columns: auto repeat(4, minmax(0, 1fr));
+}
+
+/* 차량 등록 조회는 시·도와 시·군·구를 포함한 여섯 선택 상자를 한 줄에 정렬합니다. */
+.vehicle-register__filters--registration .vehicle-register__filter-row {
   grid-template-columns: auto repeat(6, minmax(0, 1fr));
 }
 
@@ -351,25 +356,11 @@
   height: 17px;
 }
 
-.vehicle-register__table {
-  overflow-x: auto;
-}
-
-.vehicle-register__table table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 14px;
-  white-space: nowrap;
-}
-
-.vehicle-register__table :is(th, td) {
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--vehicle-border);
-  text-align: start;
-}
-
-.vehicle-register__table thead {
-  background: var(--ops-header);
+/* 그리드 안의 권한 변경 버튼은 공통 행 높이보다 커지지 않도록 조정합니다. */
+.admin-user-management .app-data-table .vehicle-register__reset {
+  min-height: 28px;
+  padding-block: 2px;
+  font-size: 13px;
 }
 
 .vehicle-register__badge {
@@ -496,18 +487,22 @@
     align-self: stretch;
   }
 
-  /* ElTable이 고정 헤더와 본문 스크롤을 자체 관리하도록 바깥 래퍼 스크롤을 막고 최소 높이를 확보합니다. */
+  /* ElTable이 남은 카드 높이에서 고정 헤더와 본문 스크롤을 자체 관리합니다. */
   .vehicle-register--fill-results .vehicle-register__results > .vehicle-register__table {
     contain: size;
-    min-block-size: 240px;
+    min-block-size: 220px;
     overflow: hidden;
   }
 }
 
-/* 시·도와 시·군·구를 추가해 조건이 늘었으므로 중간 너비에서는 세 칸씩 줄을 나눕니다. */
+/* 중간 너비에서는 차량 조회 조건을 두 칸씩 배치해 선택 상자의 너비를 확보합니다. */
 @media (width <= 1080px) {
   .vehicle-register__filter-row {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .vehicle-register__filters--registration .vehicle-register__filter-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .vehicle-register__filter-row h2 {

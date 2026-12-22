@@ -113,6 +113,7 @@ const resolveVehicleClass = (label) => {
 }
 const listing = useApiQuery(() => {
   if (demoMode) return null
+  // 선택한 시·도 또는 시·군·구를 기존 지역 조회 파라미터로 전달합니다.
   const { query, province, district, type, purpose, status, gps, from, to } = filters.value
   return {
     plateNumber: query, region: district || regionSearchNames(province), vehicleClass: resolveVehicleClass(type),
@@ -137,7 +138,7 @@ const details = useApiQuery(
     return { vehicle, history: history.items }
   },
 )
-// 결과 표와 상세정보에 표시할 항목만 변환합니다. 차종과 지역은 조회 조건에서 사용합니다.
+// 결과 표와 상세정보에 표시할 항목만 변환합니다. 차종은 조회 조건에서 사용합니다.
 const mapVehicle = (item) => ({
   id: item.vehicleId, plate: item.plateNumber,
   purpose: vehicleTypes[item.vehicleType] ?? item.vehicleType ?? '—',
@@ -327,7 +328,7 @@ async function closeDetail() {
             </select>
           </label>
         </header>
-        <div class="vehicle-register__table">
+        <div class="app-grid-body vehicle-register__table">
           <AppDataTable
             ref="resultsTable"
             :data="pageRows"

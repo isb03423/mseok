@@ -18,7 +18,7 @@ import { ElTableColumn } from 'element-plus'
 import { ADMIN_VEHICLE_VISITS, ADMIN_VISIT_SUMMARY } from '../api/adminVehicleVisitDemo.js'
 import { loadDemoPlateCorrection } from '../api/hubPlateDemo.js'
 import { createHubDemoCertificateRows } from '../api/hubCertificateIssueDemo.js'
-import { DISTRICTS_BY_PROVINCE, regionSearchNames } from '../constants/koreanDistricts.js'
+import { PROVINCES, regionSearchNames } from '../constants/koreanDistricts.js'
 import { isDemoMode } from '../api/client.js'
 import { displayDateTime, facilityLabel, kstDateTime, loadCertificatePersonalInformation, loadVisitCertificate, loadVisits, vehicleTypes } from '../api/operations.js'
 import { useApiQuery } from '../composables/useApiQuery.js'
@@ -43,7 +43,7 @@ const defaults = {
   plate: '',
   status: '',
 }
-const regions = Object.keys(DISTRICTS_BY_PROVINCE)
+const regions = PROVINCES
 const facilityTypes = ['거점소독시설', '통제초소']
 
 // draft에는 입력 중인 값, filters에는 마지막으로 조회 버튼을 눌렀을 때의 조건을 보관합니다.
@@ -340,7 +340,7 @@ function toggleSort() {
             <span aria-live="polite">총 {{ resultCount.toLocaleString('ko-KR') }}건</span>
           </h2>
         </header>
-        <div class="vehicle-register__table vehicle-visits__table">
+        <div class="app-grid-body vehicle-register__table vehicle-visits__table">
           <AppDataTable
             ref="visitsTable"
             :data="pageRows"
@@ -433,20 +433,23 @@ function toggleSort() {
             </button>
           </div>
         </header>
-        <p v-if="certificate.pending.value" role="status">소독필증을 불러오는 중입니다.</p>
-        <ApiQueryStatus v-else-if="certificate.error.value" :error="certificate.error.value" @retry="certificate.retry" />
-        <template v-else-if="preview">
-          <ApiQueryStatus v-if="revealId != null" :pending="personalInformation.pending.value"
-            :error="personalInformation.error.value" @retry="personalInformation.retry" />
-          <DisinfectionCertificate
-            :serial="preview.number"
-            :details="preview.details"
-            heading-tag="h3"
-            :notice="unconfirmedPreview ? '위 차량의 소독 상태를 확인이 필요합니다.' : undefined"
-            :notice-warning="unconfirmedPreview"
-          />
-        </template>
-        <p v-else>{{ selectedVisit?.plate }} 출입 건에 연결된 소독필증이 없습니다.</p>
+        <!-- 필증 내용만 스크롤할 수 있도록 제목과 닫기 버튼에서 분리합니다. -->
+        <div class="vehicle-visits__preview-content">
+          <p v-if="certificate.pending.value" role="status">소독필증을 불러오는 중입니다.</p>
+          <ApiQueryStatus v-else-if="certificate.error.value" :error="certificate.error.value" @retry="certificate.retry" />
+          <template v-else-if="preview">
+            <ApiQueryStatus v-if="revealId != null" :pending="personalInformation.pending.value"
+              :error="personalInformation.error.value" @retry="personalInformation.retry" />
+            <DisinfectionCertificate
+              :serial="preview.number"
+              :details="preview.details"
+              heading-tag="h3"
+              :notice="unconfirmedPreview ? '위 차량의 소독 상태를 확인이 필요합니다.' : undefined"
+              :notice-warning="unconfirmedPreview"
+            />
+          </template>
+          <p v-else>{{ selectedVisit?.plate }} 출입 건에 연결된 소독필증이 없습니다.</p>
+        </div>
       </section>
     </div>
   </div>

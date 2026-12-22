@@ -44,7 +44,8 @@ const fields = [
         </tr>
       </tbody>
     </table>
-    <p class="disinfection-certificate__notice" :class="{ 'disinfection-certificate__notice--unconfirmed': noticeWarning }">
+    <!-- 작성 화면처럼 별도 상태 표시가 있는 경우 빈 안내 문구로 박스를 숨길 수 있습니다. -->
+    <p v-if="notice" class="disinfection-certificate__notice" :class="{ 'disinfection-certificate__notice--unconfirmed': noticeWarning }">
       <component :is="noticeWarning ? TriangleAlert : CircleCheck" :size="18" aria-hidden="true" />{{ notice }}
     </p>
   </article>

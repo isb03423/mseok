@@ -134,7 +134,7 @@ async function submit() {
 </script>
 
 <template>
-  <div class="vehicle-register admin-user-management">
+  <div class="vehicle-register vehicle-register--fill-results admin-user-management">
     <p class="overview-intro">관리자 계정을 추가하고 사용자별 관리 권한을 설정할 수 있습니다.</p>
     <!-- 차량 등록 조회에서 사용하는 카드와 검색 컨트롤을 사용자 목록에도 동일하게 적용합니다. -->
     <form
@@ -194,11 +194,12 @@ async function submit() {
         label="사용자 목록 조회 중" @retry="directory.retry" />
       <ApiQueryStatus :pending="hubs.pending.value" :error="hubs.error.value"
         label="거점소독시설 조회 중" @retry="hubs.retry" />
-      <div class="vehicle-register__table">
+      <div class="app-grid-body vehicle-register__table">
         <AppDataTable
           :data="filteredUsers"
           row-key="id"
           aria-label="사용자 목록"
+          height="100%"
           :empty-text="users.length ? '조회 조건에 맞는 사용자가 없습니다.' : '등록된 사용자가 없습니다.'"
         >
           <ElTableColumn prop="id" label="아이디" min-width="120" />

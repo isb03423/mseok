@@ -210,7 +210,7 @@ const hourlyOption = computed(() => ({
           </button>
         </header>
         <ApiQueryStatus v-if="equipmentQuery" :pending="equipmentQuery.pending.value" :error="equipmentQuery.error.value" @retry="equipmentQuery.retry" />
-        <div class="overview-table hub-table">
+        <div class="app-grid-body overview-table hub-table">
           <AppDataTable
             :data="data.equipment"
             aria-label="소독설비 운영 현황"
@@ -242,7 +242,7 @@ const hourlyOption = computed(() => ({
             출입 이력 <ChevronRight aria-hidden="true" />
           </button>
         </header>
-        <div class="overview-table overview-table--compact hub-table">
+        <div class="app-grid-body overview-table overview-table--compact hub-table">
           <AppDataTable :data="recentPreview" aria-label="최근 차량 소독 이력" empty-text="최근 소독 이력이 없습니다.">
             <!-- 번호 머리글과 상태 배지가 잘리지 않도록 필요한 열 너비를 확보합니다. -->
             <ElTableColumn label="번호" width="48" align="center">

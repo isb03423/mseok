@@ -1,7 +1,7 @@
 // API-13(GET /api/v1/biosecurity-violations)에 연결하기 전 사용하는 합성 탐지 자료입니다.
 export const VIOLATION_TYPES = {
-  NO_RECORD: { label: '소독 기록 없음', record: '연계 기록 없음' },
-  UNREGISTERED: { label: '미등록 차량', record: '차량 등록 정보 없음' },
+  NO_RECORD: { label: '소독 기록 없음' },
+  UNREGISTERED: { label: '미등록 차량' },
 }
 
 export const VIOLATION_STATES = {
@@ -32,11 +32,11 @@ export const ADMIN_VIOLATIONS = [...firstCases, ...remainingCases].map(
     id: 'violation-demo-' + (index + 1),
     plate,
     type,
+    // 발생일과 시각을 별도로 보관해 날짜 조회와 화면 표시에서 함께 사용합니다.
     time,
     date: '2026-12-10',
     vehicleId: index === 0 ? 'track-hongseong' : index === 1 ? 'track-boryeong' : null,
     status,
     visit: '2026.12.10 ' + time + ' 농가 진입',
-    record: status === 'resolved' ? '소독·출입 기록 대조 완료' : VIOLATION_TYPES[type].record,
   }),
 )

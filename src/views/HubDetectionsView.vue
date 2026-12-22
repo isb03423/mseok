@@ -420,12 +420,13 @@ async function saveAction() {
               <span>({{ demoMode ? detections.length : listing.data.value?.pageInfo.totalElements ?? 0 }}건)</span>
             </h2>
           </header>
-          <div class="vehicle-register__table">
+          <div class="app-grid-body vehicle-register__table">
             <AppDataTable
               :data="visibleDetections"
               row-key="id"
               :current-row-key="selectedRow?.id ?? ''"
               aria-label="미이행 의심 대상 목록"
+              height="100%"
               empty-text="탐지 내역이 없습니다."
               :row-class-name="({ row }) => (selectedRow?.id === row.id ? 'hub-detections__selected is-selected' : '')"
               clickable
@@ -447,7 +448,7 @@ async function saveAction() {
                   >
                 </template>
               </ElTableColumn>
-              <ElTableColumn label="조치" width="76">
+              <ElTableColumn label="조치" width="76" fixed="right">
                 <template #default="{ row }">
                   <button
                     class="hub-plate__detail-button"
@@ -478,10 +479,11 @@ async function saveAction() {
               <h2><FileText aria-hidden="true" />최근 탐지 기록 <span>(최근 7일)</span></h2>
             </header>
             <ApiQueryStatus :pending="recent.pending.value" :error="recent.error.value" @retry="recent.retry" />
-            <div class="vehicle-register__table">
+            <div class="app-grid-body vehicle-register__table">
               <AppDataTable
                 :data="visibleRecent"
                 aria-label="최근 탐지 기록"
+                height="100%"
                 empty-text="최근 7일간의 탐지 기록이 없습니다."
               >
                 <ElTableColumn label="번호" width="56">
@@ -575,7 +577,7 @@ async function saveAction() {
         </section>
         <section class="hub-detections__actions-log">
           <h3><ClipboardList aria-hidden="true" />조치 이력</h3>
-          <div class="vehicle-register__table">
+          <div class="app-grid-body vehicle-register__table">
             <AppDataTable :data="selected.actions" aria-label="조치 이력" empty-text="등록된 조치 이력이 없습니다.">
               <ElTableColumn prop="time" label="일시" width="135" />
               <ElTableColumn prop="detail" label="조치 내용" min-width="140" />

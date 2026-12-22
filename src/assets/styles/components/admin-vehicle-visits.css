@@ -8,6 +8,31 @@
   gap: 10px;
 }
 
+/* 데스크톱에서는 미리보기 내용이 결과 카드 높이를 넘겨 전체 화면을 늘리지 않도록 합니다. */
+@media screen and (width > 1250px) {
+  .vehicle-visits .vehicle-register__detail {
+    display: flex;
+    min-height: 0;
+    flex-direction: column;
+    contain: size;
+  }
+
+  .vehicle-visits .vehicle-register__detail > .vehicle-register__results-header {
+    flex-shrink: 0;
+  }
+
+  .vehicle-visits__preview-content {
+    min-height: 0;
+    flex: 1;
+    overflow: auto;
+  }
+
+  /* 보통의 화면에서는 필증 전체를 볼 수 있게 표의 세로 여백을 조금 줄입니다. */
+  .vehicle-visits__preview-content .disinfection-certificate :is(th, td) {
+    padding-block: 3px;
+  }
+}
+
 /* 등록 조회 화면의 카드·테이블 스타일을 함께 사용하고, 출입 이력용 필터 배치와 상태색만 추가합니다. */
 .vehicle-visits__filters {
   grid-template-columns: minmax(330px, 1.65fr) repeat(2, minmax(130px, 0.9fr)) minmax(160px, 1fr);

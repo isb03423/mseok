@@ -24,6 +24,7 @@ const demoMode = isDemoMode();
 const route = useRoute();
 const router = useRouter();
 const DEMO_SESSION_KEY = 'mseok.driver.demo-authenticated';
+const SERVICE_SCREENS = ['certificate', 'history', 'vehicles'];
 const TITLES = {
     home: '운전자 서비스',
     pass: 'PASS 본인인증',
@@ -38,7 +39,7 @@ const authenticated = ref(false);
 const screen = computed(() => {
     if (!authenticated.value) return 'pass';
     const requested = route.query.screen;
-    return ['certificate', 'history', 'vehicles'].includes(requested) ? requested : 'home';
+    return SERVICE_SCREENS.includes(requested) ? requested : 'home';
 });
 const heading = ref(null);
 const historyFrom = ref('certificate');
@@ -61,6 +62,11 @@ const operationLabel = computed(() => (operation.value?.running ? '운행 종료
 function restoreScreen() {
     if (!authenticated.value) return;
     const query = route.query;
+    // 삭제된 차량 등록·이동경로 화면 등의 과거 URL은 서비스 첫 화면으로 정리합니다.
+    if (query.screen != null && !SERVICE_SCREENS.includes(query.screen)) {
+        router.replace({ path: route.path, query: {} });
+        return;
+    }
     selectedVehicle.value =
         vehicles.value.find((vehicle) => String(vehicle.id) === query.vehicle)?.plate ?? vehicles.value[0]?.plate ?? '';
     selectedRecord.value = typeof query.record === 'string' ? query.record : '';

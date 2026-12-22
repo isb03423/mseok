@@ -101,6 +101,31 @@ describe('운전자 PortOne 본인인증', () => {
         expect(view.get('h1').text()).toBe('운전자 서비스');
     });
 
+    // 실서버 모드에서 확정되지 않은 운행 API 요청을 보내거나 모의 상태를 표시하지 않습니다.
+    it('운행 API 미확정 상태에서도 본인 차량 및 소독필증 업무 메뉴를 제공한다', async () => {
+        requestVerification.mockResolvedValue({ identityVerificationId: authRequestId });
+        transport.mockImplementation(async ({ url }) => {
+            if (url === '/auth/driver/identity/requests') return success({ authRequestId });
+            if (url.endsWith('/driver-verify')) return success({ accessToken: 'test-driver-token' });
+            if (url === '/me/vehicles')
+                return success({ vehicles: [{ vehicleId: 1, plateNumber: '00가0000', status: 'ACTIVE' }] });
+            throw new Error(`Unexpected API call: ${url}`);
+        });
+        await startFrom();
+        await view
+            .findAll('button')
+            .find((button) => button.text() === '내 차량 관리 >')
+            .trigger('click');
+        await flushPromises();
+        const card = view.get('.driver-vehicle');
+        expect(card.get('[role="status"]').text()).toContain('API 연동 대기');
+        const operationButton = card.findAll('button').find((button) => button.text() === '운행 시작');
+        expect(operationButton.attributes()).toHaveProperty('disabled');
+        expect(card.text()).toContain('소독필증 조회');
+        expect(card.text()).toContain('발급이력 확인');
+        expect(transport).toHaveBeenCalledTimes(3);
+    });
+
     it('리디렉션으로 돌아오면 응답 파라미터를 지우고 인증 뒤 서비스 화면을 연다', async () => {
         requestVerification.mockResolvedValue(undefined);
         await startFrom();

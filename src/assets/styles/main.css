@@ -725,11 +725,23 @@ button {
   gap: 13px;
 }
 
+/* 운행 버튼의 높이를 줄이고 아래 조회 버튼과 간격을 둡니다. */
+.driver-vehicle__operation {
+  min-height: 40px;
+  margin-bottom: 8px;
+  padding: 4px;
+}
+
+/* 차량 관리의 운행 버튼과 조회 버튼은 화면 크기에 따라 같은 글자 크기를 사용합니다. */
+.driver-vehicle__operation,
+.driver-vehicle__actions .admin-auth__action {
+  font-size: clamp(14px, 4vw, 20px);
+}
+
 .driver-vehicle__actions .admin-auth__action {
   min-height: 38px;
   padding: 4px;
   color: var(--auth-muted);
-  font-size: clamp(14px, 4vw, 20px);
 }
 
 .driver-badge {
@@ -968,7 +980,7 @@ button {
   min-height: 48px;
   gap: 10px;
   padding: 8px 13px;
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 600;
 }
 

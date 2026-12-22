@@ -207,7 +207,7 @@ async function showEquipment(id) {
 
     <section class="vehicle-register__card vehicle-register__results" aria-labelledby="equipment-list-title">
       <header class="vehicle-register__results-header"><h2 id="equipment-list-title"><ClipboardList aria-hidden="true" />소독설비별 상태</h2></header>
-      <div class="vehicle-register__table">
+      <div class="app-grid-body vehicle-register__table">
         <AppDataTable
           :data="equipment"
           row-key="id"

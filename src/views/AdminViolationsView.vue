@@ -124,7 +124,13 @@ const rows = computed(() =>
 const selected = computed(
   () => rows.value.find((item) => item.id === selectedId.value) ?? rows.value[0],
 )
-// 출입과 소독 시각은 선택한 탐지 건의 상세에서 읽습니다. 목록의 최근 결과를 임의로 연결하지 않습니다.
+
+// 시각만 들어 있는 기존 시연 자료도 발생일과 합쳐 표시하고, API에서 변환된 KST 일시는 그대로 표시합니다.
+function formatDetectionTime({ date, time }) {
+  return date && /^\d{2}:\d{2}$/.test(time) ? `${date.replaceAll('-', '.')} ${time}` : time
+}
+
+// 출입 기록은 선택한 탐지 건의 상세에서 읽습니다. 목록의 최근 결과를 임의로 연결하지 않습니다.
 const detail = useApiQuery(() => !demoMode && selected.value?.id,
   (id, signal) => getData('/biosecurity-violations/' + id, {}, signal))
 
@@ -219,7 +225,7 @@ function changePage(target) {
           </button>
         </header>
         <ApiQueryStatus :pending="detail.pending.value" :error="detail.error.value" @retry="detail.retry" />
-        <!-- 목록에서 선택한 한 건의 차량과 연계 기록을 보여 줍니다. -->
+        <!-- 선택한 차량의 탐지 유형은 기존 위험 상태 색으로 강조합니다. -->
         <dl v-if="selected" class="violation-detail">
           <div>
             <dt>대상 차량</dt>
@@ -227,17 +233,13 @@ function changePage(target) {
           </div>
           <div>
             <dt>탐지 유형</dt>
-            <dd>{{ typeLabel(selected.type) }}</dd>
+            <dd :class="{ 'violation-detail__danger': ['NO_RECORD', 'UNREGISTERED'].includes(selected.type) }">
+              {{ typeLabel(selected.type) }}
+            </dd>
           </div>
           <div>
             <dt>출입 기록</dt>
             <dd>{{ demoMode ? selected.visit : detail.data.value?.entryRecord?.facilityName ?? '—' }}</dd>
-          </div>
-          <div>
-            <dt>소독 기록</dt>
-            <dd :class="{ 'violation-detail__missing': selected.record === '연계 기록 없음' }">
-              {{ demoMode ? selected.record : displayDateTime(detail.data.value?.latestDisinfectionAt) }}
-            </dd>
           </div>
         </dl>
         <p v-else>표시할 탐지 내역이 없습니다.</p>
@@ -260,7 +262,7 @@ function changePage(target) {
           <button class="gps-panel__button" type="submit">조회</button>
         </form>
       </header>
-      <div class="vehicle-register__table">
+      <div class="app-grid-body vehicle-register__table">
         <AppDataTable
           :data="rows"
           row-key="id"
@@ -277,12 +279,12 @@ function changePage(target) {
               <span class="app-data-table__primary">{{ row.plate }}</span>
             </template>
           </ElTableColumn>
-          <ElTableColumn label="탐지 사유" min-width="170">
+          <ElTableColumn label="탐지 유형" min-width="170">
             <template #default="{ row }">{{ typeLabel(row.type) }}</template>
           </ElTableColumn>
-          <ElTableColumn label="발생 시각" min-width="145">
+          <ElTableColumn label="발생일시" min-width="145">
             <template #default="{ row }">
-              <time>{{ row.time }}</time>
+              <time>{{ formatDetectionTime(row) }}</time>
             </template>
           </ElTableColumn>
           <ElTableColumn label="상태" width="105">

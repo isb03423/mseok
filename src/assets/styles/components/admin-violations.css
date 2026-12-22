@@ -105,32 +105,10 @@
   overflow-wrap: anywhere;
 }
 
-.violation-detail__missing {
+/* 소독 기록 없음과 미등록 차량은 기존 위험 상태와 같은 색상을 사용합니다. */
+.violation-detail__danger {
   color: var(--vehicle-danger);
   font-weight: 750;
-}
-
-.admin-violations .vehicle-register__table :is(th, td) {
-  padding-block: 7px;
-}
-
-/* 페이지마다 내용 길이와 건수가 달라도 같은 열 너비와 행 높이를 사용합니다. */
-@media (width > 1250px) {
-  .admin-violations .vehicle-register__table table {
-    table-layout: fixed;
-  }
-
-  .admin-violations .vehicle-register__table thead th:nth-child(2) {
-    width: 33%;
-  }
-
-  .admin-violations .vehicle-register__table thead th:nth-child(3) {
-    width: 20%;
-  }
-
-  .admin-violations .vehicle-register__results > .vehicle-register__table tr {
-    height: 40px;
-  }
 }
 
 @media (width <= 960px) {

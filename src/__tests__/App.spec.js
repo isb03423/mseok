@@ -11,7 +11,7 @@ import * as driverApi from '../api/driver.js'
 // 거점 종합현황은 콘솔 레이아웃 안에서 열리는 화면이며, 화면 코드는 views에 둡니다.
 import HubOverviewView from '../views/HubOverviewView.vue'
 import HubDetectionsView from '../views/HubDetectionsView.vue'
-import { DEMO_ADMISSION_KEY, DEMO_PLATE_CORRECTION_KEY } from '../api/hubPlateDemo.js'
+import { DEMO_ADMISSION_KEY, DEMO_PLATE_CORRECTION_KEY, DEMO_VISIT_DRAFT_KEY } from '../api/hubPlateDemo.js'
 import { HUB_OVERVIEW } from '../api/hubOverviewDemo.js'
 import router from '../router'
 
@@ -399,8 +399,16 @@ describe('운전자 서비스', () => {
         await button(wrapper, '취소').trigger('click');
         expect(wrapper.get('.driver-vehicle').text()).toContain('운행 대기');
         await button(wrapper, '운행 시작').trigger('click');
-        await wrapper.get('.app-confirm-dialog__button--primary').trigger('click');
-        await flushPromises();
+        // 같은 확인 버튼을 연속으로 호출해도 Mock 운행 저장은 한 번만 수행합니다.
+        const save = vi.spyOn(Storage.prototype, 'setItem');
+        const confirm = wrapper.get('.app-confirm-dialog__button--primary');
+        try {
+            await Promise.all([confirm.trigger('click'), confirm.trigger('click')]);
+            await flushPromises();
+            expect(save.mock.calls.filter(([key]) => key === 'mseok.driver.demo-running')).toHaveLength(1);
+        } finally {
+            save.mockRestore();
+        }
         expect(wrapper.get('.driver-vehicle').text()).toContain('운행 중');
         wrapper.unmount();
         const reopened = await mountLogin('/driver?screen=vehicles', {
@@ -418,6 +426,19 @@ describe('운전자 서비스', () => {
         await flushPromises();
         expect(reopened.get('.driver-vehicle').text()).toContain('운행 대기');
         reopened.unmount();
+    });
+
+    it('삭제된 운전자 등록·이동경로 화면 주소는 인증 후에도 서비스 첫 화면으로 정리한다', async () => {
+        const wrapper = await mountLogin('/driver');
+        await button(wrapper, '인증 완료').trigger('click');
+        await flushPromises();
+        for (const screen of ['register', 'travel']) {
+            await wrapper.vm.$router.push({ path: '/driver', query: { screen } });
+            await flushPromises();
+            expect(wrapper.get('h1').text()).toBe('운전자 서비스');
+            expect(wrapper.vm.$route.query.screen).toBeUndefined();
+        }
+        wrapper.unmount();
     });
 
     // 저장 요청이 실패하면 카드 상태를 유지하고 확인창에서 재시도할 수 있는지 검사합니다.
@@ -588,25 +609,16 @@ describe('관리자 차량 등록 정보 조회', () => {
     expect(wrapper.find('#vehicle-register-detail').exists()).toBe(false)
     expect(wrapper.findAll('tbody tr')).toHaveLength(1)
 
-    // 시·도에 맞는 시·군·구만 표시하고, 시·도를 바꿀 때 이전 하위 선택을 초기화합니다.
+    // 시·도와 시·군·구를 선택해 등록 상태와 함께 조회하고 초기화합니다.
     await wrapper.get('input[aria-label="차량번호"]').setValue('')
-    const province = wrapper.get('[aria-label="시·도"]')
-    const district = wrapper.get('[aria-label="시·군·구"]')
-    expect(province.findAll('option')).toHaveLength(18)
-    expect(district.attributes()).toHaveProperty('disabled')
-    await province.setValue('충청남도')
-    expect(district.text()).toContain('홍성군')
-    expect(district.text()).not.toContain('이천시')
-    await district.setValue('홍성군')
+    await wrapper.get('[aria-label="시·도"]').setValue('충청남도')
+    await wrapper.get('[aria-label="시·군·구"]').setValue('홍성군')
+    await wrapper.get('select[aria-label="등록 상태"]').setValue('확인 필요')
     await wrapper.get('.vehicle-register__filters').trigger('submit')
-    expect(wrapper.get('#vehicle-results-title').text()).toContain('총 2건')
-    await province.setValue('경기도')
-    expect(district.element.value).toBe('')
-    expect(district.text()).toContain('이천시')
-    await wrapper.get('.vehicle-register__filters').trigger('submit')
-    expect(wrapper.get('#vehicle-results-title').text()).toContain('총 2건')
-    await province.setValue('세종특별자치시')
-    expect(district.attributes()).toHaveProperty('disabled')
+    expect(wrapper.get('#vehicle-results-title').text()).toContain('총 1건')
+    expect(wrapper.findAll('tbody tr').every((row) => row.text().includes('확인 필요'))).toBe(true)
+    await wrapper.get('.vehicle-register__reset').trigger('click')
+    expect(wrapper.get('#vehicle-results-title').text()).toContain('총 12건')
     wrapper.unmount()
   })
 })
@@ -753,9 +765,9 @@ describe('관리자 차량 이동 경로 조회', () => {
     expect(wrapper.get('h1').text()).toBe('차량 이동 경로 조회')
     const view = wrapper.get('.vehicle-tracks')
     expect(view.text()).toContain('132.6')
-    expect(view.text()).toContain('3시간 24분')
+    expect(view.text()).toContain('3시간 12분')
 
-    // 지도에서 경유지를 누르면 같은 차량 이벤트 행이 선택됩니다. 행의 어느 셀을 눌러도 선택을 해제할 수 있습니다.
+    // 지도에서 출발 시설을 누르면 같은 차량 이벤트 행이 선택됩니다. 행의 어느 셀을 눌러도 선택을 해제할 수 있습니다.
     const marker = view.get('[aria-label="지도 홍성 거점소독시설"]')
     await marker.trigger('click')
     expect(tableRow(view, '홍성 거점소독시설').attributes('aria-selected')).toBe('true')
@@ -766,12 +778,17 @@ describe('관리자 차량 이동 경로 조회', () => {
     const original = view.get('.kakao-map__canvas').attributes('data-path')
     const catalog = view.get('.vehicle-tracks__catalog')
     const vehicles = catalog.get('[aria-label="이동 경로 조회 차량 목록"]')
+    expect(vehicles.get('thead').text()).toContain('등록 상태')
+    expect(vehicles.get('thead').text()).not.toContain('등록지역')
     await vehicles.findAll('tbody tr')[1].trigger('click')
     expect(view.text()).toContain('74.2')
     expect(view.text()).toContain('일부 소독·출입 기록')
     expect(view.get('.kakao-map__canvas').attributes('data-path')).not.toBe(original)
-    await button(catalog, '검색 조건').trigger('click')
-    expect(button(catalog, '검색 조건').attributes('aria-expanded')).toBe('true')
+    // 등록지역 열 제거 후에도 이동 경로 지역 선택은 계속 사용할 수 있습니다.
+    await catalog.get('.vehicle-tracks__filters select').setValue('경기도')
+    expect(view.find('.kakao-map__canvas').exists()).toBe(false)
+    await catalog.get('.vehicle-tracks__filters select').setValue('충청남도')
+    expect(view.find('.kakao-map__canvas').exists()).toBe(true)
     await catalog.get('[aria-label="경로 조회 시작 일시"]').setValue('2026-12-10T15:00')
     expect(view.find('.kakao-map__canvas').exists()).toBe(false)
     expect(view.get('[role="status"]').text()).toContain('이동 경로가 없습니다')
@@ -876,9 +893,19 @@ describe('관리자 방역 미이행 탐지', () => {
     expect(detectionChart.yAxis.data).toEqual(['소독 기록 없음', '미등록 차량'])
     expect(detectionChart.series[0].data[0]).toBe(13)
     expect(detectionChart.series[0].emphasis).toEqual({ disabled: true })
-    expect(detail().text()).toContain('연계 기록 없음')
+    // 상세에는 중복 소독 기록 행을 표시하지 않고 두 탐지 유형을 위험 상태로 강조합니다.
+    expect(detail().findAll('dt').map((label) => label.text())).toEqual(['대상 차량', '탐지 유형', '출입 기록'])
+    expect(detail().get('.violation-detail__danger').text()).toBe('소독 기록 없음')
+    expect(view.get('thead').text()).toContain('발생일시')
+    // 시각만 저장된 시연 데이터의 모든 행에 발생일을 함께 표시합니다.
+    expect(view.findAll('tbody time').map((item) => item.text())).toEqual([
+      '2026.12.10 14:26', '2026.12.10 13:50', '2026.12.10 11:12', '2026.12.10 10:05',
+      '2026.12.10 09:59', '2026.12.10 09:53', '2026.12.10 09:47',
+    ])
+    await tableRow(view, '91나 5678').trigger('click')
+    expect(detail().get('.violation-detail__danger').text()).toBe('미등록 차량')
 
-    // 선택한 차량의 유형과 연계 기록이 상세에 반영되고, 다음 페이지는 첫 항목을 표시합니다.
+    // 선택한 차량의 유형과 출입 기록이 상세에 반영되고, 다음 페이지는 첫 항목을 표시합니다.
     await tableRow(view, '92바 3456').trigger('click')
     expect(detail().text()).toContain('소독 기록 없음')
     expect(detail().text()).toContain('농가 진입')
@@ -1182,12 +1209,18 @@ describe('거점 번호판 인식·필증 작성', () => {
     // 공통 필증 항목에는 유효기간이 없고 차량번호 칸은 직접 수정하지 못합니다.
     const certificate = view.get('.hub-plate__paper')
     expect(certificate.findAll('th').map((cell) => cell.text())).toEqual(certificateLabels)
+    // 작성 화면에서는 소독완료여부를 표에 표시하므로 하단 안내 박스는 숨깁니다.
+    expect(certificate.find('.disinfection-certificate__notice').exists()).toBe(false)
     expect(certificate.text()).toContain('소독완료여부진행중')
     // 작성 카드 상단의 발급 상태도 같은 발급 결과에 맞춰 바뀝니다.
     const status = view.get('.hub-plate__certificate-actions [role="status"]')
     expect(status.text()).toBe('미발급')
     expect(status.classes()).toContain('hub-plate__badge--danger')
     expect(certificate.text()).toContain('테스트 거점소독시설')
+    // 등록 차량의 성명·연락처·차량용도는 조회값을 표시합니다.
+    expect(certificate.find('[aria-label="성명"]').exists()).toBe(false)
+    expect(certificate.find('[aria-label="연락처"]').exists()).toBe(false)
+    expect(certificate.find('[aria-label="차량용도"]').exists()).toBe(false)
     // 출발지는 소속 시설로 고정하고 도착지에 입력한 값을 필증으로 발급합니다.
     expect(view.get('[aria-label="차량이동경로"]').text()).toContain('테스트 거점소독시설')
     expect(view.get('[aria-label="도착지"]').element.value).toBe('')
@@ -1212,39 +1245,81 @@ describe('거점 번호판 인식·필증 작성', () => {
     expect(certificate.text()).toContain('00가 0000')
     expect(view.get('.hub-plate__result-meta').text()).toContain('미등록')
     const admission = view.get('.hub-plate__admission')
+    // 상단 상태 배지 옆의 승인 버튼은 입력 양식과 연결되어 있습니다.
+    expect(admission.get('.hub-plate__admission-controls [role="status"]').text()).toBe('판정 대기')
+    expect(button(admission.get('.hub-plate__admission-controls'), '승인').attributes('form')).toBe('plate-admission-form')
     const issue = button(view.get('.hub-plate__certificate'), '발급')
+    const save = view.get('.hub-plate__save')
     expect(issue.attributes()).toHaveProperty('disabled')
+    expect(save.attributes()).toHaveProperty('disabled')
+    expect(view.get('[aria-label="성명"]').attributes()).toHaveProperty('disabled')
     expect(view.get('[aria-label="기타 소독지역"]').attributes()).toHaveProperty('disabled')
     await admission.get('form').trigger('submit')
-    expect(admission.text()).toContain('방문 목적과 승인·거부 사유를 모두 입력')
-    await admission.get('[aria-label="방문 목적"]').setValue('시연용 방문')
-    await admission.get('[aria-label="승인·거부 사유"]').setValue('시연용 확인 사유')
-    await button(admission, '출입 거부').trigger('click')
+    expect(admission.text()).toContain('출입 사유를 입력해 주세요.')
+    // 출입 판정은 사유만 입력하며 도착지는 승인 전까지 수정할 수 없습니다.
+    expect(admission.findAll('label').map((label) => label.text())).toEqual(['출입 사유 *'])
+    expect(view.get('[aria-label="도착지"]').attributes()).toHaveProperty('disabled')
+    await admission.get('[aria-label="출입 사유"]').setValue('시연용 확인 사유')
+    await button(admission, '거부').trigger('click')
     await button(wrapper, '취소').trigger('click')
     expect(admission.text()).toContain('판정 대기')
-    await button(admission, '출입 거부').trigger('click')
-    await button(wrapper, '거부').trigger('click')
+    await button(admission, '거부').trigger('click')
+    await button(wrapper.get('.app-confirm-dialog'), '거부').trigger('click')
     await flushPromises()
     expect(admission.get('[role="status"]').text()).toBe('출입 거부')
     expect(issue.attributes()).toHaveProperty('disabled')
+    expect(view.get('[aria-label="도착지"]').element.value).toBe('')
     await admission.get('form').trigger('submit')
-    await button(wrapper, '승인').trigger('click')
+    await button(wrapper.get('.app-confirm-dialog'), '승인').trigger('click')
     await flushPromises()
     expect(admission.get('[role="status"]').text()).toBe('출입 승인')
     expect(issue.attributes()).not.toHaveProperty('disabled')
+    // 성공한 승인 정보는 입력란과 판정 버튼에서 다시 변경할 수 없습니다.
+    expect(admission.get('[aria-label="출입 사유"]').attributes()).toHaveProperty('disabled')
+    expect(button(admission, '승인').attributes()).toHaveProperty('disabled')
+    expect(button(admission, '거부').attributes()).toHaveProperty('disabled')
+    // 승인 후에도 안내 문구를 유지하고 도착지는 소독필증에서 직접 작성합니다.
+    expect(admission.text()).toContain('출입 승인 후 소독필증을 작성하고 발급할 수 있습니다.')
+    const destinationInput = view.get('[aria-label="도착지"]')
+    expect(destinationInput.element.value).toBe('')
+    expect(destinationInput.attributes()).not.toHaveProperty('disabled')
+    await destinationInput.setValue('시연용 목적지')
+    // 출입 승인된 미등록 차량의 수동 입력값은 저장과 발급에 반영됩니다.
+    await view.get('[aria-label="성명"]').setValue('합성 운전자')
+    // 하이픈 없이 입력해도 필증의 연락처는 정해진 전화번호 양식으로 저장합니다.
+    await view.get('[aria-label="연락처"]').setValue('01000000000')
+    expect(view.get('[aria-label="연락처"]').element.value).toBe('010-0000-0000')
+    await view.get('[aria-label="차량용도"]').setValue('시연용 사료 운반')
     // 소독내용은 네 개 중 원하는 항목을 동시에 선택하고 발급 뒤에는 텍스트로 확인합니다.
     const treatments = view.get('[aria-label="소독내용"]')
-    expect(treatments.findAll('input').map((item) => item.element.value)).toEqual(['차량 내부소독', '차량 외부 소독', '운전자 소독', '기타소독'])
-    await treatments.get('input[value="차량 내부소독"]').setValue(true)
-    await treatments.get('input[value="운전자 소독"]').setValue(true)
-    await view.get('[aria-label="도착지"]').setValue('합성 목적지')
+    expect(treatments.findAll('input[type="checkbox"]').map((item) => item.element.value)).toEqual(['차량 내부 소독', '차량 외부 소독', '운전자 소독', '기타 소독'])
+    // 기본값은 외부 소독과 운전자 소독이며 내부 소독은 직접 선택합니다.
+    expect(treatments.findAll('input:checked').map((item) => item.element.value)).toEqual(['차량 외부 소독', '운전자 소독'])
+    await treatments.get('input[value="차량 내부 소독"]').setValue(true)
+    const otherTreatment = treatments.get('[aria-label="기타 소독 내용"]')
+    expect(otherTreatment.attributes()).toHaveProperty('disabled')
+    await treatments.get('input[value="기타 소독"]').setValue(true)
+    expect(otherTreatment.attributes()).not.toHaveProperty('disabled')
+    await otherTreatment.setValue('바퀴 소독')
+    // 저장은 발급과 구분되며 현재 작성값을 시연용 초안으로 보관합니다.
+    expect(save.attributes()).not.toHaveProperty('disabled')
+    await view.get('#plate-visit-draft').trigger('submit')
+    expect(JSON.parse(sessionStorage.getItem(DEMO_VISIT_DRAFT_KEY))).toMatchObject({
+      plateNumber: '00가 0000', destination: '시연용 목적지',
+      treatments: ['차량 외부 소독', '운전자 소독', '차량 내부 소독', '기타 소독'], otherTreatment: '바퀴 소독',
+      manualDetails: { name: '합성 운전자', phone: '010-0000-0000', purpose: '시연용 사료 운반' },
+    })
+    expect(status.text()).toBe('미발급')
     // 발급한 뒤에만 작성본과 이력에 번호가 표시되고 출력 버튼이 활성화됩니다.
     await button(view.get('.hub-plate__certificate'), '발급').trigger('click')
     expect(certificate.text()).toContain('소독완료여부완료')
     expect(status.text()).toBe('유효')
     expect(certificate.text()).toContain('LPR-20261210-0001')
-    expect(certificate.text()).toContain('차량 내부소독, 운전자 소독')
-    expect(certificate.text()).toContain('테스트 거점소독시설 → 합성 목적지')
+    expect(certificate.text()).toContain('차량 내부 소독, 차량 외부 소독, 운전자 소독, 기타 소독 (바퀴 소독)')
+    expect(certificate.text()).toContain('합성 운전자')
+    expect(certificate.text()).toContain('010-0000-0000')
+    expect(certificate.text()).toContain('시연용 사료 운반')
+    expect(certificate.text()).toContain('테스트 거점소독시설 → 시연용 목적지')
     expect(view.find('[aria-label="도착지"]').exists()).toBe(false)
     expect(view.find('[aria-label="소독내용"]').exists()).toBe(false)
     expect(view.get('.hub-plate__print').attributes()).not.toHaveProperty('disabled')
@@ -1262,6 +1337,7 @@ describe('거점 번호판 인식·필증 작성', () => {
     expect(visits.get('tbody').text()).toContain('00가 0000')
     sessionStorage.removeItem(DEMO_PLATE_CORRECTION_KEY)
     sessionStorage.removeItem(DEMO_ADMISSION_KEY)
+    sessionStorage.removeItem(DEMO_VISIT_DRAFT_KEY)
     wrapper.unmount()
   })
 })
