@@ -78,10 +78,26 @@ export function stubKakaoMaps() {
 
     class Polyline {
         path = []
+        constructor({ strokeColor }) { this.color = strokeColor }
         setPath(path) { this.path = path }
         getPath() { return this.path }
         setMap(map) {
-            if (map) map.canvas.dataset.path = JSON.stringify(this.path)
+            if (this.map) {
+                this.map.lines.delete(this)
+                this.syncLines(this.map)
+            }
+            this.map = map
+            if (map) {
+                map.lines ??= new Set()
+                map.lines.add(this)
+                this.syncLines(map)
+            }
+        }
+
+        syncLines(map) {
+            const lines = [...map.lines]
+            map.canvas.dataset.path = JSON.stringify(lines.flatMap((line) => line.path))
+            map.canvas.dataset.paths = JSON.stringify(lines.map((line) => ({ color: line.color, points: line.path })))
         }
     }
 

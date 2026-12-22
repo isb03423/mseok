@@ -7,7 +7,6 @@ import 'virtual:uno.css'
 import './assets/styles/main.css'
 // 화면에서 사용하는 Element Plus 컴포넌트 스타일만 선택해 로드하고 앱 테마 변수로 덮어씁니다.
 import 'element-plus/theme-chalk/base.css';
-import 'element-plus/theme-chalk/el-message.css';
 import 'element-plus/theme-chalk/el-notification.css';
 import 'element-plus/theme-chalk/el-overlay.css';
 import 'element-plus/theme-chalk/el-dialog.css';

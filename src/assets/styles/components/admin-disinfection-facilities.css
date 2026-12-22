@@ -144,13 +144,6 @@
   padding: 10px 12px;
 }
 
-.facility-overview__filters {
-  display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-  gap: 8px;
-  margin-bottom: 10px;
-}
-
 /* ElTable이 고정 헤더와 본문 스크롤을 자체 관리하도록 표 컨테이너 높이를 명시합니다. */
 .facility-overview__table {
   min-height: 308px;
@@ -205,12 +198,6 @@
 
   .facility-overview__map-card {
     min-height: 340px;
-  }
-}
-
-@media (width <= 430px) {
-  .facility-overview__filters {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 

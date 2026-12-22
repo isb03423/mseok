@@ -621,7 +621,7 @@ button {
   content: '';
 }
 
-:where(.driver-panel--pass) .driver-intro p:where(:first-of-type) {
+:where(.driver-panel--identity) .driver-intro p:where(:first-of-type) {
   margin-top: 40px;
 }
 
@@ -632,7 +632,7 @@ button {
   margin-top: 16px;
 }
 
-.driver-panel--pass .driver-intro__actions {
+.driver-panel--identity .driver-intro__actions {
   margin-top: 30px;
 }
 
@@ -884,7 +884,7 @@ button {
   }
 
   .driver-intro__actions,
-  .driver-panel--pass .driver-intro__actions {
+  .driver-panel--identity .driver-intro__actions {
     gap: 14px;
     margin-top: 35px;
   }
@@ -1303,17 +1303,6 @@ button {
   .ops-header__profile svg {
     width: 16px;
   }
-}
-
-/* 테스트 계정 선택 영역은 안내 문구 아래에 두고 공통 보조 글자색을 사용합니다. */
-.admin-auth__demo {
-  margin-top: 12px;
-  text-align: center;
-  color: var(--auth-muted);
-}
-
-.admin-auth__demo summary {
-  cursor: pointer;
 }
 
 /* 입력란 오른쪽에 보기 버튼을 놓고 버튼과 비밀번호 글자가 겹치지 않게 여백을 확보합니다. */

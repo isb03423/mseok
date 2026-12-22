@@ -4,7 +4,7 @@
 import { ChevronDown } from 'lucide-vue-next';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import AuthBrand from '../components/AuthBrand.vue';
-import PassIdentityPanel from '../components/PassIdentityPanel.vue';
+import IdentityPanel from '../components/IdentityPanel.vue';
 import DisinfectionCertificate from '../components/DisinfectionCertificate.vue';
 import { createDriverDemoApi } from '../api/driverDemoApi.js';
 import DriverVehicleCard from '../components/DriverVehicleCard.vue';
@@ -14,10 +14,14 @@ import ApiQueryStatus from '../components/ApiQueryStatus.vue';
 import SessionLoading from '../components/SessionLoading.vue';
 import { requestDriverIdentity, verifyDriverIdentity } from '../api/auth.js';
 import { apiMessage, hasStoredSession, isDemoMode, logout, restoreSession } from '../api/client.js';
-import { loadDriverCertificate, loadDriverCertificates, loadDriverVehicles } from '../api/driver.js';
+import {
+    applyDriverPlans, loadDriverCertificate, loadDriverCertificates, loadDriverPlans, loadDriverVehicles,
+    setDriverRunning, subscribeDriverPlans,
+} from '../api/driver.js';
 import { consumePortOneRedirect, portOneConfigured, startPortOne, useMockIdentity } from '../api/portone.js';
 import { loadAllPages } from '../api/operations.js';
 import { useApiQuery } from '../composables/useApiQuery.js';
+import { useDriverGpsTracking } from '../composables/useDriverGpsTracking.js';
 import { showToast } from '../utils/feedback.js';
 
 const demoMode = isDemoMode();
@@ -27,7 +31,7 @@ const DEMO_SESSION_KEY = 'mseok.driver.demo-authenticated';
 const SERVICE_SCREENS = ['certificate', 'history', 'vehicles'];
 const TITLES = {
     home: '운전자 서비스',
-    pass: 'PASS 본인인증',
+    identity: '본인 인증',
     certificate: '내 소독필증',
     history: '발급 이력 조회',
     vehicles: '내 차량 관리',
@@ -37,7 +41,7 @@ const busy = ref(false);
 const restoring = ref(!demoMode && hasStoredSession('driver'));
 const authenticated = ref(false);
 const screen = computed(() => {
-    if (!authenticated.value) return 'pass';
+    if (!authenticated.value) return 'identity';
     const requested = route.query.screen;
     return SERVICE_SCREENS.includes(requested) ? requested : 'home';
 });
@@ -57,6 +61,63 @@ const operation = ref(null);
 const operationBusy = ref(false);
 const operationError = ref('');
 const operationLabel = computed(() => (operation.value?.running ? '운행 종료' : '운행 시작'));
+const gps = useDriverGpsTracking();
+function gpsStatusFor(vehicle) {
+    if (demoMode || !vehicle.running) return '';
+    return gps.planId.value === vehicle.planId ? gps.status.value : '위치 추적 안 함';
+}
+watch([authenticated, vehicles], ([signedIn, currentVehicles]) => {
+    if (demoMode) return;
+    if (signedIn) gps.restore(currentVehicles);
+    else gps.stop();
+});
+
+// 최초 연결·재연결과 운행 변경 이벤트에만 현재 운행을 다시 조회합니다.
+const planRefreshRequested = ref(false);
+const planUpdates = useApiQuery(
+    () => !demoMode && authenticated.value && planRefreshRequested.value && !operationBusy.value && !restoring.value,
+    (_, signal) => loadDriverPlans(signal),
+);
+const planRetryDelays = [1000, 2000, 4000];
+let planRetryAttempt = 0;
+// SSE를 받은 뒤 상태 조회 자체가 실패한 경우에만 제한적으로 재시도합니다.
+watch(planUpdates.error, (error, _previous, onCleanup) => {
+    if (!error || planRetryAttempt >= planRetryDelays.length) return;
+    const retry = setTimeout(planUpdates.retry, planRetryDelays[planRetryAttempt++]);
+    onCleanup(() => clearTimeout(retry));
+});
+watch(planUpdates.data, (plans) => {
+    if (!plans || !authenticated.value || operationBusy.value || restoring.value) return;
+    planRetryAttempt = 0;
+    vehicles.value = applyDriverPlans(vehicles.value, plans);
+    if (operation.value) {
+        const updated = vehicles.value.find((vehicle) => vehicle.id === operation.value.id);
+        if (updated?.planId !== operation.value.planId || updated?.running !== operation.value.running) {
+            operation.value = null;
+        }
+    }
+});
+watch(() => !demoMode && authenticated.value && vehicles.value.length > 0, (enabled, _previous, onCleanup) => {
+    if (!enabled) return;
+    const stream = subscribeDriverPlans({
+        onEvent({ event }) {
+            if (event !== 'connected' && event !== 'travel-plan-changed') return;
+            planRetryAttempt = 0;
+            if (planRefreshRequested.value) planUpdates.refresh();
+            else planRefreshRequested.value = true;
+        },
+        onAuthError() {
+            authenticated.value = false;
+            vehicles.value = [];
+            operation.value = null;
+            showToast('로그인이 만료되었습니다. 다시 로그인해 주세요.', 'warning');
+        },
+    });
+    onCleanup(() => {
+        stream.close();
+        planRefreshRequested.value = false;
+    });
+});
 
 // 방문 기록에는 차량 ID와 화면 이름을 남겨 새로고침과 뒤로·앞으로 이동 시 동일한 정보를 다시 조회합니다.
 function restoreScreen() {
@@ -78,9 +139,9 @@ function restoreScreen() {
 watch(() => route.query, restoreScreen);
 
 async function show(next, replace = false) {
-    if (!authenticated.value && !['pass', 'home'].includes(next)) return;
+    if (!authenticated.value && !['identity', 'home'].includes(next)) return;
     const query =
-        next === 'home' || next === 'pass'
+        next === 'home' || next === 'identity'
             ? {}
             : {
                   screen: next,
@@ -95,9 +156,9 @@ async function show(next, replace = false) {
     heading.value?.focus();
 }
 
-// Mock 운행 상태는 모의 API의 응답을 반영합니다. 실서버 계약 확정 전에는 요청하지 않습니다.
+// 운행 상태가 조회된 차량은 모드와 관계없이 같은 확인창에서 시작·종료합니다.
 function requestOperation(vehicle) {
-    if (!demoMode || operationBusy.value || !authenticated.value) return;
+    if (typeof vehicle.running !== 'boolean' || vehicle.operationEnabled === false || operationBusy.value || !authenticated.value) return;
     operation.value = vehicle;
     operationError.value = '';
 }
@@ -107,10 +168,16 @@ async function confirmOperation() {
     operationError.value = '';
     const vehicle = operation.value;
     try {
-        const updated = await api.setRunning(vehicle.id, !vehicle.running);
+        const updated = demoMode ? await api.setRunning(vehicle.id, !vehicle.running)
+            : await setDriverRunning(vehicle, !vehicle.running);
+        if (operation.value !== vehicle || !authenticated.value) return;
         vehicles.value = vehicles.value.map((item) => (item.id === updated.id ? updated : item));
         operation.value = null;
         showToast(updated.running ? '운행을 시작했습니다.' : '운행을 종료했습니다.');
+        if (!demoMode) {
+            if (updated.running) gps.start(updated);
+            else gps.stop(vehicle.planId);
+        }
     } catch (error) {
         operationError.value = apiMessage(error, '운행 상태를 변경하지 못했습니다. 다시 시도해 주세요.');
     } finally {
@@ -155,9 +222,7 @@ const records = computed(() =>
 );
 const history = computed(() => records.value.filter((record) => !month.value || record.month === month.value));
 const periods = computed(() =>
-    demoMode
-        ? ['2026.12', '2026.11']
-        : [...new Set(records.value.map((record) => record.month).filter(Boolean))].sort().reverse(),
+    [...new Set(records.value.map((record) => record.month).filter(Boolean))].sort().reverse(),
 );
 function periodLabel(period) {
     const [year, number] = period.split(/[.-]/);
@@ -214,7 +279,7 @@ function identityErrorMessage(error) {
     }
 }
 
-async function completePass() {
+async function completeIdentity() {
     if (busy.value) return;
     if (demoMode) {
         vehicles.value = api.listVehicles();
@@ -311,7 +376,7 @@ async function signOutDriver() {
     selectedRecord.value = '';
     operation.value = null;
     sessionStorage.removeItem(DEMO_SESSION_KEY);
-    await show('pass', true);
+    await show('identity', true);
     try {
         if (!demoMode) await logout('driver');
     } catch {
@@ -424,13 +489,15 @@ function closeHistory() {
                     로그아웃
                 </button>
                 <p class="driver-note">회원가입 없이 이용하실 수 있습니다.</p>
+                <p v-if="!demoMode && vehicles.length" class="driver-note">
+                    운행 중에는 위치 권한을 사용해 이동 경로를 자동 기록합니다.
+                </p>
             </template>
 
-            <PassIdentityPanel
-                v-else-if="screen === 'pass'"
+            <IdentityPanel
+                v-else-if="screen === 'identity'"
                 :busy="busy"
-                :mock="demoMode || useMockIdentity"
-                @complete="completePass"
+                @complete="completeIdentity"
                 :show-close="false"
             />
 
@@ -442,11 +509,12 @@ function closeHistory() {
                         v-for="vehicle in vehicles"
                         :key="vehicle.plate"
                         :vehicle="vehicle"
-                        :operation-enabled="demoMode"
                         :busy="operationBusy"
+                        :gps-status="gpsStatusFor(vehicle)"
                         @certificate="openCertificate(vehicle.plate, 'vehicles')"
                         @history="openHistory('vehicles', vehicle.plate)"
                         @operation="requestOperation(vehicle)"
+                        @track="gps.start(vehicle)"
                     />
                 </div>
                 <div class="driver-vehicles__footer">
@@ -505,7 +573,7 @@ function closeHistory() {
             <!-- 월을 바꾸면 계산된 이력 목록이 갱신됩니다. 각 행은 해당 필증을 여는 버튼입니다. -->
             <template v-else>
                 <label class="admin-auth__field driver-history__select"
-                    >조회 기간
+                    >발급 기간
                     <span class="driver-select">
                         <select v-model="month" @change="show('history', true)">
                             <option value="">기간 선택</option>
@@ -550,6 +618,9 @@ function closeHistory() {
                 <!-- 모바일에서도 확인 문구를 한 줄로 읽을 수 있도록 전용 문구 클래스를 적용합니다. -->
                 <p class="driver-operation-dialog__message">
                     정말 운행을 {{ operation?.running ? '종료' : '시작' }}하겠습니까?
+                </p>
+                <p v-if="!demoMode && !operation?.running">
+                    위치 권한을 허용하면 운행 중 이동 경로를 기록합니다.
                 </p>
             </AppConfirmDialog>
             <!-- 인증과 로그아웃 처리에는 공통 로딩 표시를 사용합니다. -->

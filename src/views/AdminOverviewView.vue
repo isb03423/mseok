@@ -21,6 +21,8 @@ import { ElTableColumn } from 'element-plus'
 import { loadDemoPlateCorrection } from '../api/hubPlateDemo.js'
 import { displayDateTime, facilityLabel } from '../api/operations.js'
 import { mapCoordinate } from '../utils/kakaoMaps.js'
+import { ADMIN_DISINFECTION_FACILITIES } from '../api/adminDisinfectionFacilityDemo.js'
+import { ADMIN_CHECKPOINTS } from '../api/adminCheckpointDemo.js'
 import AdminOverviewDemoMap from '../components/AdminOverviewDemoMap.vue'
 import AppDataTable from '../components/AppDataTable.vue'
 import KakaoMap from '../components/KakaoMap.vue'
@@ -33,7 +35,6 @@ const ConsoleChart = defineAsyncComponent(() => import('../components/ConsoleCha
 const emit = defineEmits(['open-section'])
 const props = defineProps({ data: { type: Object, default: null }, loading: Boolean })
 // 대시보드가 시연 데이터로 열렸을 때만 정적 지도와 시연용 이동 추이를 표시합니다.
-const showDemoVisuals = computed(() => !props.data && !props.loading)
 
 // 시안 재현용 데이터입니다. 전국 관리자 화면에서만 표시하며 서버나 GPS 장비에 연결하지 않습니다.
 const sampleIndicators = [
@@ -151,7 +152,12 @@ const visits = computed(() => {
 // 핀 아이콘은 시설 유형을 나타내고, 색상과 툴팁에는 차트에 집계된 운영 상태를 적용합니다.
 const points = computed(() => {
   if (props.loading) return []
-  return [...hubFacilities.value, ...checkpoints.value].flatMap((item) => {
+  // 시연 시설의 실제 형식 좌표도 같은 지도와 마커로 표시합니다.
+  const items = props.data ? [...hubFacilities.value, ...checkpoints.value] : [
+    ...ADMIN_DISINFECTION_FACILITIES.map((item) => ({ ...item, facilityType: 'DISINFECTION_HUB' })),
+    ...ADMIN_CHECKPOINTS.map((item) => ({ ...item, facilityType: 'CHECKPOINT' })),
+  ]
+  return items.flatMap((item) => {
     const point = mapCoordinate(item)
     const name = item.facilityName ?? item.name
     const status = sampleFacilityStates.find((state) => state.status === item.status)?.name
@@ -380,8 +386,11 @@ const gpsOption = computed(() => ({
         </header>
         <div class="overview-map__body">
           <div class="overview-map__drawing">
-            <AdminOverviewDemoMap v-if="showDemoVisuals" />
-            <KakaoMap v-else label="전국 방역시설 위치 지도" :markers="points" facility-markers />
+            <KakaoMap label="전국 방역시설 위치 지도" :markers="points" facility-markers>
+              <template #fallback="{ retry }">
+                <AdminOverviewDemoMap :markers="points" @retry="retry" />
+              </template>
+            </KakaoMap>
           </div>
           <dl class="overview-map__count">
             <div>

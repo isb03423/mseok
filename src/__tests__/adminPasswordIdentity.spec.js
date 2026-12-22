@@ -46,7 +46,7 @@ async function startRecovery() {
     await button('비밀번호 찾기').trigger('click');
     await view.get('[autocomplete="username"]').setValue('test-admin');
     await view.get('form').trigger('submit');
-    expect(view.get('h1').text()).toBe('관리자 본인인증');
+    expect(view.get('h1').text()).toBe('본인 인증');
     await button('본인인증 시작').trigger('click');
     await flushPromises();
 }
@@ -85,7 +85,7 @@ describe('관리자 비밀번호 찾기 PortOne 본인인증', () => {
         requestVerification.mockResolvedValue({ code: 'CANCELLED' });
         await startRecovery();
         expect(transport).toHaveBeenCalledTimes(1);
-        expect(view.get('h1').text()).toBe('관리자 본인인증');
+        expect(view.get('h1').text()).toBe('본인 인증');
         expect(view.find('[autocomplete="new-password"]').exists()).toBe(false);
     });
 

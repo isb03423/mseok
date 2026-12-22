@@ -3,13 +3,14 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { ElTableColumn } from 'element-plus'
-import { Plus, Search, Users } from 'lucide-vue-next'
+import { Plus, Users } from 'lucide-vue-next'
 import AppDataTable from '../components/AppDataTable.vue'
 import AppConfirmDialog from '../components/AppConfirmDialog.vue'
 import ApiQueryStatus from '../components/ApiQueryStatus.vue'
 import { useApiQuery } from '../composables/useApiQuery.js'
 import { accountApiMessage } from '../api/auth.js'
 import { ADMIN_ACCOUNT_ROLES } from '../api/adminDemoAuth.js'
+import { ADMIN_DISINFECTION_FACILITIES } from '../api/adminDisinfectionFacilityDemo.js'
 import { formatAdminPhone, updateAdminPhoneInput } from '../utils/adminPhone.js'
 import { showToast } from '../utils/feedback.js'
 
@@ -21,6 +22,11 @@ const serverMode = Boolean(props.management?.hubs)
 const demoUsers = ref(serverMode ? [] : props.management?.list() ?? [])
 const directory = useApiQuery(() => serverMode, (_, signal) => props.management.list(signal))
 const hubs = useApiQuery(() => serverMode, (_, signal) => props.management.hubs(signal))
+// 담당 시설을 같은 소속 입력란에 표시할 수 있도록 자동완성 목록을 준비합니다.
+const hubOptions = computed(() => (serverMode ? hubs.data.value ?? []
+  : ADMIN_DISINFECTION_FACILITIES.map((facility) => ({
+    facilityId: facility.id, facilityName: facility.name, region: facility.province,
+  }))).map((hub) => ({ ...hub, label: `${hub.facilityName}${hub.region ? ` (${hub.region})` : ''}` })))
 const users = computed(() => serverMode ? directory.data.value ?? [] : demoUsers.value)
 const busy = ref(false)
 const initialFilters = { role: '', organization: '', field: 'all', query: '' }
@@ -69,7 +75,10 @@ function openCreate() {
 }
 
 function openRoleChange(user) {
-  Object.assign(draft, { id: user.id, userId: user.userId, facilityId: user.facilityId ?? null, name: user.name, role: user.role, password: '', confirmation: '' })
+  const facility = hubOptions.value.find((hub) => hub.facilityId === user.facilityId)
+  Object.assign(draft, { id: user.id, userId: user.userId, facilityId: user.facilityId ?? null,
+    name: user.name, organization: facility?.label ?? user.organization ?? '',
+    role: user.role, password: '', confirmation: '' })
   error.value = ''
   dialog.value = 'role'
 }
@@ -93,15 +102,17 @@ async function submit() {
     error.value = '관리 권한을 선택해 주세요.'
     return
   }
-  const requiresHub = serverMode && draft.role === 'HUB_ADMIN'
-  if (requiresHub && !draft.facilityId) {
+  const requiresHub = draft.role === 'HUB_ADMIN'
+  const facility = requiresHub ? hubOptions.value.find((hub) => hub.label === draft.organization) : null
+  // 실제 서버의 시설 ID는 등록된 목록에서 선택한 이름으로 찾습니다.
+  if (requiresHub && (!draft.organization || (serverMode && !facility))) {
     error.value = '담당 거점소독시설을 선택해 주세요.'
     return
   }
   const creating = dialog.value === 'create'
   if (creating) {
     const phone = draft.phone.replaceAll('-', '')
-    if (!draft.id || !draft.name || (!requiresHub && !draft.organization) || !/^010[0-9]{8}$/.test(phone) || !draft.password) {
+    if (!draft.id || !draft.name || !draft.organization || !/^010[0-9]{8}$/.test(phone) || !draft.password) {
       error.value = '아이디, 이름, 전화번호, 소속 기관 / 시설과 초기 비밀번호를 모두 올바르게 입력해 주세요.'
       return
     }
@@ -112,14 +123,15 @@ async function submit() {
   }
   busy.value = true
   try {
-    const payload = { ...draft, phone: draft.phone.replaceAll('-', '') }
+    const payload = { ...draft, phone: draft.phone.replaceAll('-', ''),
+      facilityId: facility?.facilityId ?? null, organization: facility?.facilityName ?? draft.organization }
     if (serverMode) {
       if (creating) await props.management.create(payload)
-      else await props.management.changeRole(draft.userId, draft.role, draft.facilityId)
+      else await props.management.changeRole(draft.userId, draft.role, payload.facilityId)
       directory.retry()
     } else {
       if (creating) props.management.create(payload)
-      else props.management.changeRole(draft.id, draft.role)
+      else props.management.changeRole(draft.id, draft.role, payload.organization)
       demoUsers.value = props.management.list()
     }
     showToast(creating ? '사용자가 추가되었습니다.' : '관리 권한이 변경되었습니다.')
@@ -136,41 +148,47 @@ async function submit() {
 <template>
   <div class="vehicle-register vehicle-register--fill-results admin-user-management">
     <p class="overview-intro">관리자 계정을 추가하고 사용자별 관리 권한을 설정할 수 있습니다.</p>
-    <!-- 차량 등록 조회에서 사용하는 카드와 검색 컨트롤을 사용자 목록에도 동일하게 적용합니다. -->
+    <!-- 차량 출입 이력 조회와 같은 라벨형 조회 조건과 조회·초기화 버튼을 사용합니다. -->
     <form
-      class="vehicle-register__card vehicle-register__filters vehicle-register__filters--registration"
+      class="vehicle-register__card vehicle-register__filters vehicle-visits__filters vehicle-visits__filters--users"
       aria-label="사용자 조회조건"
       @submit.prevent="search"
     >
-      <div class="vehicle-register__filter-row vehicle-register__filter-row--users">
-        <h2 class="vehicle-register__filter-title"><Search aria-hidden="true" />조회조건</h2>
+      <label
+        >관리 권한
         <select v-model="filterDraft.role" aria-label="관리 권한 조회">
-          <option value="">전체 관리 권한</option>
+          <option value="">전체</option>
           <option v-for="(label, role) in ADMIN_ACCOUNT_ROLES" :key="role" :value="role">{{ label }}</option>
         </select>
+      </label>
+      <label
+        >소속 기관 / 시설
         <select v-model="filterDraft.organization" aria-label="소속 기관 / 시설 조회">
-          <option value="">전체 소속 기관 / 시설</option>
+          <option value="">전체</option>
           <option v-for="organization in organizations" :key="organization">{{ organization }}</option>
         </select>
+      </label>
+      <label
+        >검색 항목
         <select v-model="filterDraft.field" aria-label="검색 항목">
-          <option value="all">전체 검색 항목</option>
+          <option value="all">전체</option>
           <option value="id">아이디</option>
           <option value="name">이름</option>
           <option value="phone">전화번호</option>
         </select>
-      </div>
-      <div class="vehicle-register__search-row vehicle-register__search-row--users">
-        <label class="vehicle-register__plate-search">
-          <Search aria-hidden="true" />
-          <input
-            v-model.trim="filterDraft.query"
-            type="search"
-            aria-label="사용자 검색"
-            placeholder="아이디, 이름 또는 전화번호를 입력하세요."
-          />
-        </label>
+      </label>
+      <label
+        >검색어
+        <input
+          v-model.trim="filterDraft.query"
+          type="search"
+          aria-label="사용자 검색"
+          placeholder="아이디, 이름 또는 전화번호를 입력하세요."
+        />
+      </label>
+      <div class="vehicle-visits__actions">
         <button class="vehicle-register__submit" type="submit" :disabled="directory.pending.value || busy">조회</button>
-        <button class="vehicle-register__reset" type="button" :disabled="directory.pending.value || busy" @click="resetFilters">초기화</button>
+        <button class="vehicle-visits__reset" type="button" :disabled="directory.pending.value || busy" @click="resetFilters">초기화</button>
       </div>
     </form>
 
@@ -258,10 +276,6 @@ async function submit() {
               required
             />
           </label>
-          <label v-if="!serverMode" class="admin-auth__field">
-            소속 기관 / 시설
-            <input v-model.trim="draft.organization" placeholder="소속 기관 또는 시설명" :disabled="busy" required />
-          </label>
         </template>
         <p v-else>{{ draft.name }} ({{ draft.id }})</p>
         <label class="admin-auth__field">
@@ -271,18 +285,13 @@ async function submit() {
             <option v-for="(label, role) in ADMIN_ACCOUNT_ROLES" :key="role" :value="role">{{ label }}</option>
           </select>
         </label>
-        <label v-if="serverMode && draft.role === 'HUB_ADMIN'" class="admin-auth__field">
-          담당 거점소독시설
-          <select v-model="draft.facilityId" required :disabled="busy">
-            <option :value="null" disabled>담당 시설 선택</option>
-            <option v-for="hub in hubs.data.value || []" :key="hub.facilityId" :value="hub.facilityId">
-              {{ hub.facilityName }}{{ hub.region ? ' (' + hub.region + ')' : '' }}
-            </option>
-          </select>
-        </label>
-        <label v-if="serverMode && dialog === 'create' && draft.role === 'CONTROL_ADMIN'" class="admin-auth__field">
-          소속 기관
-          <input v-model.trim="draft.organization" placeholder="소속 기관명" maxlength="100" required :disabled="busy" />
+        <label v-if="dialog === 'create' || draft.role === 'HUB_ADMIN'" class="admin-auth__field">
+          소속 기관 / 시설
+          <input v-model.trim="draft.organization" placeholder="소속 기관 또는 시설명"
+            :list="draft.role === 'HUB_ADMIN' ? 'admin-user-hubs' : undefined" maxlength="150" required :disabled="busy" />
+          <datalist id="admin-user-hubs">
+            <option v-for="hub in hubOptions" :key="hub.facilityId" :value="hub.label" />
+          </datalist>
         </label>
         <template v-if="dialog === 'create'">
           <label class="admin-auth__field">

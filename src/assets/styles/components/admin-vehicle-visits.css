@@ -60,10 +60,24 @@
   gap: 6px;
 }
 
+/* 출입 이력 외 조회 화면에서도 같은 라벨형 필터 스타일을 공유하고 항목 수에 맞춰 열 폭만 조정합니다. */
+.vehicle-visits__filters--users {
+  grid-template-columns: repeat(3, minmax(150px, 0.9fr)) minmax(200px, 1.35fr) minmax(150px, 0.85fr);
+}
+
+.vehicle-visits__filters--facility {
+  grid-template-columns: minmax(180px, 1fr) minmax(240px, 1.4fr) minmax(150px, 0.75fr);
+}
+
 /* 출입 구분 필터 제거 후에도 조회·초기화 버튼이 데스크톱 2행 우측 끝에 정렬되도록 배치합니다. */
 @media (width > 1170px) {
   .vehicle-visits__actions {
     grid-column: -2 / -1;
+  }
+
+  .vehicle-visits__filters--users .vehicle-visits__actions,
+  .vehicle-visits__filters--facility .vehicle-visits__actions {
+    grid-column: auto;
   }
 }
 
@@ -114,7 +128,9 @@
 
 /* 조건 컴포넌트가 너무 좁아지면 줄을 나눕니다. 표는 공통 스타일에 따라 가로로 스크롤할 수 있습니다. */
 @media (width <= 1170px) {
-  .vehicle-visits__filters {
+  .vehicle-visits__filters,
+  .vehicle-visits__filters--users,
+  .vehicle-visits__filters--facility {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -125,7 +141,9 @@
 }
 
 @media (width <= 520px) {
-  .vehicle-visits__filters {
+  .vehicle-visits__filters,
+  .vehicle-visits__filters--users,
+  .vehicle-visits__filters--facility {
     grid-template-columns: minmax(0, 1fr);
   }
 

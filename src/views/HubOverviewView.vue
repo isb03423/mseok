@@ -155,7 +155,7 @@ const hourlyOption = computed(() => ({
           <strong>{{ stat.value }}</strong>{{ stat.unit }}
         </div>
         <span class="overview-kpi__icon" aria-hidden="true"><component :is="stat.icon" /></span>
-        <p>{{ data === HUB_OVERVIEW ? '▲ 전일 대비 ' + stat.delta : stat.delta }}</p>
+        <p>{{ stat.delta }}</p>
       </article>
     </div>
 

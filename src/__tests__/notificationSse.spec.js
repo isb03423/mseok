@@ -281,6 +281,33 @@ describe('헤더 알림 실시간 스트림 컴포저블', () => {
         wrapper.unmount();
         expect(streamClose).toHaveBeenCalledTimes(1);
     });
+
+    it('공유 알림 신호를 받은 탭은 자체 조회 결과로 알림 표시와 미읽음 건수를 갱신한다', async () => {
+        vi.spyOn(client, 'getAccessToken').mockReturnValue('admin-token');
+        const notify = vi.spyOn(feedback, 'showEventNotification').mockReturnValue({ close: vi.fn() });
+        let options;
+        vi.spyOn(operations, 'subscribeNotifications').mockImplementation((value) => {
+            options = value;
+            return { close: vi.fn(), setLastEventId: vi.fn() };
+        });
+        const data = shallowRef({ items: [], unreadCount: 0, latestNotificationId: 12 });
+        const notifications = { data, refresh: vi.fn(), retry: vi.fn() };
+        const wrapper = mount({
+            setup() {
+                useNotificationStream({ enabled: () => true, notifications, account: { userId: 1 } });
+                return () => null;
+            },
+        });
+        options.onSharedEvent({ event: 'notification', id: '13' });
+        expect(notifications.refresh).toHaveBeenCalledTimes(1);
+        expect(notify).not.toHaveBeenCalled();
+        data.value = { items: [{ notificationId: 13, title: '합성 알림', isRead: false }], unreadCount: 1, latestNotificationId: 13 };
+        await nextTick();
+        expect(notify).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: '합성 알림' }));
+        options.onSharedEvent({ event: 'notification', id: '13' });
+        expect(notifications.refresh).toHaveBeenCalledTimes(1);
+        wrapper.unmount();
+    });
 });
 
 describe('헤더 알림 단건·모두 읽음 처리', () => {
@@ -417,7 +444,7 @@ describe('토스트와 SSE 알림 중복 방지', () => {
         vi.useRealTimers();
     });
 
-    // 관리자 헤더 아래에 작업 알림과 연결 경고가 발생 순서대로 함께 쌓이는지 확인합니다.
+    // 관리자 헤더 아래에 작업 토스트와 연결 경고가 같은 알림 카드로 순서대로 쌓이는지 확인합니다.
     it('토스트와 연결 경고를 헤더 아래의 동일한 목록에 순서대로 표시한다', async () => {
         const root = document.createElement('div');
         root.className = 'app-theme';
@@ -436,6 +463,10 @@ describe('토스트와 SSE 알림 중복 방지', () => {
         expect(stack.style.getPropertyValue('--feedback-top')).toBe('62px');
         const items = [...stack.children];
         expect(items).toHaveLength(3);
+        expect(items.every((item) => item.matches('.el-notification.right'))).toBe(true);
+        expect(items[0].querySelector('.el-notification__title').textContent).toBe('작업 완료');
+        expect(items[0].querySelector('.el-notification--success')).not.toBeNull();
+        expect(items[0].querySelector('.el-notification__closeBtn')).not.toBeNull();
         expect(items[0].textContent).toContain('작업 완료 위치 확인');
         expect(items[1].textContent).toContain('연결 위치 확인');
         expect(items[2].textContent).toContain('두 번째 작업 완료');

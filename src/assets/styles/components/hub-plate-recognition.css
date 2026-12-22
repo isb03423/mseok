@@ -123,6 +123,27 @@
   padding: 8px 12px;
 }
 
+.hub-camera-stream__distance {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: rgb(20 28 38 / 81%);
+  color: white;
+  font-size: 13px;
+}
+
+.hub-camera-stream__distance strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.hub-camera-stream__distance--active {
+  background: var(--status-normal-bg);
+  color: var(--status-normal);
+}
+
 /* 밝거나 어두운 영상에서도 번호판 박스가 보이도록 실선과 어두운 외곽선을 함께 적용합니다. */
 .hub-plate__detection-box {
   position: absolute;
@@ -207,24 +228,6 @@
 .hub-plate__camera-actions :is(button, a):focus-visible {
   outline: 2px solid #a6c4d9;
   outline-offset: -2px;
-}
-
-.hub-plate__camera-plate {
-  position: absolute;
-  top: 73%;
-  left: 52%;
-  padding: 2px 6px;
-  border: 3px solid var(--status-normal);
-  border-radius: 4px;
-  background: var(--status-warning);
-  color: var(--text-on-warning);
-  font-size: clamp(15px, 1.8vw, 25px);
-  font-weight: 850;
-  transform: translate(-50%, -50%);
-}
-
-.hub-plate__camera-plate--error {
-  border-color: var(--status-danger);
 }
 
 .hub-plate__camera-time {
@@ -383,8 +386,8 @@
   font-weight: 650;
 }
 
-/* 필증 저장·발급과 출입 판정 버튼은 동일한 크기를 사용합니다. */
-.hub-plate__certificate-actions :is(.hub-plate__save, .hub-plate__issue),
+/* 필증 발급과 출입 판정 버튼은 동일한 최소 크기를 사용합니다. */
+.hub-plate__certificate-actions .hub-plate__issue,
 .hub-plate__admission-actions .gps-panel__button {
   min-width: 40px;
   min-height: 31px;
@@ -605,7 +608,7 @@
   max-width: 100%;
 }
 
-/* 판정 버튼 두 개를 저장 버튼과 같은 폭으로 나란히 배치합니다. */
+/* 판정 버튼 두 개를 같은 폭으로 나란히 배치합니다. */
 .hub-plate__admission-actions {
   display: grid;
   width: 86px;

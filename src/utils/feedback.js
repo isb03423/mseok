@@ -1,4 +1,11 @@
-import { ElMessage, ElNotification } from 'element-plus';
+import { ElNotification } from 'element-plus';
+
+const TOAST_TITLES = {
+    success: '작업 완료',
+    info: '안내',
+    warning: '주의',
+    error: '오류',
+};
 
 // SSE 이벤트 알림과 같은 동작에서 발생한 중복 경고 토스트를 묶어 처리하는 시간 창(ms)입니다.
 const SSE_TOAST_DEDUPE_MS = 1500;
@@ -33,10 +40,13 @@ export function showToast(message, type = 'success', { dedupeWithEvent = true } 
     }
 
     const entry = { openedAt: now, handle: null };
-    const handle = ElMessage({
+    // 작업 결과도 실시간 알림과 같은 카드에 상태 제목과 메시지를 표시합니다.
+    const handle = ElNotification({
+        title: TOAST_TITLES[type],
         message,
         type,
-        placement: 'top-right',
+        customClass: 'feedback-toast',
+        position: 'top-right',
         duration: 4000,
         appendTo: feedbackTarget(),
         onClose: () => {

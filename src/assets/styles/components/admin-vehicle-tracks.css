@@ -1,46 +1,4 @@
-/* 검색 조건 네 개를 두 줄에 배치하고 남는 카드 높이를 차량 목록에 사용합니다. */
-.vehicle-tracks__criteria {
-  display: grid;
-  gap: 6px;
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--vehicle-border);
-}
-
-.vehicle-tracks__filters :is(input:not([type='search']), select):focus-visible {
-  outline: 2px solid var(--auth-focus);
-  outline-offset: -2px;
-}
-
-.vehicle-tracks__filters {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px 8px;
-}
-
-.vehicle-tracks__filters label {
-  display: grid;
-  min-width: 0;
-  gap: 3px;
-  color: var(--auth-label);
-  font-size: 13px;
-  font-weight: 650;
-}
-
-.vehicle-tracks__filters :is(input, select, .vehicle-register__plate-search) {
-  box-sizing: border-box;
-  min-width: 0;
-  min-height: 36px;
-  font-size: 13px;
-}
-
-.vehicle-tracks__filters .vehicle-register__plate-search input {
-  min-height: 34px;
-}
-
-.vehicle-tracks__filters input[type='datetime-local'] {
-  padding-inline: 6px;
-}
-
+/* 상단 조회 조건은 차량 출입 이력 조회의 .vehicle-visits__filters를 공유하고 아래 3열 영역을 배치합니다. */
 .vehicle-tracks__main {
   display: grid;
   grid-template-columns: minmax(0, 1.16fr) minmax(354px, 1.08fr) minmax(480px, 0.9fr);
@@ -105,8 +63,10 @@
 
 .vehicle-tracks__legend {
   display: flex;
+  max-height: 96px;
   flex-wrap: wrap;
-  justify-content: center;
+  overflow-y: auto;
+  place-content: flex-start center;
   gap: 5px 14px;
   padding: 7px 4px 4px;
   font-size: 13px;
@@ -255,13 +215,6 @@
 
   .vehicle-tracks__notice {
     margin-top: 8px;
-  }
-}
-
-/* 휴대전화처럼 날짜 입력 두 개를 나란히 표시할 공간이 없으면 잘리지 않도록 한 열로 배치합니다. */
-@container (width < 450px) {
-  .vehicle-tracks__filters {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 

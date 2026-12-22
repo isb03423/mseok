@@ -6,13 +6,10 @@ import {
   CarFront,
   CircleCheck,
   ClipboardList,
-  Droplets,
   FileText,
-  FlaskConical,
   History,
   Maximize,
   Minimize,
-  Radio,
   Settings,
   Timer,
   TriangleAlert,
@@ -39,6 +36,7 @@ import { showToast } from '../utils/feedback.js';
 
 const props = defineProps({ actor: { type: String, required: true } })
 const demoMode = isDemoMode()
+const samplePreview = demoMode ? cameraImage : undefined
 const demoDetections = ref(demoMode ? createHubDetections() : [])
 const selectedId = ref(demoDetections.value[0]?.id ?? '')
 // 화면에 네 관제 영역을 함께 유지하기 위해 두 목록은 세 건씩 조회합니다.
@@ -71,6 +69,8 @@ const detections = computed(() => demoMode ? demoDetections.value : listing.data
 const detectionPageCount = computed(() => demoMode
   ? Math.max(1, Math.ceil(demoDetections.value.length / PAGE_SIZE))
   : listing.data.value?.pageInfo.totalPages ?? 1)
+// 목록 건수는 데이터 출처에 관계없이 같은 제목에 표시합니다.
+const detectionCount = computed(() => demoMode ? detections.value.length : listing.data.value?.pageInfo.totalElements ?? 0)
 const visibleDetections = computed(() => demoMode
   ? detections.value.slice((detectionPage.value - 1) * PAGE_SIZE, detectionPage.value * PAGE_SIZE)
   : detections.value)
@@ -110,9 +110,11 @@ const selected = computed(() => {
     })),
   }
 })
-const equipmentIcons = [CarFront, Droplets, Radio, FlaskConical]
+const selectedCategory = computed(() =>
+  selected.value ? (selected.value.registered ? '축산관계차량' : '확인 필요') : '—',
+)
 const devices = computed(() => {
-  if (demoMode) return HUB_FACILITY_EQUIPMENT.map((name, index) => ({ id: name, name, status: '정상', icon: equipmentIcons[index] }))
+  if (demoMode) return HUB_FACILITY_EQUIPMENT.map((name) => ({ id: name, name, status: '정상', icon: Settings }))
   return dashboard.data.value?.facilityDevices.map((device) => ({
     id: device.equipmentId, name: device.name, icon: Settings,
     status: ({ NORMAL: '정상', WARNING: '주의', FAULT: '이상' })[device.currentStatus] ?? '상태 미확인',
@@ -312,7 +314,7 @@ async function saveAction() {
   if (actionType.value === '확인 완료') row.status = 'resolved'
   else if (actionType.value === '확인 진행') row.status = 'review'
   closeActionForm()
-  showToast('시연용 조치 이력이 등록되었습니다.');
+  showToast('조치 이력이 등록되었습니다.');
 }
 </script>
 
@@ -366,20 +368,13 @@ async function saveAction() {
             </h2>
           </header>
           <div class="hub-detections__monitor">
-            <!-- 실제 CCTV가 연결되기 전에는 기존 시연용 장면을 사용합니다. 상세에서 과거 차량을 골라도 영상은 바뀌지 않습니다. -->
+            <!-- 공통 카메라에 영상 자료를 전달하며 과거 탐지 상세 선택은 영상에 영향을 주지 않습니다. -->
             <div
               class="hub-plate__camera hub-detections__camera"
               :class="{ 'hub-plate__camera--expanded': enlarged }"
               @keydown.esc="closeCamera"
             >
-              <div v-if="demoMode" class="hub-plate__camera-frame">
-                <img :src="cameraImage" alt="소독시설에 진입하는 시연용 화물차" />
-                <span v-if="demoMode" class="hub-plate__camera-plate">{{ detections[0]?.plate }}</span>
-              </div>
-              <HubCameraStream v-else class="hub-plate__camera-frame hub-detections__live-frame" />
-              <span v-if="demoMode" class="hub-plate__camera-label"
-                ><span aria-hidden="true"></span> 시연 영상 <b>|</b> Camera 01</span
-              >
+              <HubCameraStream class="hub-plate__camera-frame hub-detections__live-frame" :sample-preview="samplePreview" />
               <div class="hub-plate__camera-actions">
                 <button
                   ref="expandButton"
@@ -417,7 +412,7 @@ async function saveAction() {
           <header class="vehicle-register__results-header">
             <h2 id="hub-detection-list">
               <TriangleAlert aria-hidden="true" />미이행 의심 대상 목록
-              <span>({{ demoMode ? detections.length : listing.data.value?.pageInfo.totalElements ?? 0 }}건)</span>
+              <span>({{ detectionCount }}건)</span>
             </h2>
           </header>
           <div class="app-grid-body vehicle-register__table">
@@ -544,7 +539,7 @@ async function saveAction() {
         <dl class="violation-detail hub-detections__properties">
           <div>
             <dt>차량 구분</dt>
-            <dd>{{ demoMode ? '축산관계차량' : selected.category || '—' }}</dd>
+            <dd>{{ selectedCategory }}</dd>
           </div>
           <div>
             <dt>차량 유형</dt>
@@ -605,7 +600,7 @@ async function saveAction() {
               <option value="" disabled>유형 선택</option>
               <option>확인 진행</option>
               <option>확인 완료</option>
-              <option value="출입 제한">{{ demoMode ? '출입 제한' : '출입 제한 기록' }}</option>
+              <option value="출입 제한">출입 제한 기록</option>
             </select></label
           >
           <label

@@ -7,7 +7,7 @@ import { loadKakaoMaps, mapCoordinate } from '../utils/kakaoMaps.js'
 const props = defineProps({
     label: { type: String, required: true },
     markers: { type: Array, default: () => [] },
-    path: { type: Array, default: () => [] },
+    paths: { type: Array, default: () => [] },
     selectedId: { type: [Number, String], default: null },
     interactive: { type: Boolean, default: false },
     facilityMarkers: { type: Boolean, default: false },
@@ -29,10 +29,10 @@ const zoomPercent = computed(() => percentFormat.format(2 ** (fittedLevel.value 
 const overlays = new Map()
 let sdk
 let map
-let line
+let lines = []
 let resizeObserver
 let fittedMarkers
-let fittedPath
+let fittedPaths
 
 function toLatLng({ latitude, longitude }) {
     return new sdk.LatLng(latitude, longitude)
@@ -122,15 +122,15 @@ function syncMarkers() {
         entry.marker = marker
         const selected = marker.id === props.selectedId
         entry.content.dataset.tone = marker.tone ?? 'blue'
-        // 좌표가 같은 개별 시설도 선택할 수 있도록, 필요한 경우 아이콘 표시 위치만 조정합니다.
         if (props.facilityMarkers) {
             entry.content.dataset.status = marker.status ?? ''
-            const offset = marker.offset
-            entry.content.classList.toggle('kakao-map__marker--offset', Boolean(offset))
-            if (offset) {
-                entry.content.style.setProperty('--marker-offset-x', `${offset.x}px`)
-                entry.content.style.setProperty('--marker-offset-y', `${offset.y}px`)
-            }
+        }
+        // 좌표가 같은 시설이나 이동 경로 이벤트의 표시 위치만 조정합니다.
+        const offset = marker.offset
+        entry.content.classList.toggle('kakao-map__marker--offset', Boolean(offset))
+        if (offset) {
+            entry.content.style.setProperty('--marker-offset-x', `${offset.x}px`)
+            entry.content.style.setProperty('--marker-offset-y', `${offset.y}px`)
         }
         entry.content.title = marker.title ?? marker.label
         entry.content.setAttribute('aria-label', marker.label)
@@ -158,15 +158,20 @@ function removeMarker({ overlay, content }) {
 function syncMap() {
     if (!map) return
     const markerIds = validMarkers.value.map(({ id }) => id).sort().join(',')
-    const pathChanged = fittedPath !== props.path
-    if (pathChanged) {
-        const path = props.path.map(mapCoordinate).filter(Boolean).map(toLatLng)
-        line.setPath(path)
-        line.setMap(path.length > 1 ? map : null)
+    const pathsChanged = fittedPaths !== props.paths
+    if (pathsChanged) {
+        lines.forEach((line) => line.setMap(null))
+        lines = props.paths.map(({ points, color }) => {
+            const path = points.map(mapCoordinate).filter(Boolean).map(toLatLng)
+            const line = new sdk.Polyline({ strokeWeight: 5, strokeColor: color, strokeOpacity: 0.9 })
+            line.setPath(path)
+            line.setMap(path.length > 1 ? map : null)
+            return line
+        })
     }
-    if (pathChanged || fittedMarkers !== markerIds) {
+    if (pathsChanged || fittedMarkers !== markerIds) {
         fittedMarkers = markerIds
-        fittedPath = props.path
+        fittedPaths = props.paths
         fitMap()
     } else {
         syncMarkers()
@@ -177,7 +182,7 @@ function fitMap() {
     // 패널 크기를 반영한 다음 현재 필터의 마커와 경로 전체를 화면에 맞춥니다.
     map.relayout()
     const positions = validMarkers.value.map(toLatLng)
-    const points = [...line.getPath(), ...positions]
+    const points = [...lines.flatMap((line) => line.getPath()), ...positions]
     if (!points.length) {
         map.setCenter(new sdk.LatLng(36.4, 127.8))
         map.setLevel(initialLevel)
@@ -215,7 +220,6 @@ async function initialize() {
             // 휠도 버튼과 같은 SDK 배율을 사용하므로 현재 배율 표시에 함께 반영됩니다.
             scrollwheel: true,
         })
-        line = new sdk.Polyline({ strokeWeight: 5, strokeColor: '#1769e0', strokeOpacity: 0.9 })
         sdk.event.addListener(map, 'zoom_changed', updateLevel)
         // 확대나 이동이 끝나면 좌표를 화면 픽셀로 다시 계산해 묶음을 갱신합니다.
         if (props.facilityMarkers) sdk.event.addListener(map, 'idle', syncMarkers)
@@ -236,7 +240,7 @@ async function initialize() {
     }
 }
 
-watch(() => [props.markers, props.path, props.selectedId], syncMap, { flush: 'post' })
+watch(() => [props.markers, props.paths, props.selectedId], syncMap, { flush: 'post' })
 // 로딩이 끝난 직후 줌 버튼의 실제 영역을 적용합니다.
 watch(zoomControls, () => {
     if (props.facilityMarkers && zoomControls.value) syncMarkers()
@@ -249,14 +253,15 @@ function disposeMap() {
     resizeObserver?.disconnect()
     for (const entry of overlays.values()) removeMarker(entry)
     overlays.clear()
-    line?.setMap(null)
+    lines.forEach((line) => line.setMap(null))
+    lines = []
     if (map) {
         sdk.event.removeListener(map, 'zoom_changed', updateLevel)
         if (props.facilityMarkers) sdk.event.removeListener(map, 'idle', syncMarkers)
     }
     map = null
     fittedMarkers = undefined
-    fittedPath = undefined
+    fittedPaths = undefined
     canvas.value?.replaceChildren()
 }
 
@@ -267,7 +272,9 @@ onBeforeUnmount(disposeMap)
 <template>
     <div class="kakao-map" role="region" :aria-label="label" :aria-busy="loading">
         <div ref="canvas" class="kakao-map__canvas"></div>
-        <div v-if="loading || error" class="kakao-map__feedback" role="status">
+        <!-- 지도 연결이 실패하면 호출 화면이 제공한 분포 개요를 같은 카드에서 표시할 수 있습니다. -->
+        <slot v-if="error && $slots.fallback" name="fallback" :retry="initialize" />
+        <div v-else-if="loading || error" class="kakao-map__feedback" role="status">
             <p>{{ error || '지도를 불러오는 중입니다.' }}</p>
             <button v-if="error" type="button" class="gps-panel__button" @click="initialize">다시 시도</button>
         </div>

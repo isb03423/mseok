@@ -6,6 +6,7 @@
     "scripts": {
         "dev": "vite",
         "dev:mock": "vite --mode mock",
+        "dev:https": "vite --mode https --port 443 --strictPort",
         "build": "vite build",
         "preview": "vite preview",
         "test:unit": "vitest",

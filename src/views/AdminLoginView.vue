@@ -4,12 +4,12 @@
 import { Eye, EyeOff } from 'lucide-vue-next'
 import { nextTick, onMounted, reactive, ref } from 'vue'
 import AuthBrand from '../components/AuthBrand.vue'
-import PassIdentityPanel from '../components/PassIdentityPanel.vue'
+import IdentityPanel from '../components/IdentityPanel.vue'
 import SessionLoading from '../components/SessionLoading.vue'
 import ApiQueryStatus from '../components/ApiQueryStatus.vue';
 import InlineFeedback from '../components/InlineFeedback.vue';
 import { showToast } from '../utils/feedback.js';
-import { ADMIN_DEMO_LOGINS, createAdminDemoAuth } from '../api/adminDemoAuth.js'
+import { createAdminDemoAuth } from '../api/adminDemoAuth.js'
 import { CONSOLE_MENU_KEY } from '../api/consoleMenus.js'
 import {
   accountApiMessage, changeAdminPassword, changeAdminUserRole, confirmReset, createAdminUser, listAdminHubs,
@@ -26,7 +26,7 @@ const PROFILE_SETUP_KEY = 'admin-login.profile-setup-pending'
 const TITLES = {
   login: '로그인',
   reset: '비밀번호 찾기',
-  pass: 'PASS 본인인증',
+  identity: '본인 인증',
   change: '비밀번호 찾기',
   changed: '비밀번호 찾기',
   dashboard: '관리자 대시보드',
@@ -63,7 +63,7 @@ const profileBusy = ref(false)
 const userManagement = demoMode ? {
   list: () => auth.listUsers(account.value.id),
   create: (draft) => auth.createUser(account.value.id, draft),
-  changeRole: (id, role) => auth.changeUserRole(account.value.id, id, role),
+  changeRole: (id, role, organization) => auth.changeUserRole(account.value.id, id, role, organization),
 } : {
   list: listAdminUsers,
   hubs: listAdminHubs,
@@ -83,7 +83,7 @@ onMounted(async () => {
       return
     }
     recoveryId.value = returned.action
-    await show('pass')
+    await show('identity')
     if (!returned.completed) {
       showToast(identityRetryMessage, 'warning')
       return
@@ -124,21 +124,12 @@ async function show(next) {
   password.value = ''
   confirmation.value = ''
   if (next === 'login') recoveryId.value = ''
-  if (next === 'login' || next === 'reset' || next === 'pass') {
+  if (next === 'login' || next === 'reset' || next === 'identity') {
     recoveredAccount.value = null
     resetToken.value = ''
   }
   await nextTick()
   heading.value?.focus()
-}
-
-// 관리자 테스트 계정을 선택하면 시연 중 변경한 비밀번호를 기본값으로 복원합니다.
-function fillDemoLogin(demo) {
-  if (demo.id === 'admin001') auth.changePassword(demo.id, demo.password)
-  login.id = demo.id
-  login.password = demo.password
-  isLoginPasswordVisible.value = false
-  invalidLogin.value = false
 }
 
 // 서버가 반환한 역할로 콘솔을 엽니다. 요청 중에는 같은 로그인 폼을 다시 제출할 수 없습니다.
@@ -175,7 +166,8 @@ function openConsole(match) {
   sessionStorage.removeItem(CONSOLE_MENU_KEY)
   account.value = match
   profileSaveError.value = ''
-  profileSetupOpen.value = demoMode || !match.name || !/^010[0-9]{8}$/.test(match.phone?.replace(/\D/g, '') || '')
+  // 두 모드 모두 이름이나 휴대전화 번호가 비어 있는 계정에서만 초기 정보 입력 팝업을 엽니다.
+  profileSetupOpen.value = !match.name || !/^010[0-9]{8}$/.test(match.phone?.replace(/\D/g, '') || '')
   if (!demoMode && profileSetupOpen.value) sessionStorage.setItem(PROFILE_SETUP_KEY, 'true')
   else sessionStorage.removeItem(PROFILE_SETUP_KEY)
   show('dashboard')
@@ -187,8 +179,20 @@ async function saveProfile(draft) {
   profileSaveError.value = ''
   const activeAccount = account.value
   try {
+    // 시연과 실제 계정 모두 새 비밀번호를 입력한 경우 현재 비밀번호를 확인합니다.
+    if (demoMode && draft.password && !auth.signIn(activeAccount.id, draft.currentPassword)) {
+      profileSaveError.value = '현재 비밀번호가 올바르지 않습니다.'
+      return
+    }
     const saved = demoMode ? auth.updateProfile(activeAccount.id, draft) : await updateAdminProfile(draft)
     if (account.value !== activeAccount) return
+    if (!demoMode && draft.password) {
+      await changeAdminPassword(draft)
+      if (account.value !== activeAccount) return
+      showToast('비밀번호가 변경되었습니다. 새 비밀번호로 다시 로그인해 주세요.')
+      await signOut()
+      return
+    }
     account.value = saved
     profileSetupOpen.value = false
     sessionStorage.removeItem(PROFILE_SETUP_KEY)
@@ -247,12 +251,12 @@ async function signOut() {
 }
 
 // 입력한 아이디를 유지한 채 본인인증 단계로 이동합니다.
-function openPass() {
+function openIdentity() {
   if (!recoveryId.value) return
-  show('pass')
+  show('identity')
 }
 
-async function completePass() {
+async function completeIdentity() {
   if (submitting.value) return
   if (demoMode) {
     const match = auth.findAccount(recoveryId.value)
@@ -345,7 +349,6 @@ async function changePassword() {
       v-if="profileSetupOpen"
       :save-error="profileSaveError"
       :busy="profileBusy"
-      :require-password="demoMode"
       :account="account"
       @save="saveProfile"
     />
@@ -354,12 +357,12 @@ async function changePassword() {
   <main v-else class="admin-auth">
     <section
       class="admin-auth__panel"
-      :class="['admin-auth__panel--' + screen, { 'driver-panel driver-panel--pass': screen === 'pass' }]"
+      :class="['admin-auth__panel--' + screen, { 'driver-panel driver-panel--identity': screen === 'identity' }]"
       aria-labelledby="admin-heading"
     >
       <!-- 화면 단계와 관계없이 카드 상단에 공통 로고를 표시합니다. -->
       <AuthBrand />
-      <h1 id="admin-heading" ref="heading" tabindex="-1">{{ screen === 'pass' && !demoMode ? '관리자 본인인증' : TITLES[screen] }}</h1>
+      <h1 id="admin-heading" ref="heading" tabindex="-1">{{ TITLES[screen] }}</h1>
 
       <!-- v-if와 v-else-if로 현재 단계 하나만 표시합니다. submit.prevent는 제출 시 페이지 새로고침을 막습니다. -->
       <template v-if="screen === 'login'">
@@ -419,26 +422,12 @@ async function changePassword() {
         <nav class="admin-auth__links" aria-label="관리자 계정 메뉴">
           <button type="button" :disabled="submitting" @click="show('reset')">비밀번호 찾기</button>
         </nav>
-        <!-- details는 브라우저가 접고 펼치는 동작을 제공해 기본 로그인 화면을 간결하게 유지합니다. -->
-        <details v-if="demoMode" class="admin-auth__demo">
-          <summary>테스트 계정 선택</summary>
-          <div class="admin-auth__links">
-            <button
-              v-for="demo in ADMIN_DEMO_LOGINS"
-              :key="demo.id"
-              type="button"
-              @click="fillDemoLogin(demo)"
-            >
-              {{ demo.label }}
-            </button>
-          </div>
-        </details>
       </template>
 
       <!-- 아이디를 입력한 뒤 계정에 등록된 정보로 본인인증을 진행합니다. -->
       <template v-else-if="screen === 'reset'">
         <p class="admin-auth__subtitle">계정 발급 시 등록한 정보로 본인인증을 진행합니다.</p>
-        <form class="admin-auth__identity" @submit.prevent="openPass">
+        <form class="admin-auth__identity" @submit.prevent="openIdentity">
           <label class="admin-auth__field">
             아이디
             <input
@@ -456,11 +445,10 @@ async function changePassword() {
         </button>
       </template>
 
-      <PassIdentityPanel
-        v-else-if="screen === 'pass'"
+      <IdentityPanel
+        v-else-if="screen === 'identity'"
         :busy="submitting"
-        :mock="demoMode"
-        @complete="completePass"
+        @complete="completeIdentity"
         @close="show('reset')"
       />
 
@@ -491,7 +479,7 @@ async function changePassword() {
           <InlineFeedback :message="message" />
           <button class="admin-auth__action" :disabled="submitting">비밀번호 변경</button>
         </form>
-        <button v-if="!demoMode" class="admin-auth__back" type="button" :disabled="submitting" @click="show('reset')">
+        <button class="admin-auth__back" type="button" :disabled="submitting" @click="show('reset')">
           본인인증 다시 진행
         </button>
       </template>

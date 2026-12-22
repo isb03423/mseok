@@ -2,7 +2,7 @@
 import { computed, nextTick, ref } from 'vue'
 import {
   Camera, CircleCheck, ClipboardList, Droplet, FileText, Gauge, Info, Maximize,
-  Minimize, Settings, Thermometer, TriangleAlert, Video, X,
+  Minimize, Settings, Thermometer, TriangleAlert, Video,
 } from 'lucide-vue-next'
 import cameraImage from '../assets/images/hub-camera-demo.png'
 import { HUB_EQUIPMENT, HUB_EQUIPMENT_ALERTS, HUB_EQUIPMENT_STATES, HUB_SENSOR_SERIES } from '../api/hubEquipmentMonitoringDemo.js'
@@ -13,7 +13,6 @@ import { useApiQuery } from '../composables/useApiQuery.js'
 import { ElTableColumn } from 'element-plus'
 import ApiQueryStatus from '../components/ApiQueryStatus.vue'
 import AppDataTable from '../components/AppDataTable.vue'
-import { showToast } from '../utils/feedback.js';
 import HubCameraStream from '../components/HubCameraStream.vue'
 
 const props = defineProps({
@@ -24,10 +23,12 @@ const props = defineProps({
 const sensorIcons = { temperature: Thermometer, pressure: Gauge, level: ClipboardList, flow: Droplet }
 const expandedCamera = ref(false)
 const cameraToggle = ref(null)
+const cameraStream = ref(null)
 const showAllAlerts = ref(false)
 const selectedId = ref('')
 const detailTitle = ref(null)
 const demoMode = isDemoMode()
+const samplePreview = demoMode ? cameraImage : undefined
 const states = { ...HUB_EQUIPMENT_STATES, unknown: { label: '미수신', tone: 'inspection' }, stopped: { label: '정지', tone: 'stopped' } }
 const monitoring = useApiQuery(() => !demoMode, (_, signal) => getData('/hub/equipments/monitoring', {}, signal))
 const equipment = computed(() => demoMode ? props.equipment : monitoring.data.value?.equipments.map((item) => ({
@@ -60,8 +61,12 @@ const series = computed(() => {
   })
 })
 
+// 목록이 있으면 수동 선택이 없을 때 첫 번째 설비를 자동 선택하고, 선택 해제는 허용하지 않습니다.
+const selected = computed(
+  () => equipment.value.find((row) => row.id === selectedId.value) ?? equipment.value[0] ?? null,
+)
 // 선택한 설비의 센서 이력을 각각 조회합니다. 서로 다른 설비의 최신값을 잇지 않습니다.
-const telemetry = useApiQuery(() => !demoMode && selectedId.value, async (id, signal) => {
+const telemetry = useApiQuery(() => !demoMode && selected.value?.id, async (id, signal) => {
   const now = Date.now()
   const params = {
     from: new Date(now - 24 * 60 * 60 * 1000).toISOString(), to: new Date(now).toISOString(), interval: '1h',
@@ -97,7 +102,6 @@ const totals = computed(() => {
   ]
 })
 const charts = computed(() => demoMode ? series.value.filter((sensor) => sensor.title) : telemetry.data.value ?? [])
-const selected = computed(() => equipment.value.find((row) => row.id === selectedId.value))
 const shownAlerts = computed(() => showAllAlerts.value ? alerts.value : alerts.value.slice(0, 3))
 const metrics = [
   { key: 'temp', label: '온도', unit: '°C', decimals: 1 },
@@ -157,16 +161,15 @@ async function showEquipment(id) {
 
     <div class="hub-equipment__top">
       <section class="vehicle-register__card">
-        <header class="gps-panel__header"><h2><Video aria-hidden="true" />소독설비 영상 <small v-if="demoMode">Camera 01 · 시연</small></h2></header>
-        <!-- 시연 사진은 브라우저가 파일로 내려받고 공통 토스트로 시작을 알립니다. -->
+        <header class="gps-panel__header"><h2><Video aria-hidden="true" />소독설비 영상</h2></header>
+        <!-- 영상과 확대·저장 도구는 번호판 인식 화면과 같은 컴포넌트를 사용합니다. -->
         <div class="hub-plate__camera hub-equipment__camera" :class="{ 'hub-plate__camera--expanded': expandedCamera }" @keydown.esc="closeCamera">
-          <div v-if="demoMode" class="hub-plate__camera-frame"><img :src="cameraImage" alt="설비에서 분무소독을 받는 시연 차량" /></div>
-          <HubCameraStream v-else class="hub-plate__camera-frame" />
+          <HubCameraStream ref="cameraStream" class="hub-plate__camera-frame" :sample-preview="samplePreview" />
           <div class="hub-plate__camera-actions">
             <button ref="cameraToggle" type="button" :aria-label="expandedCamera ? '설비 영상 크게 보기 닫기' : '설비 영상 크게 보기'"
               :aria-expanded="expandedCamera" @click="toggleCamera"><component :is="expandedCamera ? Minimize : Maximize" aria-hidden="true" /></button>
-            <a v-if="demoMode" :href="cameraImage" download="소독설비-시연.png" aria-label="설비 시연 이미지 저장"
-              @click="showToast('시연 화면 이미지를 내려받습니다.', 'info')"><Camera aria-hidden="true" /></a>
+            <button type="button" aria-label="설비 영상 이미지 저장"
+              @click="cameraStream?.captureFrame('소독설비.png')"><Camera aria-hidden="true" /></button>
           </div>
         </div>
       </section>
@@ -211,10 +214,10 @@ async function showEquipment(id) {
         <AppDataTable
           :data="equipment"
           row-key="id"
-          :current-row-key="selectedId"
+          :current-row-key="selected?.id ?? ''"
           aria-label="소독설비별 상태"
           empty-text="표시할 소독설비가 없습니다."
-          :row-class-name="({ row }) => (selectedId === row.id ? 'hub-equipment__selected is-selected' : '')"
+          :row-class-name="({ row }) => (selected?.id === row.id ? 'hub-equipment__selected is-selected' : '')"
           clickable
           @row-click="(row) => showEquipment(row.id)"
         >
@@ -243,7 +246,7 @@ async function showEquipment(id) {
                 type="button"
                 class="hub-plate__detail-button"
                 :aria-label="row.name + ' 상세'"
-                :aria-pressed="selectedId === row.id"
+                :aria-pressed="selected?.id === row.id"
                 @click.stop="showEquipment(row.id)"
               >
                 <FileText aria-hidden="true" />상세
@@ -257,9 +260,8 @@ async function showEquipment(id) {
     <section v-if="selected" class="vehicle-register__card hub-equipment__detail" aria-labelledby="equipment-detail-title">
       <header class="gps-panel__header">
         <h2 id="equipment-detail-title" ref="detailTitle" tabindex="-1">{{ selected.name }} 상세</h2>
-        <button type="button" class="gps-panel__button" aria-label="설비 상세 닫기" @click="selectedId = ''"><X aria-hidden="true" /></button>
       </header>
-      <p>{{ selected.note ?? '현재 시연 데이터에서 정상 운영 중입니다.' }}</p>
+      <p>{{ selected.note ?? '설비 운영 정보를 확인해 주세요.' }}</p>
       <dl>
         <div v-for="metric in metrics" :key="metric.key"><dt>{{ metric.label }}</dt>
           <dd>{{ metricValue(selected[metric.key], metric.decimals) }}{{ selected[metric.key] == null ? '' : ' ' + metric.unit }}</dd>

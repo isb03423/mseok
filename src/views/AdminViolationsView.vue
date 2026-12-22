@@ -2,7 +2,7 @@
 
 <script setup>
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
-import { ClipboardCheck, Route, Search, TriangleAlert, Truck } from 'lucide-vue-next'
+import { ClipboardCheck, Route, TriangleAlert, Truck } from 'lucide-vue-next'
 import { ElTableColumn } from 'element-plus'
 import { loadDemoPlateCorrection } from '../api/hubPlateDemo.js'
 import { ADMIN_VIOLATIONS, VIOLATION_STATES, VIOLATION_TYPES } from '../api/adminViolationDemo.js'
@@ -133,6 +133,9 @@ function formatDetectionTime({ date, time }) {
 // 출입 기록은 선택한 탐지 건의 상세에서 읽습니다. 목록의 최근 결과를 임의로 연결하지 않습니다.
 const detail = useApiQuery(() => !demoMode && selected.value?.id,
   (id, signal) => getData('/biosecurity-violations/' + id, {}, signal))
+// 목록과 상세는 같은 번호판과 시설명 필드로 표시합니다.
+const selectedPlate = computed(() => detail.data.value?.plateNumber ?? selected.value?.plate)
+const selectedVisit = computed(() => demoMode ? selected.value?.visit : detail.data.value?.entryRecord?.facilityName ?? '—')
 
 // 선택한 탐지의 차량 식별자와 KST 발생일을 기존 경로 조회 화면으로 전달합니다.
 function openTrack() {
@@ -148,6 +151,11 @@ function openTrack() {
 function search() {
   searchPlate.value = plateDraft.value.trim()
   changePage(1)
+}
+
+function resetSearch() {
+  plateDraft.value = ''
+  search()
 }
 
 function changePage(target) {
@@ -229,7 +237,7 @@ function changePage(target) {
         <dl v-if="selected" class="violation-detail">
           <div>
             <dt>대상 차량</dt>
-            <dd>{{ demoMode ? selected.plate : detail.data.value?.plateNumber ?? selected.plate }}</dd>
+            <dd>{{ selectedPlate }}</dd>
           </div>
           <div>
             <dt>탐지 유형</dt>
@@ -239,7 +247,7 @@ function changePage(target) {
           </div>
           <div>
             <dt>출입 기록</dt>
-            <dd>{{ demoMode ? selected.visit : detail.data.value?.entryRecord?.facilityName ?? '—' }}</dd>
+            <dd>{{ selectedVisit }}</dd>
           </div>
         </dl>
         <p v-else>표시할 탐지 내역이 없습니다.</p>
@@ -254,12 +262,21 @@ function changePage(target) {
         <h2 id="violation-results-title">
           방역 미이행 탐지 목록 <span>전체 {{ fmt.format(total) }}건</span>
         </h2>
-        <form class="flex flex-wrap items-center gap-2" role="search" @submit.prevent="search">
-          <label class="vehicle-register__plate-search">
-            <Search aria-hidden="true" />
-            <input v-model.trim="plateDraft" type="search" aria-label="탐지 차량번호 검색" placeholder="차량번호 검색" />
+        <!-- 차량 출입 이력 조회와 같은 라벨형 검색 입력과 조회·초기화 버튼을 사용합니다. -->
+        <form class="admin-violations__search" role="search" @submit.prevent="search">
+          <label
+            >차량번호
+            <input
+              v-model.trim="plateDraft"
+              type="search"
+              aria-label="탐지 차량번호 검색"
+              placeholder="차량번호를 입력하세요."
+            />
           </label>
-          <button class="gps-panel__button" type="submit">조회</button>
+          <div class="vehicle-visits__actions">
+            <button class="vehicle-register__submit" type="submit">조회</button>
+            <button class="vehicle-visits__reset" type="button" @click="resetSearch">초기화</button>
+          </div>
         </form>
       </header>
       <div class="app-grid-body vehicle-register__table">

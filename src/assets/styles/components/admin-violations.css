@@ -111,6 +111,47 @@
   font-weight: 750;
 }
 
+/* 탐지 목록 상단 검색은 차량 출입 이력 조회와 같은 라벨형 입력과 조회·초기화 버튼 스타일을 유지합니다. */
+.admin-violations__search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.admin-violations__search label {
+  display: grid;
+  grid-template-columns: auto minmax(180px, 240px);
+  gap: 7px;
+  align-items: center;
+  font-size: 14px;
+  font-weight: var(--vehicle-filter-weight);
+  white-space: nowrap;
+}
+
+.admin-violations__search .vehicle-visits__actions {
+  grid-column: auto;
+}
+
+.admin-violations__search .vehicle-register__submit {
+  min-height: 38px;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--auth-action);
+  color: white;
+  font-weight: 700;
+}
+
+.admin-violations__search .vehicle-visits__reset {
+  min-height: 38px;
+  padding: 5px 10px;
+  border: 1px solid var(--auth-border);
+  border-radius: 7px;
+  background: var(--vehicle-panel);
+  color: inherit;
+}
+
 @media (width <= 960px) {
   .admin-violations__middle {
     grid-template-columns: minmax(0, 1fr);

@@ -64,11 +64,6 @@
   min-height: 0;
 }
 
-/* 영상 높이를 줄여도 차량번호는 처음과 같은 한 줄로 표시합니다. */
-.hub-detections__camera .hub-plate__camera-plate {
-  white-space: nowrap;
-}
-
 .hub-detections__equipment {
   min-width: 0;
   padding: 6px 7px;

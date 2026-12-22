@@ -12,7 +12,6 @@ import {
   List,
   TriangleAlert,
   Truck,
-  X,
 } from 'lucide-vue-next'
 import { ElTableColumn } from 'element-plus'
 import { ADMIN_VEHICLE_VISITS, ADMIN_VISIT_SUMMARY } from '../api/adminVehicleVisitDemo.js'
@@ -35,8 +34,8 @@ const demoMode = isDemoMode()
 const PAGE_SIZE = 10
 const icons = { truck: Truck, check: FileCheck2, alert: TriangleAlert, total: Layers }
 const defaults = {
-  from: demoMode ? '2026-12-01T00:00' : '',
-  to: demoMode ? '2026-12-10T23:59' : '',
+  from: '',
+  to: '',
   facilityType: '',
   region: '',
   facility: '',
@@ -52,8 +51,7 @@ const filters = ref({ ...defaults })
 const page = ref(1)
 const newestFirst = ref(true)
 const error = ref('')
-const visitsTable = ref(null)
-const selectedVisit = ref(null)
+const selectedVisitId = ref(null)
 const previewHeading = ref(null)
 
 // 시연에서는 거점 발급 화면의 합성 필증을 연결한 출입 건에만 사용합니다.
@@ -145,7 +143,12 @@ const pageRows = computed(() =>
     })) ?? [],
 )
 
-// 출입 목록의 필증 ID로 조회합니다. 창을 닫으면 진행 중인 조회도 취소됩니다.
+// 목록이 있으면 선택한 행이 없거나 목록이 바뀔 때 맨 위 출입 건을 자동 선택합니다.
+const selectedVisit = computed(
+  () => pageRows.value.find((row) => row.id === selectedVisitId.value) ?? pageRows.value[0] ?? null,
+)
+
+// 출입 목록의 필증 ID로 조회합니다. 선택이 바뀌면 이전 조회는 취소됩니다.
 const certificate = useApiQuery(
   () => !demoMode && selectedVisit.value?.certificateId,
   (id, signal) => loadVisitCertificate(!props.showSummary, id, signal),
@@ -201,30 +204,20 @@ const preview = computed(() => {
   }
 })
 
-// 다른 행을 선택하면 패널의 내용만 바꾸고, 같은 행을 다시 선택하면 패널을 닫습니다.
+// 다른 행을 선택하면 미리보기만 바꾸며, 같은 행을 다시 눌러도 선택을 해제하지 않습니다.
 async function openPreview(row) {
-  if (selectedVisit.value?.id === row.id) {
-    await closePreview()
-    return
-  }
-  selectedVisit.value = row
+  if (selectedVisit.value?.id === row.id) return
+  selectedVisitId.value = row.id
   await nextTick()
   previewHeading.value?.focus({ preventScroll: true })
 }
 
-async function closePreview() {
-  const id = selectedVisit.value?.id
-  selectedVisit.value = null
-  await nextTick()
-  visitsTable.value?.focusRowByKey(id)
-}
-
-// 페이지, 정렬, 조회 조건을 바꾸면 이전 목록에서 열린 미리보기를 닫습니다.
-watch([page, newestFirst, filters], () => { selectedVisit.value = null })
+// 페이지, 정렬, 조회 조건을 바꾸면 새 목록의 첫 행이 자동 선택되도록 수동 선택을 비웁니다.
+watch([page, newestFirst, filters], () => { selectedVisitId.value = null })
 
 function search() {
   if (draft.from && draft.to && draft.from > draft.to) {
-    error.value = '조회 시작은 종료보다 늦을 수 없습니다.'
+    error.value = '출입 시작 일시는 종료 일시보다 늦을 수 없습니다.'
     return
   }
   error.value = ''
@@ -276,11 +269,11 @@ function toggleSort() {
       class="vehicle-register__card vehicle-register__filters vehicle-visits__filters"
       @submit.prevent="search"
     >
-      <div class="vehicle-visits__range" role="group" aria-label="조회 기간">
-        <span>조회 기간</span>
-        <input v-model="draft.from" type="datetime-local" aria-label="조회 시작 일시" />
+      <div class="vehicle-visits__range" role="group" aria-label="출입 기간">
+        <span>출입 기간</span>
+        <input v-model="draft.from" type="datetime-local" aria-label="출입 시작 일시" />
         <span aria-hidden="true">~</span>
-        <input v-model="draft.to" type="datetime-local" aria-label="조회 종료 일시" />
+        <input v-model="draft.to" type="datetime-local" aria-label="출입 종료 일시" />
       </div>
       <label
         >시설 유형
@@ -324,7 +317,7 @@ function toggleSort() {
           초기화
         </button>
       </div>
-      <!-- 잘못된 조회 기간은 기간 입력을 고칠 수 있도록 필터 안에서 안내합니다. -->
+      <!-- 잘못된 출입 기간은 기간 입력을 고칠 수 있도록 필터 안에서 안내합니다. -->
       <InlineFeedback class="vehicle-register__notice" :message="error" />
     </form>
 
@@ -342,7 +335,6 @@ function toggleSort() {
         </header>
         <div class="app-grid-body vehicle-register__table vehicle-visits__table">
           <AppDataTable
-            ref="visitsTable"
             :data="pageRows"
             row-key="id"
             :current-row-key="selectedVisit?.id ?? ''"
@@ -408,7 +400,6 @@ function toggleSort() {
         v-if="selectedVisit"
         class="vehicle-register__card vehicle-register__detail"
         aria-labelledby="vehicle-visits-preview-title"
-        @keydown.esc.stop="closePreview"
       >
         <header class="vehicle-register__results-header">
           <div class="vehicle-visits__preview-heading">
@@ -416,10 +407,9 @@ function toggleSort() {
               <FileText aria-hidden="true" /> 소독필증 미리보기
             </h2>
           </div>
-          <!-- 아이콘 버튼의 접근성 이름으로 마스킹 동작을 안내하고 닫기 버튼과 나란히 배치합니다. -->
-          <div class="flex shrink-0 items-center gap-2">
+          <!-- 통합 관리자 미리보기에서만 개인정보 마스킹 해제 토글 버튼을 표시합니다. -->
+          <div v-if="showSummary && preview && !certificate.pending.value && !certificate.error.value" class="flex shrink-0 items-center gap-2">
             <button
-              v-if="showSummary && preview && !certificate.pending.value && !certificate.error.value"
               type="button"
               :aria-label="personalInformationAction"
               :title="personalInformationAction"
@@ -427,9 +417,6 @@ function toggleSort() {
               @click="togglePersonalInformation"
             >
               <component :is="revealed ? EyeOff : Eye" aria-hidden="true" />
-            </button>
-            <button type="button" aria-label="소독필증 미리보기 닫기" @click="closePreview">
-              <X aria-hidden="true" />
             </button>
           </div>
         </header>

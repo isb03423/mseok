@@ -54,3 +54,66 @@ export function mapCoordinate(point) {
     if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return null
     return { latitude, longitude }
 }
+
+const addressCache = new Map()
+const addressRequests = new Map()
+
+export function coordinateKey(point) {
+    const valid = mapCoordinate(point)
+    return valid ? `${valid.latitude.toFixed(6)},${valid.longitude.toFixed(6)}` : ''
+}
+
+export function formatCoordinateText(point) {
+    const valid = mapCoordinate(point)
+    return valid ? `${valid.latitude.toFixed(5)}, ${valid.longitude.toFixed(5)}` : ''
+}
+
+export function getCachedAddress(point) {
+    const key = coordinateKey(point)
+    return key ? (addressCache.get(key) ?? '') : ''
+}
+
+// 카카오맵 services 라이브러리의 Geocoder로 위도·경도를 주소로 변환하고 동일 좌표는 캐시합니다.
+export async function resolveCoordinateAddress(point) {
+    const valid = mapCoordinate(point)
+    if (!valid) return null
+    const key = `${valid.latitude.toFixed(6)},${valid.longitude.toFixed(6)}`
+    if (addressCache.has(key)) return addressCache.get(key)
+    if (addressRequests.has(key)) return addressRequests.get(key)
+
+    const request = (async () => {
+        const sdk = await loadKakaoMaps()
+        const Geocoder = sdk.services?.Geocoder
+        const okStatus = sdk.services?.Status?.OK
+        if (!Geocoder || !okStatus) return null
+        const geocoder = new Geocoder()
+        const address = await new Promise((resolve) => {
+            geocoder.coord2Address(valid.longitude, valid.latitude, (result, status) => {
+                if (status === okStatus && result?.[0]) {
+                    resolve(result[0].road_address?.address_name || result[0].address?.address_name || null)
+                    return
+                }
+                if (typeof geocoder.coord2RegionCode === 'function') {
+                    geocoder.coord2RegionCode(valid.longitude, valid.latitude, (regions, regionStatus) => {
+                        const region =
+                            regionStatus === okStatus
+                                ? (regions?.find((item) => item.region_type === 'H') ?? regions?.[0])
+                                : null
+                        resolve(region?.address_name || null)
+                    })
+                    return
+                }
+                resolve(null)
+            })
+        })
+        if (address) addressCache.set(key, address)
+        return address
+    })()
+        .catch(() => null)
+        .finally(() => {
+            addressRequests.delete(key)
+        })
+
+    addressRequests.set(key, request)
+    return request
+}

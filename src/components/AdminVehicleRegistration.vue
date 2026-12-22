@@ -1,16 +1,14 @@
 <!-- 통합 관리자의 차량 등록 정보 조회 화면 -->
 
 <script setup>
-import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref } from 'vue'
 import {
   CircleCheck,
   ClipboardList,
   List,
-  Search,
   Satellite,
   TriangleAlert,
   Truck,
-  X,
 } from 'lucide-vue-next'
 import { ElTableColumn } from 'element-plus'
 import {
@@ -26,8 +24,6 @@ import {
   loadVehicle,
   loadVehicleVisits,
   loadVehicles,
-  vehicleClassLabel,
-  vehicleClassLabels,
   vehicleStatusLabels,
   vehicleTypes,
 } from '../api/operations.js'
@@ -44,7 +40,6 @@ const summaryIcons = { truck: Truck, normal: CircleCheck, gps: Satellite, alert:
 const initialFilters = {
   province: '',
   district: '',
-  type: '',
   purpose: '',
   status: '',
   gps: '',
@@ -62,83 +57,31 @@ const districts = computed(() => {
   const names = DISTRICTS_BY_PROVINCE[draft.province]
   return names ? names.split(' ') : []
 })
-const vehicleClasses = ref([])
-const vehicleClassOrder = Object.keys(vehicleClassLabels)
-// 서버가 반환한 차종 코드는 정의된 순서를 우선해 화물차·승합차·트레일러·기타 순으로 정렬합니다.
-const orderedVehicleClasses = computed(() =>
-  [...vehicleClasses.value].sort((left, right) => {
-    const leftIndex = vehicleClassOrder.indexOf(String(left).toUpperCase())
-    const rightIndex = vehicleClassOrder.indexOf(String(right).toUpperCase())
-    if (leftIndex !== -1 && rightIndex !== -1) return leftIndex - rightIndex
-    if (leftIndex !== -1) return -1
-    if (rightIndex !== -1) return 1
-    return String(left).localeCompare(String(right), 'ko')
-  }),
-)
-const fields = computed(() => [
-  {
-    key: 'type',
-    label: '차종',
-    any: '전체 차종',
-    options: demoMode
-      ? [...new Set(ADMIN_VEHICLES.map((row) => row.type))]
-      : [...new Set(orderedVehicleClasses.value.map(vehicleClassLabel))],
-  },
-  {
-    key: 'purpose',
-    label: '차량 용도',
-    any: '전체 용도',
-    options: demoMode ? [...new Set(ADMIN_VEHICLES.map((row) => row.purpose))] : Object.values(vehicleTypes),
-  },
-  { key: 'status', label: '등록 상태', any: '등록 상태 전체', options: demoMode ? ['등록', '확인 필요'] : Object.values(vehicleStatusLabels) },
-  { key: 'gps', label: 'GPS 장착', any: 'GPS 전체', options: ['장착', '미장착'] },
-])
+// 실행 모드와 관계없이 동일한 용도·등록 상태 선택지를 제공합니다.
+const purposeOptions = Object.values(vehicleTypes)
+const statusOptions = Object.values(vehicleStatusLabels)
+const gpsOptions = ['장착', '미장착']
 const sort = ref('recent')
 const page = ref(1)
 const selectedId = ref('')
-const resultsTable = ref(null)
 const detailHeading = ref(null)
 const error = ref('')
 
 // 화면은 페이지 번호를 1부터 표시하지만, Spring 조회에는 0부터 시작하는 번호를 보냅니다.
 const findCode = (labels, label) => Object.keys(labels).find((code) => labels[code] === label)
-const resolveVehicleClass = (label) => {
-  if (!label) return undefined
-  if (vehicleClasses.value.includes(label)) return label
-  return (
-    vehicleClasses.value.find((code) => vehicleClassLabel(code) === label) ??
-    findCode(vehicleClassLabels, label) ??
-    label
-  )
-}
 const listing = useApiQuery(() => {
   if (demoMode) return null
   // 선택한 시·도 또는 시·군·구를 기존 지역 조회 파라미터로 전달합니다.
-  const { query, province, district, type, purpose, status, gps, from, to } = filters.value
+  const { query, province, district, purpose, status, gps, from, to } = filters.value
   return {
-    plateNumber: query, region: district || regionSearchNames(province), vehicleClass: resolveVehicleClass(type),
+    plateNumber: query, region: district || regionSearchNames(province),
     vehicleType: findCode(vehicleTypes, purpose),
     status: findCode(vehicleStatusLabels, status), gpsEquipped: gps ? gps === '장착' : undefined,
     registeredFrom: from, registeredTo: to, sort: sort.value === 'oldest' ? 'registeredAt,asc' : 'registeredAt,desc',
     page: page.value - 1, size: PAGE_SIZE,
   }
 }, loadVehicles)
-// 서버가 반환한 선택지는 검색을 실행하는 동안에도 유지합니다.
-watch(listing.data, (data) => {
-  if (!data) return
-  vehicleClasses.value = data.availableVehicleClasses ??
-    [...new Set([...vehicleClasses.value, ...data.items.map((item) => item.vehicleClass).filter(Boolean)])]
-})
-const details = useApiQuery(
-  () => !demoMode && selectedId.value,
-  async (id, signal) => {
-    const [vehicle, history] = await Promise.all([
-      loadVehicle(id, signal), loadVehicleVisits(id, { size: 5 }, signal),
-    ])
-    return { vehicle, history: history.items }
-  },
-)
-// 결과 표와 상세정보에 표시할 항목만 변환합니다. 차종은 조회 조건에서 사용합니다.
+// 결과 표와 상세정보에 표시할 항목만 변환합니다.
 const mapVehicle = (item) => ({
   id: item.vehicleId, plate: item.plateNumber,
   purpose: vehicleTypes[item.vehicleType] ?? item.vehicleType ?? '—',
@@ -182,9 +125,26 @@ const pageRows = computed(() =>
   demoMode ? matches.value.slice((page.value - 1) * PAGE_SIZE, page.value * PAGE_SIZE)
     : listing.data.value?.items.map(mapVehicle) ?? [],
 )
+// 목록에 데이터가 있으면 선택한 행이 없거나 바뀔 때 맨 위 행을 자동으로 선택합니다.
+const selectedRow = computed(
+  () => pageRows.value.find((row) => row.id === selectedId.value) ?? pageRows.value[0] ?? null,
+)
+const activeId = computed(() => selectedRow.value?.id ?? '')
+const details = useApiQuery(
+  () => !demoMode && activeId.value,
+  async (id, signal) => {
+    const [vehicle, history] = await Promise.all([
+      loadVehicle(id, signal), loadVehicleVisits(id, { size: 5 }, signal),
+    ])
+    return { vehicle, history: history.items }
+  },
+)
 const selected = computed(() => {
-  if (!demoMode && details.data.value) return mapVehicle(details.data.value.vehicle)
-  return pageRows.value.find((row) => row.id === selectedId.value)
+  if (!selectedRow.value) return null
+  if (!demoMode && details.data.value?.vehicle?.vehicleId === selectedRow.value.id) {
+    return mapVehicle(details.data.value.vehicle)
+  }
+  return selectedRow.value
 })
 const visits = computed(() => demoMode
   ? (selected.value ? getAdminVehicleDemoVisits(selected.value.id) : [])
@@ -206,7 +166,7 @@ function resetFilters() {
 
 function search() {
   if (draft.from && draft.to && draft.from > draft.to) {
-    error.value = '등록일 시작은 종료일보다 늦을 수 없습니다.'
+    error.value = '등록 시작일은 종료일보다 늦을 수 없습니다.'
     return
   }
   error.value = ''
@@ -214,25 +174,18 @@ function search() {
   changePage(1)
 }
 
-// 페이지나 정렬이 바뀌면 이전 행의 상세가 남지 않도록 선택을 해제합니다.
+// 페이지나 정렬이 바뀌면 새 목록의 첫 행이 자동 선택되도록 직전 수동 선택을 비웁니다.
 function changePage(next) {
   page.value = next
   selectedId.value = ''
 }
 
-async function toggleDetail(vehicleId) {
-  selectedId.value = selectedId.value === vehicleId ? '' : vehicleId
-  if (!selectedId.value) return
+// 같은 행을 다시 선택해도 선택이 해제되지 않고 항상 선택한 차량의 상세를 유지합니다.
+async function selectDetail(vehicleId) {
+  if (activeId.value === vehicleId) return
+  selectedId.value = vehicleId
   await nextTick()
-  detailHeading.value?.focus()
-}
-
-// 상세를 닫으면 열었던 행으로 키보드 포커스를 돌려줍니다.
-async function closeDetail() {
-  const id = selectedId.value
-  selectedId.value = ''
-  await nextTick()
-  resultsTable.value?.focusRowByKey(id)
+  detailHeading.value?.focus({ preventScroll: true })
 }
 </script>
 
@@ -262,53 +215,73 @@ async function closeDetail() {
       </article>
     </div>
 
-    <!-- Enter 또는 조회 버튼으로 같은 검색 동작을 실행합니다. 각 선택 상자의 이름은 접근성 레이블로 제공합니다. -->
+    <!-- 차량 출입 이력 조회와 같은 라벨형 조회 조건 배치를 사용합니다. -->
     <form
-      class="vehicle-register__card vehicle-register__filters vehicle-register__filters--registration"
+      class="vehicle-register__card vehicle-register__filters vehicle-visits__filters"
       @submit.prevent="search"
     >
-      <div class="vehicle-register__filter-row">
-        <h2 class="vehicle-register__filter-title"><Search aria-hidden="true" />조회조건</h2>
-        <!-- 다른 시·도를 고르면 이전 시·군·구가 새 조회에 섞이지 않도록 바로 지웁니다. -->
+      <div class="vehicle-visits__range" role="group" aria-label="등록 기간">
+        <span>등록 기간</span>
+        <input v-model="draft.from" type="date" aria-label="등록 시작일" />
+        <span aria-hidden="true">~</span>
+        <input v-model="draft.to" type="date" aria-label="등록 종료일" />
+      </div>
+      <!-- 다른 시·도를 고르면 이전 시·군·구가 새 조회에 섞이지 않도록 바로 지웁니다. -->
+      <label
+        >시·도
         <select v-model="draft.province" aria-label="시·도" @change="draft.district = ''">
           <option value="">전체 시·도</option>
           <option v-for="province in provinces" :key="province">{{ province }}</option>
         </select>
+      </label>
+      <label
+        >시·군·구
         <select v-model="draft.district" aria-label="시·군·구" :disabled="!districts.length">
           <option value="">
             {{ draft.province && !districts.length ? '하위 시·군·구 없음' : '전체 시·군·구' }}
           </option>
           <option v-for="district in districts" :key="district">{{ district }}</option>
         </select>
-        <select v-for="field in fields" :key="field.key" v-model="draft[field.key]" :aria-label="field.label">
-          <option value="">{{ field.any }}</option>
-          <option v-for="option in field.options" :key="option">{{ option }}</option>
+      </label>
+      <label
+        >차량 용도
+        <select v-model="draft.purpose" aria-label="차량 용도">
+          <option value="">전체 용도</option>
+          <option v-for="option in purposeOptions" :key="option">{{ option }}</option>
         </select>
-      </div>
-      <div class="vehicle-register__search-row">
-        <label class="vehicle-register__plate-search">
-          <Search aria-hidden="true" />
-          <input
-            v-model.trim="draft.query"
-            type="search"
-            aria-label="차량번호"
-            placeholder="차량번호를 입력하세요."
-          />
-        </label>
-        <div class="vehicle-register__dates">
-          <span>등록일</span>
-          <input v-model="draft.from" type="date" aria-label="등록일 시작" />
-          <span>~</span>
-          <input v-model="draft.to" type="date" aria-label="등록일 종료" />
-        </div>
+      </label>
+      <label
+        >차량번호
+        <input
+          v-model.trim="draft.query"
+          type="search"
+          aria-label="차량번호"
+          placeholder="차량번호를 입력하세요."
+        />
+      </label>
+      <label
+        >등록 상태
+        <select v-model="draft.status" aria-label="등록 상태">
+          <option value="">전체</option>
+          <option v-for="option in statusOptions" :key="option">{{ option }}</option>
+        </select>
+      </label>
+      <label
+        >GPS 장착
+        <select v-model="draft.gps" aria-label="GPS 장착">
+          <option value="">전체</option>
+          <option v-for="option in gpsOptions" :key="option">{{ option }}</option>
+        </select>
+      </label>
+      <div class="vehicle-visits__actions">
         <button class="vehicle-register__submit" type="submit">조회</button>
-        <button class="vehicle-register__reset" type="button" @click="resetFilters">초기화</button>
+        <button class="vehicle-visits__reset" type="button" @click="resetFilters">초기화</button>
       </div>
       <!-- 조회 조건의 오류는 조건 입력과 함께 확인할 수 있게 표시합니다. -->
       <InlineFeedback class="vehicle-register__notice" :message="error" />
     </form>
 
-    <!-- 선택한 차량이 있을 때만 상세 패널을 렌더링합니다. 닫으면 결과 카드가 전체 너비를 사용합니다. -->
+    <!-- 목록에 차량이 있으면 첫 행을 자동 선택해 상세 패널을 함께 표시합니다. -->
     <div class="vehicle-register__body" :class="{ 'vehicle-register__body--expanded': selected }">
       <section
         class="vehicle-register__card vehicle-register__results"
@@ -330,16 +303,15 @@ async function closeDetail() {
         </header>
         <div class="app-grid-body vehicle-register__table">
           <AppDataTable
-            ref="resultsTable"
             :data="pageRows"
             row-key="id"
-            :current-row-key="selectedId"
+            :current-row-key="activeId"
             aria-label="차량 등록 정보 조회결과"
             empty-text="조회 조건에 맞는 차량이 없습니다."
-            :row-class-name="({ row }) => (selectedId === row.id ? 'vehicle-register__selected is-selected' : '')"
+            :row-class-name="({ row }) => (activeId === row.id ? 'vehicle-register__selected is-selected' : '')"
             height="100%"
             clickable
-            @row-click="(row) => toggleDetail(row.id)"
+            @row-click="(row) => selectDetail(row.id)"
           >
             <!-- 각 열에 최소 너비를 두어 표가 넓어질 때 여유 공간을 모든 열에 배분합니다. -->
             <ElTableColumn label="번호" min-width="64">
@@ -393,9 +365,6 @@ async function closeDetail() {
           <h2 id="vehicle-detail-title" ref="detailHeading" tabindex="-1">
             <Truck aria-hidden="true" /> 차량 상세정보
           </h2>
-          <button type="button" aria-label="차량 상세 닫기" @click="closeDetail">
-            <X aria-hidden="true" />
-          </button>
         </header>
         <ApiQueryStatus :pending="details.pending.value" :error="details.error.value" @retry="details.retry" />
         <div class="vehicle-register__detail-plate">

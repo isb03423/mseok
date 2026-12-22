@@ -2,14 +2,14 @@
 export const HUB_OVERVIEW = {
   certificates: 312,
   changes: {
-    entries: '+28대 (+9.8%)',
-    certificates: '+27건 (+9.5%)',
-    compliance: '+0.6%p',
-    suspects: '+1건',
+    entries: '▲ 전일 대비 +28대 (+9.8%)',
+    certificates: '▲ 전일 대비 +27건 (+9.5%)',
+    compliance: '▲ 전일 대비 +0.6%p',
+    suspects: '▲ 전일 대비 +1건',
   },
   processing: [
-    { label: '정상 소독', count: 310, color: 'normal', compliant: true },
-    { label: '재소독', count: 2, color: 'retry', compliant: false },
+    { label: '소독 이행', count: 310, color: 'normal', compliant: true },
+    { label: '확인 필요', count: 2, color: 'retry', compliant: false },
     { label: '소독 미이행', count: 0, color: 'failed', compliant: false },
   ],
   hourly: [28, 36, 44, 58, 52, 48, 46].map((count, index) => ({

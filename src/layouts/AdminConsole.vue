@@ -80,6 +80,7 @@ const dashboard = useApiQuery(() => !demoMode && showOverview.value, (_, signal)
 const notifications = useApiQuery(() => !demoMode, (_, signal) => loadNotifications({ size: 10 }, signal))
 const { stop: stopNotificationStream, connectionMessage: alertsConnectionMessage } = useNotificationStream({
   enabled: () => !demoMode,
+  account: props.account,
   notifications,
   onSelectAlert: openAlertTarget,
 })
@@ -486,7 +487,7 @@ function togglePopover(name) {
           </template>
         </p>
         <ApiQueryStatus
-          v-if="showOverview && !demoMode"
+          v-if="showOverview"
           :pending="dashboard.pending.value"
           :error="dashboard.error.value"
           @retry="dashboard.retry"

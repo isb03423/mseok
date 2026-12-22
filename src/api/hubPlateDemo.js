@@ -84,21 +84,6 @@ export function saveDemoPlateCorrection(plate) {
   sessionStorage.setItem(DEMO_PLATE_CORRECTION_KEY, plate);
 }
 
-// 시연용 필증 초안은 같은 탭에서 인식 건과 차량번호가 일치할 때 복원합니다.
-export const DEMO_VISIT_DRAFT_KEY = 'mseok.hub.demo-visit-draft';
-export function loadDemoVisitDraft(recognitionId, plateNumber) {
-    try {
-        const draft = JSON.parse(sessionStorage.getItem(DEMO_VISIT_DRAFT_KEY));
-        return draft?.recognitionId === recognitionId && draft.plateNumber === plateNumber ? draft : null;
-    } catch {
-        return null;
-    }
-}
-
-export function saveDemoVisitDraft(draft) {
-    sessionStorage.setItem(DEMO_VISIT_DRAFT_KEY, JSON.stringify(draft));
-}
-
 // 미확정 수동 판정 API의 시연 응답입니다. 같은 인식 건에서 정정 번호가 달라지면 이전 판정을 재사용하지 않습니다.
 export const DEMO_ADMISSION_KEY = 'mseok.hub.demo-admission';
 export function loadDemoAdmission(recognitionId, plateNumber) {
