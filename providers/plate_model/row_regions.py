@@ -7,8 +7,6 @@ import cv2
 import numpy as np
 from ultralytics import YOLO
 
-WEIGHTS = Path(__file__).resolve().parent / "assets" / "row_detector_100ep.pt"
-
 
 def row_crops(model, crop, device):
     result = model.predict(crop, imgsz=640, conf=0.25, iou=0.5, device=device, verbose=False)[0]
@@ -59,8 +57,8 @@ def row_crops(model, crop, device):
 
 
 class RowLocator:
-    def __init__(self, device):
-        self.model = YOLO(str(WEIGHTS))
+    def __init__(self, device, weights: Path):
+        self.model = YOLO(str(weights))
         self.device = "0" if str(device).startswith("cuda") else "cpu"
 
     def locate(self, image):

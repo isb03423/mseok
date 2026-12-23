@@ -7,8 +7,6 @@ import cv2
 import numpy as np
 from ultralytics import YOLO
 
-WEIGHTS = Path(__file__).resolve().parent / "assets" / "character_yolo11s.pt"
-
 
 def _crop(image, boxes):
     height, width = image.shape[:2]
@@ -93,8 +91,8 @@ def _one_line_crop(image, boxes):
 
 
 class CharacterLocator:
-    def __init__(self, device):
-        self.model = YOLO(str(WEIGHTS))
+    def __init__(self, device, weights: Path):
+        self.model = YOLO(str(weights))
         self.device = device
 
     def locate(self, image, *, recover_edge=False):

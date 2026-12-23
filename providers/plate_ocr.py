@@ -6,33 +6,15 @@ import re
 from base64 import b64decode
 from email import policy
 from email.parser import BytesParser
-from hashlib import file_digest
 from io import BytesIO
-from pathlib import Path
 from threading import Lock
 from typing import Any
 
+from .plate_model.model_config import ModelPaths, verify_bundle
+
 MAX_PIXELS = 16_000_000
-BUNDLE_DIRECTORY = Path(__file__).resolve().parent / "plate_model"
-BUNDLE_VERSION = "yolo11s-row100-character11s-crnn84"
+BUNDLE_VERSION = os.getenv("PLATE_MODEL_VERSION", "yolo11s-row100-character11s-crnn84")
 SERVICE_PLATE = re.compile(r"(?:[가-힣]{2})?[0-9]{2,3}[가-힣][0-9]{4}")
-
-
-def verify_bundle(detector_only: bool) -> Path:
-    manifest = BUNDLE_DIRECTORY / "SHA256.txt"
-    expected = dict(line.split(maxsplit=1)[::-1] for line in manifest.read_text().splitlines() if line.strip())
-    files = (
-        ("plate_yolo11s.pt",)
-        if detector_only
-        else ("plate_yolo11s.pt", "row_detector_100ep.pt", "character_yolo11s.pt", "crnn_ctc_best84.pt")
-    )
-    for filename in files:
-        relative = f"assets/{filename}"
-        path = BUNDLE_DIRECTORY / relative
-        with path.open("rb") as weight:
-            if file_digest(weight, "sha256").hexdigest().upper() != expected.get(relative):
-                raise RuntimeError(f"모델 가중치 체크섬 불일치: {filename}")
-    return BUNDLE_DIRECTORY / "assets/plate_yolo11s.pt"
 
 
 def bundle_response(result: dict[str, Any], detection_threshold: float, ocr_threshold: float) -> dict[str, Any]:
@@ -124,11 +106,12 @@ class PlateInference:
             raise ValueError("Invalid plate model configuration")
         Image.MAX_IMAGE_PIXELS = MAX_PIXELS
         torch.set_num_threads(cpu_threads)
-        verify_bundle(False)
+        models = ModelPaths.from_environment()
+        verify_bundle(False, models)
         self.detection_threshold = detection_threshold
         self.detection_success_threshold = detection_success_threshold
         self.ocr_threshold = ocr_threshold
-        self.recognizer = PlateRecognizer(device="cpu", confidence=detection_threshold)
+        self.recognizer = PlateRecognizer(device="cpu", confidence=detection_threshold, models=models)
         self.lock = Lock()
         self.model = self.recognizer.engine.yolo
         self._detect(np.zeros((480, 640, 3), dtype=np.uint8))

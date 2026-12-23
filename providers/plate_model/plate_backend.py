@@ -13,6 +13,7 @@ import numpy as np
 import torch
 from ultralytics import YOLO
 
+from .model_config import ModelPaths
 from .ocr_engine import _short_error, load_ocr_model
 
 PLATE_RE = re.compile(r"^(?:[가-힣]{2,4})?[0-9]{2,3}[가-힣][0-9]{4}$")
@@ -38,6 +39,8 @@ class InferenceEngine:
         ocr_config: dict | None = None,
         prefer_file_config: bool = True,
         use_character_boxes: bool = True,
+        row_path: Path | None = None,
+        character_path: Path | None = None,
     ):
         self.yolo_path = Path(yolo_path).expanduser().resolve()
         self.ocr_path = Path(ocr_path).expanduser().resolve()
@@ -65,16 +68,19 @@ class InferenceEngine:
         from .plate_crnn import COLOR_ROW_PREPROCESS, ROW_PREPROCESS
 
         if use_character_boxes and self.ocr.config["resize"] in (ROW_PREPROCESS, COLOR_ROW_PREPROCESS):
-            from .character_rows import WEIGHTS, CharacterLocator
-
-            if not WEIGHTS.is_file():
-                raise FileNotFoundError(f"글자 검출 가중치가 없습니다. {WEIGHTS}")
-            self.character_locator = CharacterLocator(str(self.device))
-            from .row_regions import WEIGHTS as ROW_WEIGHTS
+            from .character_rows import CharacterLocator
             from .row_regions import RowLocator
 
-            if ROW_WEIGHTS.is_file():
-                self.row_locator = RowLocator(str(self.device))
+            if character_path is None or row_path is None:
+                models = ModelPaths.from_environment()
+                character_path = character_path or models.character
+                row_path = row_path or models.row
+
+            if not character_path.is_file():
+                raise FileNotFoundError(f"글자 검출 가중치가 없습니다. {character_path}")
+            self.character_locator = CharacterLocator(str(self.device), character_path)
+            if row_path.is_file():
+                self.row_locator = RowLocator(str(self.device), row_path)
                 self.ocr_description += " · 100에폭 줄 검출"
             else:
                 self.ocr_description += " · 글자 박스 기반 줄 자르기"
@@ -253,16 +259,18 @@ def _filter_upper_sticker_and_vent(detections, image_bgr):
 class PlateRecognizer:
     """Load once per worker; recognize BGR arrays or encoded image bytes."""
 
-    def __init__(self, device="auto", confidence=0.20):
+    def __init__(self, device="auto", confidence=0.20, models: ModelPaths | None = None):
         if not 0 < confidence <= 1:
             raise ValueError("confidence must be > 0 and <= 1")
-        assets = Path(__file__).resolve().parent / "assets"
+        models = models or ModelPaths.from_environment()
         self.engine = InferenceEngine(
-            assets / "plate_yolo11s.pt",
-            assets / "crnn_ctc_best84.pt",
+            models.detection,
+            models.ocr,
             device=device,
             yolo_confidence=confidence,
             ocr_engine="crnn",
+            row_path=models.row,
+            character_path=models.character,
         )
         if self.engine.row_locator is None or self.engine.character_locator is None:
             raise RuntimeError("Required row or character model not loaded")

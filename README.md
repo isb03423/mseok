@@ -46,7 +46,11 @@ Spring의 차량번호 형식에도 맞는 후보를 `SUCCESS`로 분류합니�
 모델 버전 및 처리 시간도 이미지 인식 API 응답에 포함합니다.
 
 전달 코드의 전처리 및 인식 알고리즘을 유지하고 API 응답 형식으로 변환합니다.
-가중치의 SHA-256은 `providers/plate_model/SHA256.txt`와 대조한 후 로드합니다.
+모델 경로와 버전은 `.env`의 `PLATE_*_MODEL_PATH`, `PLATE_MODEL_VERSION`으로 지정합니다.
+경로는 AI 백엔드 루트 기준 상대 경로 또는 절대 경로를 사용할 수 있습니다.
+가중치를 교체하면 대응하는 `PLATE_*_MODEL_SHA256`과 모델 버전을 갱신하고 서버를 재시작합니다.
+SHA-256은 `Get-FileHash -Algorithm SHA256 <파일경로>`로 확인할 수 있습니다.
+환경변수를 생략하면 기본 가중치와 `providers/plate_model/SHA256.txt`의 체크섬을 사용합니다.
 모델 누락·변조·초기화 실패는 FastAPI 시작 실패로 처리합니다.
 가중치는 Git 추적에서 제외하므로 다른 PC에서는 위 네 파일을 해당 `assets/` 경로에 배치해야 합니다.
 
@@ -130,6 +134,12 @@ Vue는 서명된 재생 세션의 `detections.sse` 연결로 거리, `recognitio
 | --- | --- |
 | `FIELD_SERVICE_KEY` | Spring과 AI의 공유 서비스 키 |
 | `PLATE_MODELS_ENABLED` | 모델 로드 여부 (`1`: 활성, `0`: 비활성) |
+| `PLATE_MODEL_VERSION` | 인식 API에 반환할 모델 버전 |
+| `PLATE_DETECTION_MODEL_PATH` | 번호판 검출 가중치 경로 |
+| `PLATE_ROW_MODEL_PATH` | 글자 줄 검출 가중치 경로 |
+| `PLATE_CHARACTER_MODEL_PATH` | 개별 글자 검출 가중치 경로 |
+| `PLATE_OCR_MODEL_PATH` | OCR 가중치 경로 |
+| `PLATE_*_MODEL_SHA256` | 각 가중치의 SHA-256 체크섬 |
 | `PLATE_CPU_THREADS` | CPU 추론 스레드 수 (기본 4) |
 | `PLATE_DETECTION_THRESHOLD` | 번호판 탐지 후보 기준 (기본 0.20) |
 | `PLATE_DETECTION_SUCCESS_THRESHOLD` | 인식 성공에 필요한 탐지 신뢰도 (기본 0.5) |
