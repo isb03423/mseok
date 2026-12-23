@@ -46,7 +46,11 @@ Spring의 차량번호 형식에도 맞는 후보를 `SUCCESS`로 분류합니�
 모델 버전 및 처리 시간도 이미지 인식 API 응답에 포함합니다.
 
 전달 코드의 전처리 및 인식 알고리즘을 유지하고 API 응답 형식으로 변환합니다.
-가중치의 SHA-256은 `providers/plate_model/SHA256.txt`와 대조한 후 로드합니다.
+모델 경로와 버전은 `.env`의 `PLATE_*_MODEL_PATH`, `PLATE_MODEL_VERSION`으로 지정합니다.
+경로는 AI 백엔드 루트 기준 상대 경로 또는 절대 경로를 사용할 수 있습니다.
+가중치를 교체하면 대응하는 `PLATE_*_MODEL_SHA256`과 모델 버전을 갱신하고 서버를 재시작합니다.
+SHA-256은 `Get-FileHash -Algorithm SHA256 <파일경로>`로 확인할 수 있습니다.
+환경변수를 생략하면 기본 가중치와 `providers/plate_model/SHA256.txt`의 체크섬을 사용합니다.
 모델 누락·변조·초기화 실패는 FastAPI 시작 실패로 처리합니다.
 가중치는 Git 추적에서 제외하므로 다른 PC에서는 위 네 파일을 해당 `assets/` 경로에 배치해야 합니다.
 
@@ -121,15 +125,32 @@ YOLO와 CRNN을 실행하며, Spring은 인식 기록 및 방역 결과를 등�
 
 `BACKEND_BASE_URL`을 설정하면 브라우저와 무관하게 카메라 주소와 같은 위치의 `/distance/stream` SSE에 연결합니다.
 측정값이 없거나 연결이 끊어지면 상태를 갱신하고, 연결 장애 시 자동으로 재연결합니다.
-새 `recognitionTriggerId`마다 최신 프레임으로 한 번 인식하고 Spring의 `POST /internal/plate-events`로 저장합니다.
-공유 서비스 키와 `ultrasonic-{cameraId}-{triggerId}`를 이벤트 키로 사용해 일시적인 저장 실패 시 재전송합니다.
+새 `recognitionTriggerId`가 들어오면 차량별 집계를 시작합니다.
+
+- `COLLECTING` (10~20cm 포함) 동안 OCR이 끝날 때마다 최신 원본 프레임을 인식합니다.
+  처리 중 도착한 중간 프레임은 건너뛰고 동일 JPEG는 감지 ID마다 한 번만 집계합니다.
+- `PAUSED` 또는 측정값 없음 상태에서는 추가 OCR을 중단하고 해당 감지 ID의 집계를 유지합니다.
+- `FINAL`을 받으면 Pi의 `GET /recognition/{triggerId}/final-frame`에서 마지막 JPEG를 확보합니다.
+  마지막 촬영도 중복 JPEG가 아니면 OCR에 포함됩니다. 촬영 요청 시각인 `recognitionFinalAt`은 최종 이벤트 시각으로 사용합니다.
+- 유효한 번호판의 인식 횟수가 가장 많은 결과를 선택합니다. 동률이면 OCR 신뢰도, 다음으로 탐지 신뢰도가 높은 결과를 사용합니다.
+  마지막 촬영 확보에 실패하면 기존 집계를 사용하며, 인식 결과도 없으면 `FAIL`을 반환합니다.
+
+최종 결과만 Spring의 `POST /internal/plate-events`로 저장합니다.
+공유 서비스 키와 `ultrasonic-{cameraId}-{triggerId}` 이벤트 키를 사용하고 일시적인 저장 실패 시 같은 결과의 재전송을 시도합니다.
+촬영 확보 또는 Spring 저장 중에도 최신 차량의 수집 상태를 처리합니다.
 Vue는 서명된 재생 세션의 `detections.sse` 연결로 거리, `recognitionTriggerId`, `recognitionReady`를 받고,
-기존 Spring SSE 갱신 신호로 자동 인식 결과를 반영합니다.
+기존 Spring SSE 갱신 신호로 저장된 자동 인식 결과를 반영합니다.
 
 | 환경변수 | 용도 |
 | --- | --- |
 | `FIELD_SERVICE_KEY` | Spring과 AI의 공유 서비스 키 |
 | `PLATE_MODELS_ENABLED` | 모델 로드 여부 (`1`: 활성, `0`: 비활성) |
+| `PLATE_MODEL_VERSION` | 인식 API에 반환할 모델 버전 |
+| `PLATE_DETECTION_MODEL_PATH` | 번호판 검출 가중치 경로 |
+| `PLATE_ROW_MODEL_PATH` | 글자 줄 검출 가중치 경로 |
+| `PLATE_CHARACTER_MODEL_PATH` | 개별 글자 검출 가중치 경로 |
+| `PLATE_OCR_MODEL_PATH` | OCR 가중치 경로 |
+| `PLATE_*_MODEL_SHA256` | 각 가중치의 SHA-256 체크섬 |
 | `PLATE_CPU_THREADS` | CPU 추론 스레드 수 (기본 4) |
 | `PLATE_DETECTION_THRESHOLD` | 번호판 탐지 후보 기준 (기본 0.20) |
 | `PLATE_DETECTION_SUCCESS_THRESHOLD` | 인식 성공에 필요한 탐지 신뢰도 (기본 0.5) |

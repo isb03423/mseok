@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 
 from providers import plate_ocr
+from providers.plate_model import model_config
 
 
 def candidate(text: str, detection: float, ocr: float, valid: bool) -> dict[str, Any]:
@@ -56,7 +57,10 @@ def test_bundle_failure_states(
 
 
 def test_verify_bundle_rejects_missing_or_modified_weights(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(plate_ocr, "BUNDLE_DIRECTORY", tmp_path)
+    monkeypatch.setattr(model_config, "BUNDLE_DIRECTORY", tmp_path)
+    for role in ("DETECTION", "ROW", "CHARACTER", "OCR"):
+        monkeypatch.delenv(f"PLATE_{role}_MODEL_PATH", raising=False)
+        monkeypatch.delenv(f"PLATE_{role}_MODEL_SHA256", raising=False)
     model = tmp_path / "assets/plate_yolo11s.pt"
     model.parent.mkdir()
     (tmp_path / "SHA256.txt").write_text(f"{sha256(b'weight').hexdigest().upper()}  assets/plate_yolo11s.pt\n")
@@ -69,6 +73,30 @@ def test_verify_bundle_rejects_missing_or_modified_weights(tmp_path: Path, monke
     assert plate_ocr.verify_bundle(True) == model
     with pytest.raises(FileNotFoundError):
         plate_ocr.verify_bundle(False)
+
+
+def test_verify_bundle_uses_configured_paths_and_checksums(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(model_config, "AI_BACKEND_DIRECTORY", tmp_path)
+    weights = tmp_path / "custom weights"
+    weights.mkdir()
+    for role in ("DETECTION", "ROW", "CHARACTER", "OCR"):
+        path = weights / f"{role.lower()}.pt"
+        content = role.encode()
+        path.write_bytes(content)
+        configured_path = path if role == "OCR" else path.relative_to(tmp_path)
+        monkeypatch.setenv(f"PLATE_{role}_MODEL_PATH", str(configured_path))
+        monkeypatch.setenv(f"PLATE_{role}_MODEL_SHA256", sha256(content).hexdigest())
+
+    models = model_config.ModelPaths.from_environment()
+    assert models.detection == weights / "detection.pt"
+    assert models.row == weights / "row.pt"
+    assert models.character == weights / "character.pt"
+    assert models.ocr == weights / "ocr.pt"
+    assert plate_ocr.verify_bundle(False, models) == models.detection
+
+    models.row.write_bytes(b"modified")
+    with pytest.raises(RuntimeError, match="row.pt"):
+        plate_ocr.verify_bundle(False, models)
 
 
 def test_annotation_draws_boxes_on_the_matching_frame(monkeypatch: pytest.MonkeyPatch) -> None:
