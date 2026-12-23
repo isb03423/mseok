@@ -8,10 +8,14 @@ import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
 public final class OperationRequests {
+
+    private static final String DISINFECTION_ZONE = "(?:발생지|위험지역|관리지역|기타)";
+    private static final String DISINFECTION_ZONE_PATTERN = DISINFECTION_ZONE + "(?:, " + DISINFECTION_ZONE + ")*|\\s*";
 
     private OperationRequests() {
     }
@@ -69,6 +73,8 @@ public final class OperationRequests {
             @Size(max = 100) String routeFrom,
             @Size(max = 100) String routeTo,
             @Size(max = 255) String disinfectionNote,
+            @Size(max = 50) @Pattern(regexp = DISINFECTION_ZONE_PATTERN) String disinfectionZoneType,
+            @Size(max = 50) String regionName,
             @Size(max = 100) String idempotencyKey) {
     }
 

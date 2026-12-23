@@ -62,8 +62,8 @@ public class VisitController {
         return ApiResponse.success(visits.decideEntry(access.resolve(jwt), visitId, request));
     }
 
-    @Operation(summary = "소독 완료 및 필증 발급 (HUB-10)", description = "필요 시 번호판 정정을 함께 반영해 소독 완료 이력을 저장하고"
-            + " 유효기간이 포함된 소독필증을 발급합니다.")
+    @Operation(summary = "소독 완료 및 필증 발급 (HUB-10)", description = "필요 시 번호판 정정을 함께 반영해 소독 완료 이력과"
+            + " 선택한 소독지역·기타 지역명을 저장하고 유효기간이 포함된 소독필증을 발급합니다.")
     @PostMapping("/{visitId}/disinfection-completion")
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<Map<String, Object>> completion(@AuthenticationPrincipal Jwt jwt, @PathVariable long visitId,

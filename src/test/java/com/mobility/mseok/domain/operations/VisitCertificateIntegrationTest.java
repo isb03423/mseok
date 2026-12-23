@@ -126,12 +126,19 @@ class VisitCertificateIntegrationTest {
                 .param("id", visit).query(String.class).single()).isEqualTo("NO_RECORD");
         String payload = """
                 {"completedAt":"%s","vehicleType":"VT01","driverName":"테스트","driverPhone":"01000000000",
-                 "routeFrom":"테스트 출발지","idempotencyKey":"synthetic-key","disinfectionNote":"local-test"}
+                 "routeFrom":"테스트 출발지","idempotencyKey":"synthetic-key","disinfectionNote":"local-test",
+                 "disinfectionZoneType":"발생지, 위험지역, 기타","regionName":"합성 소독지역"}
                 """.formatted(OffsetDateTime.now());
         JsonNode issued = data(complete(visit, admin, payload));
         String number = issued.get("certificateNo").asString();
         long certificate = issued.get("certificateId").asLong();
         assertThat(issued.get("qrPayload").asString()).isEqualTo(number);
+        assertThat(issued.get("disinfectionZoneType").asString()).isEqualTo("발생지, 위험지역, 기타");
+        assertThat(issued.get("regionName").asString()).isEqualTo("합성 소독지역");
+        assertThat(jdbc.sql("SELECT disinfection_zone_type, region_name FROM disinfection WHERE disinfection_id = :id")
+                .param("id", certificate).query().singleRow())
+                .containsEntry("disinfection_zone_type", "발생지, 위험지역, 기타")
+                .containsEntry("region_name", "합성 소독지역");
         JsonNode retried = data(complete(visit, admin, payload));
         assertThat(retried.get("certificateId").asLong()).isEqualTo(certificate);
         assertThat(retried.get("certificateNo").asString()).isEqualTo(number);
@@ -140,7 +147,13 @@ class VisitCertificateIntegrationTest {
                 .header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("VALID"))
                 .andExpect(jsonPath("$.data.routeFrom").value("테스트 출발지"))
+                .andExpect(jsonPath("$.data.disinfectionZoneType").value("발생지, 위험지역, 기타"))
+                .andExpect(jsonPath("$.data.regionName").value("합성 소독지역"))
                 .andExpect(jsonPath("$.data.maskedDriverName").value("테**"));
+        mvc.perform(get("/api/admin/disinfection-certificates/{id}", certificate)
+                .header(HttpHeaders.AUTHORIZATION, controlAdmin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.disinfectionZoneType").value("발생지, 위험지역, 기타"))
+                .andExpect(jsonPath("$.data.regionName").value("합성 소독지역"));
         mvc.perform(get("/api/hub/disinfection-certificates/{id}", certificate)
                 .header(HttpHeaders.AUTHORIZATION, otherAdmin)).andExpect(status().isNotFound());
         mvc.perform(get("/api/me/disinfection-certificates/{id}", certificate)
@@ -148,12 +161,16 @@ class VisitCertificateIntegrationTest {
         mvc.perform(
                 get("/api/me/disinfection-certificates/{id}", certificate).header(HttpHeaders.AUTHORIZATION, driver))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.disinfectionZoneType").value("발생지, 위험지역, 기타"))
+                .andExpect(jsonPath("$.data.regionName").value("합성 소독지역"))
                 .andExpect(jsonPath("$.data.maskedDriverPhone").value("010-****-0000"));
         mvc.perform(get("/api/me/disinfection-certificates").header(HttpHeaders.AUTHORIZATION, otherDriver))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.items").isEmpty());
         mvc.perform(post("/api/hub/disinfection-certificates/{id}/reprint", certificate)
                 .header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.reprintCount").value(1))
+                .andExpect(jsonPath("$.data.printPayload.disinfectionZoneType").value("발생지, 위험지역, 기타"))
+                .andExpect(jsonPath("$.data.printPayload.regionName").value("합성 소독지역"))
                 .andExpect(jsonPath("$.data.certificateNo").value(number));
 
         // 타 거점에 유효 필증으로 출입한 경우, 해당 거점도 출입 미리보기 조회는 가능하지만 재출력은 불가하다.
@@ -172,7 +189,22 @@ class VisitCertificateIntegrationTest {
         mvc.perform(post("/api/hub/disinfection-certificates/{id}/reprint", certificate)
                 .header(HttpHeaders.AUTHORIZATION, otherAdmin))
                 .andExpect(status().isNotFound());
+        mvc.perform(completionRequest(visit, admin, payload.replace("합성 소독지역", "변경 지역")))
+                .andExpect(status().isConflict());
+    }
 
+    @ParameterizedTest
+    @CsvSource({"잘못된 분류, 합성 소독지역", "발생지, 합성 소독지역"})
+    void rejectsInvalidDisinfectionRegion(String zoneType, String regionName) throws Exception {
+        long visit = plateEvent(hub, OffsetDateTime.now().minusSeconds(5), "SUCCESS", PLATE, 0.98,
+                "invalid-region-event").get("entryId").asLong();
+        String payload = """
+                {"completedAt":"%s","idempotencyKey":"invalid-region",
+                 "disinfectionZoneType":"%s","regionName":"%s"}
+                """.formatted(OffsetDateTime.now(), zoneType, regionName);
+        mvc.perform(completionRequest(visit, admin, payload)).andExpect(status().isBadRequest());
+        assertThat(jdbc.sql("SELECT count(*) FROM disinfection WHERE entry_id = :id")
+                .param("id", visit).query(Long.class).single()).isZero();
     }
 
     @Test

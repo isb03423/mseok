@@ -36,6 +36,7 @@ public class CertificateService {
             d.disinfection_id AS "certificateId", d.certificate_no AS "certificateNo", d.plate_no AS "plateNumber",
             coalesce(d.vehicle_type, v.vehicle_type) AS "vehicleType", f.facility_name AS "facilityName", f.region,
             d.completed_at AS "completedAt", d.valid_until AS "validUntil", d.disinfection_note AS "disinfectionNote",
+            d.disinfection_zone_type AS "disinfectionZoneType", d.region_name AS "regionName",
             CASE WHEN d.valid_until > :now THEN 'VALID' ELSE 'EXPIRED' END AS status
             """;
 
@@ -72,9 +73,15 @@ public class CertificateService {
         String requestedRouteFrom = trimToNull(request.routeFrom());
         String requestedRouteTo = trimToNull(request.routeTo());
         String requestedNote = trimToNull(request.disinfectionNote());
+        String requestedZoneType = trimToNull(request.disinfectionZoneType());
+        String requestedRegionName = trimToNull(request.regionName());
+        if (requestedRegionName != null
+                && (requestedZoneType == null || !List.of(requestedZoneType.split(", ")).contains("기타"))) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT, "기타 소독지역을 선택한 경우에만 지역명을 입력할 수 있습니다.");
+        }
         List<Map<String, Object>> savedRows = db.list("""
                 SELECT disinfection_id, plate_no, completed_at, disinfection_note, route_from, route_to,
-                    driver_name, driver_phone, vehicle_type, completion_key
+                    driver_name, driver_phone, vehicle_type, completion_key, disinfection_zone_type, region_name
                 FROM disinfection WHERE entry_id = :id
                 """, Map.of("id", visitId));
         if (!savedRows.isEmpty()) {
@@ -86,6 +93,8 @@ public class CertificateService {
                     || !Objects.equals(request.idempotencyKey(), saved.get("completion_key"))
                     || (requestedPlate != null && !requestedPlate.equals(saved.get("plate_no")))
                     || !Objects.equals(requestedNote, saved.get("disinfection_note"))
+                    || !Objects.equals(requestedZoneType, saved.get("disinfection_zone_type"))
+                    || !Objects.equals(requestedRegionName, saved.get("region_name"))
                     || !Objects.equals(valueOr(requestedRouteFrom, plan.from()), saved.get("route_from"))
                     || !Objects.equals(valueOr(requestedRouteTo, plan.to()), saved.get("route_to"))
                     || !Objects.equals(valueOr(requestedDriverName, defaults.driverName()), saved.get("driver_name"))
@@ -128,15 +137,19 @@ public class CertificateService {
         params.put("driverName", valueOr(requestedDriverName, defaults.driverName()));
         params.put("driverPhone", valueOr(requestedDriverPhone, defaults.driverPhone()));
         params.put("note", requestedNote);
+        params.put("zoneType", requestedZoneType);
+        params.put("regionName", requestedRegionName);
         params.put("from", valueOr(requestedRouteFrom, plan.from()));
         params.put("to", valueOr(requestedRouteTo, plan.to()));
         Long id = db.optional(
                 """
                         INSERT INTO disinfection (entry_id, completion_key, vehicle_id, plate_no, facility_id,
                             completed_at, valid_until, disinfection_note, certificate_no, certificate_at,
-                            driver_name, driver_phone, route_from, route_to, confirmed_by, vehicle_type)
+                            driver_name, driver_phone, route_from, route_to, confirmed_by, vehicle_type,
+                            disinfection_zone_type, region_name)
                         VALUES (:entryId, :completionKey, :vehicle, :plate, :facility, :completed, :valid, :note,
-                            :number, :now, :driverName, :driverPhone, :from, :to, :actor, :type)
+                            :number, :now, :driverName, :driverPhone, :from, :to, :actor, :type,
+                            :zoneType, :regionName)
                         ON CONFLICT (plate_no, facility_id, completed_at) DO NOTHING RETURNING disinfection_id
                         """,
                 params, (rs, index) -> rs.getLong(1));
@@ -267,7 +280,8 @@ public class CertificateService {
     private Map<String, Object> issuance(long id) {
         Map<String, Object> result = db.one("""
                 SELECT disinfection_id AS "disinfectionId", disinfection_id AS "certificateId",
-                    certificate_no AS "certificateNo", completed_at AS "completedAt", valid_until AS "validUntil"
+                    certificate_no AS "certificateNo", completed_at AS "completedAt", valid_until AS "validUntil",
+                    disinfection_zone_type AS "disinfectionZoneType", region_name AS "regionName"
                 FROM disinfection WHERE disinfection_id = :id
                 """, Map.of("id", id));
         result.put("qrPayload", result.get("certificateNo"));
