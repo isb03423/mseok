@@ -249,7 +249,7 @@ const certificateDetails = computed(() => {
         facility: record.site,
         date: record.date,
         treatment: record.treatment,
-        region: record.city,
+        region: record.disinfectionRegion,
         completion: '완료',
     };
 });

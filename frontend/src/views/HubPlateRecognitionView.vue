@@ -15,7 +15,10 @@ import {
   DEMO_ADMISSION_KEY,
 } from '../api/hubPlateDemo.js'
 import { api, apiMessage, isDemoMode } from '../api/client.js'
-import { decideVisitEntry, displayDateTime, getData, kstDateTime, postData, subscribePlateEvents, vehicleTypes } from '../api/operations.js'
+import {
+  decideVisitEntry, displayDateTime, displayDisinfectionRegion, getData, kstDateTime,
+  postData, subscribePlateEvents, vehicleTypes,
+} from '../api/operations.js'
 import { useApiQuery } from '../composables/useApiQuery.js'
 import ApiQueryStatus from '../components/ApiQueryStatus.vue'
 import AppConfirmDialog from '../components/AppConfirmDialog.vue'
@@ -413,11 +416,11 @@ const canCorrectPlate = computed(() => Boolean(selected.value && (demoMode ? !co
   : canEdit.value && !admission.value && (!entryResult.value || entryResult.value === 'WAITING'))))
 // 인식된 차량번호와 등록 상태가 모두 확인된 경우에만 구분·등록 배지를 표시하고, 데이터가 없으면 —로 표시합니다.
 const hasRecognitionMeta = computed(() => Boolean(selected.value && plateNumber.value && typeof registered.value === 'boolean'))
-const regionText = computed(() =>
-  edit.regions
-    .map((region) => region === '기타' ? edit.region.trim() : region)
-    .filter(Boolean).join(', ') || '미선택',
-)
+const disinfectionRegionFields = computed(() => ({
+  disinfectionZoneType: edit.regions.join(', ') || undefined,
+  regionName: edit.regions.includes('기타') ? edit.region.trim() || undefined : undefined,
+}))
+const regionText = computed(() => displayDisinfectionRegion(disinfectionRegionFields.value) || '미선택')
 const dateText = (record) => record.date.replaceAll('-', '.') + ' ' + record.time
 
 // 현재 선택된 인식 기록의 값을 공통 필증 표로 전달합니다. 데이터가 없는 항목은 공통 필증에서 —로 표시됩니다.
@@ -439,7 +442,6 @@ const certificateDetails = computed(() => {
     const purpose = vehicleCategory !== undefined
       ? (vehicleTypes[vehicleCategory] ?? vehicleCategory ?? '—')
       : samePlate ? record.kind : '—'
-    const otherRegion = edit.regions.includes('기타') ? edit.region : ''
     return {
       plate: issued?.plateNumber ?? plateNumber.value,
       purpose: requiresAdmission.value && !issued ? '—' : purpose,
@@ -449,7 +451,7 @@ const certificateDetails = computed(() => {
       phone: issued?.maskedDriverPhone
         ?? (detail && 'maskedDriverPhone' in detail ? detail.maskedDriverPhone : samePlate ? record.phone : ''),
       route: issued ? [issued.routeFrom, issued.routeTo].filter(Boolean).join(' → ') : routeText.value,
-      region: issued?.region ?? [edit.regions.join(', '), otherRegion].filter(Boolean).join(' · '),
+      region: displayDisinfectionRegion(completed.value ? issued ?? issuedNow.value : disinfectionRegionFields.value),
       date: displayDateTime(issued?.disinfectedAt ?? issuedNow.value?.completedAt),
       treatment: issued ? issued.disinfectionNote : issuedNow.value?.disinfectionNote ?? treatmentText.value,
       completion: completed.value ? '완료' : '진행중',
@@ -458,7 +460,6 @@ const certificateDetails = computed(() => {
   const complete = completed.value
   // 시연에서도 정정된 차량에 연결된 자료만 표시하고 실제 모드와 같은 항목 형식을 사용합니다.
   const vehicle = HUB_PLATE_EVENTS.find((item) => item.plate === plateNumber.value && item.registered)
-  const otherRegion = edit.regions.includes('기타') ? edit.region : ''
   return {
     name: requiresAdmission.value ? manualDetails.name : vehicle?.name || '',
     phone: requiresAdmission.value ? manualDetails.phone : vehicle?.phone || '',
@@ -466,7 +467,7 @@ const certificateDetails = computed(() => {
     purpose: requiresAdmission.value ? '—' : vehicle?.kind || '',
     route: routeText.value,
     facility: props.facility,
-    region: [edit.regions.join(', '), otherRegion].filter(Boolean).join(' · '),
+    region: displayDisinfectionRegion(disinfectionRegionFields.value),
     treatment: treatmentText.value,
     date: complete ? dateText(record) : '',
     completion: complete ? '완료' : '진행중',
@@ -521,8 +522,6 @@ function visitPayload(plate) {
     // 작성한 출발지·도착지를 방문 초안에 넘기고 발급된 필증에서 같은 값을 조회합니다.
     routeFrom: props.facility,
     routeTo: destination.value.trim(),
-    disinfectionZoneType: edit.regions.join(', ') || undefined,
-    regionName: edit.regions.includes('기타') ? edit.region.trim() || undefined : undefined,
   }
 }
 
@@ -576,6 +575,7 @@ function issueCurrentCertificate() {
     routeTo: destination.value.trim() || undefined,
     // 완료 요청에 선택한 소독내용을 기존 필증의 disinfectionNote 필드로 전달합니다.
     disinfectionNote: treatmentText.value,
+    ...disinfectionRegionFields.value,
     async prepare() {
       const latest = recognition.data.value ?? info
       try {

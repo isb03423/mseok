@@ -113,6 +113,27 @@ describe('운전자 PortOne 본인인증', () => {
         expect(view.get('h1').text()).toBe('운전자 서비스');
     });
 
+    it('운전자 소독필증에서 발급 시 저장한 소독지역과 기타 지역명을 조회한다', async () => {
+        requestVerification.mockResolvedValue({ identityVerificationId: authRequestId });
+        transport.mockImplementation(async ({ url }) => {
+            if (url === '/auth/driver/identity/requests') return success({ authRequestId });
+            if (url.endsWith('/driver-verify')) return success({ accessToken: 'test-driver-token' });
+            if (url === '/me/vehicles')
+                return success({ vehicles: [{ vehicleId: 1, plateNumber: '00가0000', status: 'ACTIVE' }] });
+            if (url === '/me/travel-plans') return success([]);
+            if (url === '/me/disinfection-certificates') return success({ items: [{ certificateId: 5 }] });
+            if (url === '/me/disinfection-certificates/5') return success({
+                certificateId: 5, certificateNo: 'TEST-5', region: '시설 소재지',
+                disinfectionZoneType: '관리지역, 기타', regionName: '합성 소독지역',
+            });
+            throw new Error(`Unexpected API call: ${url}`);
+        });
+        await startFrom();
+        await view.findAll('button').find((button) => button.text() === '소독필증 조회 >').trigger('click');
+        await flushPromises();
+        expect(view.get('.disinfection-certificate').text()).toContain('소독지역관리지역, 기타 · 합성 소독지역');
+    });
+
     // 운행 조회가 실패해도 기존 본인 차량 및 소독필증 업무 메뉴는 계속 제공합니다.
     it('운행 상태 조회 실패 시 운행 버튼만 비활성화한다', async () => {
         requestVerification.mockResolvedValue({ identityVerificationId: authRequestId });
