@@ -115,6 +115,33 @@ def test_webcam_without_autofocus_still_streams(webcam: MagicMock, caplog: pytes
     camera.release.assert_called_once()
 
 
+@pytest.mark.parametrize("raw_jpeg", [b"\xff\xd8\xff\xc4synthetic\xff\xd9", b"\xff\xd8synthetic\xff\xd9"])
+def test_webcam_mjpeg_passthrough_and_fallback(webcam: MagicMock, raw_jpeg: bytes) -> None:
+    camera = webcam.VideoCapture.return_value
+    mjpg = int.from_bytes(b"MJPG", "little")
+    webcam.VideoWriter_fourcc.return_value = mjpg
+    camera.get.side_effect = lambda prop: mjpg if prop == webcam.CAP_PROP_FOURCC else 1.0
+    raw_frame = SimpleNamespace(tobytes=lambda: raw_jpeg)
+
+    def read():
+        sleep(0.05)
+        return True, raw_frame
+
+    camera.read.side_effect = read
+    with camera_frames() as frames:
+        part = next(frames.frames())
+        camera.set.assert_any_call(webcam.CAP_PROP_AUTOFOCUS, 1)
+        camera.set.assert_any_call(webcam.CAP_PROP_CONVERT_RGB, 0)
+        if b"\xff\xc4" in raw_jpeg:
+            assert part.endswith(raw_jpeg + b"\r\n")
+            webcam.imencode.assert_not_called()
+        else:
+            assert part.endswith(b"synthetic-jpeg\r\n")
+            camera.set.assert_any_call(webcam.CAP_PROP_CONVERT_RGB, 1)
+            webcam.imencode.assert_called()
+    camera.release.assert_called_once()
+
+
 def test_webcam_read_failure_releases_device(webcam: MagicMock) -> None:
     camera = webcam.VideoCapture.return_value
     camera.read.side_effect = [(True, object()), (False, None)]

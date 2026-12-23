@@ -69,9 +69,24 @@ def camera_frames() -> Iterator[LatestFrame]:
     output = LatestFrame()
     stopped = Event()
     worker: Thread | None = None
+    raw_mjpeg = False
 
     def publish_frame() -> None:
+        nonlocal raw_mjpeg
         ok, frame = camera.read()
+        if raw_mjpeg:
+            if ok and frame is not None:
+                jpeg = frame.tobytes()
+                # 독립 JPEG를 그대로 전송하여 색상 변환과 재압축을 줄입니다.
+                if jpeg.startswith(b"\xff\xd8") and jpeg.endswith(b"\xff\xd9") and b"\xff\xc4" in jpeg:
+                    output.write(jpeg)
+                    return
+            # 일부 MJPEG 웹캠은 독립 JPEG에 필요한 허프만 테이블 등을 생략합니다.
+            logger.warning("원본 MJPEG 직접 송출을 지원하지 않아 JPEG 인코딩으로 전환합니다.")
+            raw_mjpeg = False
+            if not camera.set(cv2.CAP_PROP_CONVERT_RGB, 1):
+                raise RuntimeError("웹캠의 색상 변환을 복구할 수 없습니다.")
+            ok, frame = camera.read()
         if not ok or frame is None:
             raise RuntimeError(f"웹캠에서 프레임을 읽을 수 없습니다: {device}")
         ok, jpeg = cv2.imencode(".jpg", frame)
@@ -93,13 +108,18 @@ def camera_frames() -> Iterator[LatestFrame]:
         if not camera.isOpened():
             raise RuntimeError(f"USB 웹캠을 열 수 없습니다: {device}")
         # MJPG 입력으로 USB 대역폭을 줄이고, 웹캠이 협상한 해상도와 FPS를 사용합니다.
-        camera.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+        mjpg = cv2.VideoWriter_fourcc(*"MJPG")
+        camera.set(cv2.CAP_PROP_FOURCC, mjpg)
         camera.set(cv2.CAP_PROP_FRAME_WIDTH, WIDTH)
         camera.set(cv2.CAP_PROP_FRAME_HEIGHT, HEIGHT)
         camera.set(cv2.CAP_PROP_FPS, TARGET_FPS)
         camera.set(cv2.CAP_PROP_BUFFERSIZE, 1)
         camera.set(cv2.CAP_PROP_AUTOFOCUS, 1)
+        # 실제로 MJPG가 협상된 경우에만 압축된 원본 프레임을 요청합니다.
+        raw_mjpeg = camera.get(cv2.CAP_PROP_FOURCC) == mjpg and camera.set(cv2.CAP_PROP_CONVERT_RGB, 0)
         publish_frame()
+        if raw_mjpeg:
+            logger.info("USB 웹캠 원본 MJPEG 직접 송출")
         if camera.get(cv2.CAP_PROP_AUTOFOCUS) == 1:
             logger.info("USB 웹캠 연속 자동 초점 활성화")
         else:
