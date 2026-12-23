@@ -46,6 +46,8 @@ Flyway V28은 `disinfection`에 `disinfection_zone_type`, `region_name` 컬럼�
 
 AI 백엔드는 초음파 자동 인식 결과를 `POST /internal/plate-events`에 전송합니다. 해당 API는 기존 `X-Service-Key` 인증과 이벤트 키 중복 방지를 사용합니다. SSE `GET /api/hub/plate-events/stream`은 새로운 인식 이벤트의 저장이 커밋되면 권한 범위 내 관리자에게 갱신 신호를 전송합니다. Vue는 기존 이벤트 조회 API에서 실제 결과를 읽으며 연결 단절 시 조회로 복구합니다. 수동 인식은 `POST /api/hub/cameras/{cameraId}/plate-recognitions`를 사용합니다.
 
+거점소독시설에서 인식 실패 또는 번호판 없는 저신뢰 인식이 발생하면 `plate_recognition`만 저장합니다. 내부 인식 수신 응답의 `entryId`는 null이며 차단기 명령은 `HOLD`입니다. 관리자 번호판 입력(`POST /api/hub/visits`, 기존 `recognitionId` 지정) 시 해당 인식과 연결된 `vehicle_entry`를 생성합니다. 차단기 결과는 출입 기록 생성 후 전송할 수 있습니다.
+
 Flyway V20은 `plate_recognition`에 `detection_confidence`와 `ocr_confidence` 컬럼을 추가합니다.
 Flyway V21은 `plate_recognition.confidence`를 제거하고 `judgment_policy`의 신뢰도 기준을 탐지와 OCR로 분리합니다.
 자동·수동 인식 성공은 탐지 신뢰도 0.50 이상, OCR 신뢰도 0.80 이상을 초기 기준으로 사용합니다.

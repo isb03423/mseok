@@ -352,6 +352,16 @@ class VisitCertificateIntegrationTest {
         JsonNode failed = plateEvent(hub, time.plusSeconds(1), "FAIL", null, 0, "ultrasonic-failed");
         JsonNode uncertain = plateEvent(hub, time.plusSeconds(2), "LOW_CONFIDENCE", null, 0, "ultrasonic-uncertain");
         plateEvent(otherHub, time.plusSeconds(3), "FAIL", null, 0, "ultrasonic-other");
+        assertThat(failed.path("entryId").isNull()).isTrue();
+        assertThat(failed.path("gateCommand").asString()).isEqualTo("HOLD");
+        assertThat(uncertain.path("entryId").isNull()).isTrue();
+        JsonNode replay = plateEvent(hub, time.plusSeconds(1), "FAIL", null, 0, "ultrasonic-failed");
+        assertThat(replay.path("eventId").asLong()).isEqualTo(failed.path("eventId").asLong());
+        assertThat(replay.path("entryId").isNull()).isTrue();
+        assertThat(jdbc.sql("SELECT count(*) FROM plate_recognition WHERE facility_id = :hub")
+                .param("hub", hub).query(Long.class).single()).isEqualTo(3L);
+        assertThat(jdbc.sql("SELECT count(*) FROM vehicle_entry WHERE facility_id = :hub")
+                .param("hub", hub).query(Long.class).single()).isEqualTo(1L);
         mvc.perform(get("/api/hub/plate-events").header(HttpHeaders.AUTHORIZATION, admin)
                 .param("since", time.toString()).param("afterEventId", success.get("eventId").asString()))
                 .andExpect(status().isOk())
@@ -359,11 +369,17 @@ class VisitCertificateIntegrationTest {
                 .andExpect(jsonPath("$.data.events[0].eventId").value(failed.get("eventId").asLong()))
                 .andExpect(jsonPath("$.data.events[0].plateNumber").isEmpty())
                 .andExpect(jsonPath("$.data.events[0].recognitionStatus").value("FAIL"))
-                .andExpect(jsonPath("$.data.events[0].visitId").value(failed.get("entryId").asLong()))
+                .andExpect(jsonPath("$.data.events[0].visitId").isEmpty())
                 .andExpect(jsonPath("$.data.events[1].eventId").value(uncertain.get("eventId").asLong()))
                 .andExpect(jsonPath("$.data.events[1].plateNumber").isEmpty())
                 .andExpect(jsonPath("$.data.events[1].recognitionStatus").value("LOW_CONFIDENCE"))
+                .andExpect(jsonPath("$.data.events[1].visitId").isEmpty())
                 .andExpect(jsonPath("$.data.nextCursor.afterEventId").value(uncertain.get("eventId").asLong()));
+        mvc.perform(get("/api/hub/plate-recognitions/{id}", failed.get("eventId").asLong())
+                .header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.result").value("FAIL"))
+                .andExpect(jsonPath("$.data.visitId").isEmpty());
     }
 
     @Test
@@ -1276,19 +1292,23 @@ class VisitCertificateIntegrationTest {
                         """.formatted(hub, recognitionId, wrongPlate)))
                 .andExpect(status().isConflict());
 
-        // 미인식 방문도 번호판 정정 후 미등록 출입 승인·발급까지 진행할 수 있고, 승인 후 다른 번호로 변경은 차단된다.
+        // 인식 실패 후 번호판을 직접 입력하면 방문이 생성되고, 승인 후 다른 번호로 변경은 차단된다.
         JsonNode failed = plateEvent(hub, time.plusSeconds(20), "FAIL", null, 0.0, "plate-correction-fail");
         long failedRecId = failed.get("eventId").asLong();
-        long failedVisitId = failed.get("entryId").asLong();
+        assertThat(failed.path("entryId").isNull()).isTrue();
         String unregisteredPlate = "77허7777";
-        mvc.perform(post("/api/hub/visits").header(HttpHeaders.AUTHORIZATION, admin)
+        long failedVisitId = data(mvc.perform(post("/api/hub/visits").header(HttpHeaders.AUTHORIZATION, admin)
                 .contentType(MediaType.APPLICATION_JSON).content("""
                         {"facilityId":%d,"recognitionId":%d,"plateNumber":"%s"}
                         """.formatted(hub, failedRecId, unregisteredPlate)))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.visitId").value(failedVisitId))
                 .andExpect(jsonPath("$.data.plateNumber").value(unregisteredPlate))
-                .andExpect(jsonPath("$.data.registered").value(false));
+                .andExpect(jsonPath("$.data.registered").value(false)).andReturn()).get("visitId").asLong();
+        assertThat(failedVisitId).isPositive();
+        assertThat(jdbc.sql("SELECT entry_id FROM vehicle_entry WHERE recognition_id = :id")
+                .param("id", failedRecId).query(Long.class).single()).isEqualTo(failedVisitId);
+        assertThat(plateEvent(hub, time.plusSeconds(20), "FAIL", null, 0.0, "plate-correction-fail")
+                .get("entryId").asLong()).isEqualTo(failedVisitId);
         mvc.perform(patch("/api/hub/visits/{id}/entry-decision", failedVisitId)
                 .header(HttpHeaders.AUTHORIZATION, admin)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"decision\":\"APPROVED\",\"reason\":\"현장 확인\"}"))
