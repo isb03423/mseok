@@ -251,6 +251,9 @@ describe('API 연동 화면의 기존 조작', () => {
                 certificateNo: 'TEST-' + path.split('/').at(-1),
                 plateNumber: '00가0000',
                 status: path.endsWith('/72') ? 'EXPIRED' : 'VALID',
+                region: '시설 소재지',
+                disinfectionZoneType: path.endsWith('/72') ? '발생지, 기타' : null,
+                regionName: path.endsWith('/72') ? '합성 소독지역' : null,
             },
         }));
         const screen = mount(AdminVehicleVisits, { props: { showSummary: role === 'admin' } });
@@ -266,6 +269,7 @@ describe('API 연동 화면의 기존 조작', () => {
         expect(notice().classes()).toContain('disinfection-certificate__notice--unconfirmed');
         expect(screen.findAll('tbody tr')[1].get('.vehicle-visits__status').text()).toBe('미확인');
         expect(screen.get('[aria-label="소독필증 상세"]').text()).toContain('TEST-72');
+        expect(screen.get('[aria-label="소독필증 상세"]').text()).toContain('소독지역발생지, 기타 · 합성 소독지역');
         expect(screen.find('button[aria-label="개인정보 마스킹 해제"]').exists()).toBe(role === 'admin');
         // 같은 차량이라도 선택한 출입 건의 필증이 유효하면 상태 배지가 바뀝니다.
         await screen.findAll('tbody tr')[2].get('td').trigger('click');
@@ -275,6 +279,7 @@ describe('API 연동 화면의 기존 조작', () => {
         expect(notice().classes()).not.toContain('disinfection-certificate__notice--unconfirmed');
         expect(screen.findAll('tbody tr')[2].get('.vehicle-visits__status').text()).toBe('확인');
         expect(screen.get('[aria-label="소독필증 상세"]').text()).toContain('TEST-73');
+        expect(screen.get('[aria-label="소독필증 상세"]').text()).toContain('소독지역—');
         screen.unmount();
 
         const withoutCertificate = mount(AdminVehicleVisits, { props: { showSummary: role === 'admin' } });
@@ -886,17 +891,22 @@ describe('API 연동 화면의 기존 조작', () => {
             eventId: 12, recognitionId: 12, plateNumber: '합성 차량',
             recognizedAt: '2026-12-10T12:00:00+09:00', recognitionStatus: 'SUCCESS', registered: true,
         };
+        let issuedCertificateId;
+        const savedRegion = { disinfectionZoneType: '위험지역, 기타', regionName: '합성 소독지역' };
         vi.spyOn(operations, 'getData').mockImplementation(async (path) => {
             if (path === '/hub/plate-events') return { events: [recognitionEvent] };
-            if (path === '/hub/plate-recognitions/12') return { hasVisitDraft: false };
-            if (path === '/hub/disinfection-certificates/28') return { certificateNo: 'TEST-28', disinfectionNote: '차량 외부 소독, 기타 소독 (합성 소독 내용)', routeFrom: '합성 시설', routeTo: '합성 목적지' };
+            if (path === '/hub/plate-recognitions/12') return { hasVisitDraft: false, certificateId: issuedCertificateId };
+            if (path === '/hub/disinfection-certificates/28') return {
+                certificateNo: 'TEST-28', disinfectionNote: '차량 외부 소독, 기타 소독 (합성 소독 내용)',
+                routeFrom: '합성 시설', routeTo: '합성 목적지', region: '시설 소재지', ...savedRegion,
+            };
             return { items: [], pageInfo: { totalPages: 1 } };
         });
         const firstIssue = Promise.withResolvers();
         const submit = vi.spyOn(operations, 'postData')
             .mockResolvedValueOnce({ visitId: 19 })
             .mockReturnValueOnce(firstIssue.promise)
-            .mockResolvedValueOnce({ certificateId: 28, certificateNo: 'TEST-28' });
+            .mockResolvedValueOnce({ certificateId: 28, certificateNo: 'TEST-28', ...savedRegion });
         const screen = mount(HubPlateRecognitionView, {
             props: { facility: '합성 시설', facilityId: 1 }, attachTo: document.body,
         });
@@ -927,6 +937,9 @@ describe('API 연동 화면의 기존 조작', () => {
         expect(submit).not.toHaveBeenCalled();
         await screen.get('[aria-label="소독내용"] input[value="차량 외부 소독"]').setValue(true);
         await screen.get('[aria-label="기타 소독 내용"]').setValue('합성 소독 내용');
+        await screen.get('input[type="checkbox"][value="위험지역"]').setValue(true);
+        await screen.get('input[type="checkbox"][value="기타"]').setValue(true);
+        await screen.get('[aria-label="기타 소독지역"]').setValue(savedRegion.regionName);
         expect(screen.get('[aria-label="차량 이동 경로"]').text()).toContain('합성 시설');
         await button('발급').trigger('click');
         expect(submit).not.toHaveBeenCalled();
@@ -938,8 +951,11 @@ describe('API 연동 화면의 기존 조작', () => {
         expect(screen.get('.hub-plate__completion--pending').text()).toBe('진행중');
         expect(submit.mock.calls[0][0]).toBe('/hub/visits');
         expect(submit.mock.calls[0][1]).toMatchObject({ routeFrom: '합성 시설', routeTo: '합성 목적지' });
+        expect(submit.mock.calls[0][1]).not.toHaveProperty('disinfectionZoneType');
+        expect(submit.mock.calls[0][1]).not.toHaveProperty('regionName');
         expect(submit.mock.calls[1][0]).toBe('/hub/visits/19/disinfection-completion');
         expect(submit.mock.calls[1][1]).toMatchObject({ disinfectionNote: '차량 외부 소독, 기타 소독 (합성 소독 내용)' });
+        expect(submit.mock.calls[1][1]).toMatchObject(savedRegion);
         await button('완료 확인 및 발급').trigger('click');
         await flushPromises();
         expect(submit.mock.calls[2]).toEqual(submit.mock.calls[1]);
@@ -947,8 +963,15 @@ describe('API 연동 화면의 기존 조작', () => {
         expect(screen.get('.hub-plate__paper').text()).toContain('TEST-28');
         expect(screen.get('.hub-plate__paper').text()).toContain('차량 외부 소독, 기타 소독 (합성 소독 내용)');
         expect(screen.get('.hub-plate__paper').text()).toContain('합성 시설 → 합성 목적지');
+        expect(screen.get('.hub-plate__paper').text()).toContain('소독지역위험지역, 기타 · 합성 소독지역');
         expect(button('발급').attributes()).toHaveProperty('disabled');
         screen.unmount();
+
+        issuedCertificateId = 28;
+        const restored = mount(HubPlateRecognitionView, { props: { facility: '합성 시설', facilityId: 1 } });
+        await flushPromises();
+        expect(restored.get('.hub-plate__paper').text()).toContain('소독지역위험지역, 기타 · 합성 소독지역');
+        restored.unmount();
     });
 
     // 번호판 인식·필증 작성 화면은 진입 즉시 카메라를 조회해 첫 번째 카메라 영상을 자동 연결합니다.

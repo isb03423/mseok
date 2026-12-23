@@ -1,4 +1,6 @@
-import { getData, postData, datePart, displayDateTime, vehicleStatusLabels, vehicleTypes } from './operations.js';
+import {
+    getData, postData, datePart, displayDateTime, displayDisinfectionRegion, vehicleStatusLabels, vehicleTypes,
+} from './operations.js';
 import { api } from './client.js';
 import { openSseStream } from './sse.js';
 
@@ -71,7 +73,7 @@ function certificateView(item) {
         plate: item.plateNumber,
         type: vehicleTypes[item.vehicleType] ?? item.vehicleType,
         site: item.facilityName,
-        city: item.region,
+        disinfectionRegion: displayDisinfectionRegion(item),
         name: item.maskedDriverName,
         phone: item.maskedDriverPhone,
         route: [item.routeFrom, item.routeTo].filter(Boolean).join(' → '),

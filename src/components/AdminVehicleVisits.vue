@@ -19,7 +19,10 @@ import { loadDemoPlateCorrection } from '../api/hubPlateDemo.js'
 import { createHubDemoCertificateRows } from '../api/hubCertificateIssueDemo.js'
 import { PROVINCES, regionSearchNames } from '../constants/koreanDistricts.js'
 import { isDemoMode } from '../api/client.js'
-import { displayDateTime, facilityLabel, kstDateTime, loadCertificatePersonalInformation, loadVisitCertificate, loadVisits, vehicleTypes } from '../api/operations.js'
+import {
+  displayDateTime, displayDisinfectionRegion, facilityLabel, kstDateTime,
+  loadCertificatePersonalInformation, loadVisitCertificate, loadVisits, vehicleTypes,
+} from '../api/operations.js'
 import { useApiQuery } from '../composables/useApiQuery.js'
 import ApiQueryStatus from './ApiQueryStatus.vue'
 import AppDataTable from './AppDataTable.vue'
@@ -198,7 +201,7 @@ const preview = computed(() => {
       plate: info.plateNumber,
       purpose: vehicleTypes[info.vehicleType] ?? info.vehicleType,
       route: [info.routeFrom, info.routeTo].filter(Boolean).join(' → '),
-      region: info.region, facility: info.facilityName, treatment: info.disinfectionNote,
+      region: displayDisinfectionRegion(info), facility: info.facilityName, treatment: info.disinfectionNote,
       date: displayDateTime(info.disinfectedAt), completion: '완료',
     },
   }

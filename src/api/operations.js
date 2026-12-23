@@ -29,6 +29,8 @@ export const loadVisitCertificate = (hub, id, signal) =>
     getData(`/${hub ? 'hub' : 'admin'}/disinfection-certificates/${id}`, {}, signal);
 export const loadCertificatePersonalInformation = (id, signal) =>
     getData(`/admin/disinfection-certificates/${id}/personal-information`, {}, signal);
+export const displayDisinfectionRegion = (certificate) =>
+    [certificate?.disinfectionZoneType, certificate?.regionName].filter(Boolean).join(' · ');
 export const loadNotifications = (params, signal) => getData('/notifications', params, signal);
 export const markNotificationRead = (notificationId) => api.patch('/notifications/' + notificationId + '/read');
 export const markAllNotificationsRead = () => api.patch('/notifications/read-all');
