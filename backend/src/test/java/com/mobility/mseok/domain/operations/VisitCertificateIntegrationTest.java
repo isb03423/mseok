@@ -126,12 +126,19 @@ class VisitCertificateIntegrationTest {
                 .param("id", visit).query(String.class).single()).isEqualTo("NO_RECORD");
         String payload = """
                 {"completedAt":"%s","vehicleType":"VT01","driverName":"테스트","driverPhone":"01000000000",
-                 "routeFrom":"테스트 출발지","idempotencyKey":"synthetic-key","disinfectionNote":"local-test"}
+                 "routeFrom":"테스트 출발지","idempotencyKey":"synthetic-key","disinfectionNote":"local-test",
+                 "disinfectionZoneType":"발생지, 위험지역, 기타","regionName":"합성 소독지역"}
                 """.formatted(OffsetDateTime.now());
         JsonNode issued = data(complete(visit, admin, payload));
         String number = issued.get("certificateNo").asString();
         long certificate = issued.get("certificateId").asLong();
         assertThat(issued.get("qrPayload").asString()).isEqualTo(number);
+        assertThat(issued.get("disinfectionZoneType").asString()).isEqualTo("발생지, 위험지역, 기타");
+        assertThat(issued.get("regionName").asString()).isEqualTo("합성 소독지역");
+        assertThat(jdbc.sql("SELECT disinfection_zone_type, region_name FROM disinfection WHERE disinfection_id = :id")
+                .param("id", certificate).query().singleRow())
+                .containsEntry("disinfection_zone_type", "발생지, 위험지역, 기타")
+                .containsEntry("region_name", "합성 소독지역");
         JsonNode retried = data(complete(visit, admin, payload));
         assertThat(retried.get("certificateId").asLong()).isEqualTo(certificate);
         assertThat(retried.get("certificateNo").asString()).isEqualTo(number);
@@ -140,7 +147,13 @@ class VisitCertificateIntegrationTest {
                 .header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("VALID"))
                 .andExpect(jsonPath("$.data.routeFrom").value("테스트 출발지"))
+                .andExpect(jsonPath("$.data.disinfectionZoneType").value("발생지, 위험지역, 기타"))
+                .andExpect(jsonPath("$.data.regionName").value("합성 소독지역"))
                 .andExpect(jsonPath("$.data.maskedDriverName").value("테**"));
+        mvc.perform(get("/api/admin/disinfection-certificates/{id}", certificate)
+                .header(HttpHeaders.AUTHORIZATION, controlAdmin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.disinfectionZoneType").value("발생지, 위험지역, 기타"))
+                .andExpect(jsonPath("$.data.regionName").value("합성 소독지역"));
         mvc.perform(get("/api/hub/disinfection-certificates/{id}", certificate)
                 .header(HttpHeaders.AUTHORIZATION, otherAdmin)).andExpect(status().isNotFound());
         mvc.perform(get("/api/me/disinfection-certificates/{id}", certificate)
@@ -148,12 +161,16 @@ class VisitCertificateIntegrationTest {
         mvc.perform(
                 get("/api/me/disinfection-certificates/{id}", certificate).header(HttpHeaders.AUTHORIZATION, driver))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.disinfectionZoneType").value("발생지, 위험지역, 기타"))
+                .andExpect(jsonPath("$.data.regionName").value("합성 소독지역"))
                 .andExpect(jsonPath("$.data.maskedDriverPhone").value("010-****-0000"));
         mvc.perform(get("/api/me/disinfection-certificates").header(HttpHeaders.AUTHORIZATION, otherDriver))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.items").isEmpty());
         mvc.perform(post("/api/hub/disinfection-certificates/{id}/reprint", certificate)
                 .header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.reprintCount").value(1))
+                .andExpect(jsonPath("$.data.printPayload.disinfectionZoneType").value("발생지, 위험지역, 기타"))
+                .andExpect(jsonPath("$.data.printPayload.regionName").value("합성 소독지역"))
                 .andExpect(jsonPath("$.data.certificateNo").value(number));
 
         // 타 거점에 유효 필증으로 출입한 경우, 해당 거점도 출입 미리보기 조회는 가능하지만 재출력은 불가하다.
@@ -172,7 +189,22 @@ class VisitCertificateIntegrationTest {
         mvc.perform(post("/api/hub/disinfection-certificates/{id}/reprint", certificate)
                 .header(HttpHeaders.AUTHORIZATION, otherAdmin))
                 .andExpect(status().isNotFound());
+        mvc.perform(completionRequest(visit, admin, payload.replace("합성 소독지역", "변경 지역")))
+                .andExpect(status().isConflict());
+    }
 
+    @ParameterizedTest
+    @CsvSource({"잘못된 분류, 합성 소독지역", "발생지, 합성 소독지역"})
+    void rejectsInvalidDisinfectionRegion(String zoneType, String regionName) throws Exception {
+        long visit = plateEvent(hub, OffsetDateTime.now().minusSeconds(5), "SUCCESS", PLATE, 0.98,
+                "invalid-region-event").get("entryId").asLong();
+        String payload = """
+                {"completedAt":"%s","idempotencyKey":"invalid-region",
+                 "disinfectionZoneType":"%s","regionName":"%s"}
+                """.formatted(OffsetDateTime.now(), zoneType, regionName);
+        mvc.perform(completionRequest(visit, admin, payload)).andExpect(status().isBadRequest());
+        assertThat(jdbc.sql("SELECT count(*) FROM disinfection WHERE entry_id = :id")
+                .param("id", visit).query(Long.class).single()).isZero();
     }
 
     @Test
@@ -320,6 +352,16 @@ class VisitCertificateIntegrationTest {
         JsonNode failed = plateEvent(hub, time.plusSeconds(1), "FAIL", null, 0, "ultrasonic-failed");
         JsonNode uncertain = plateEvent(hub, time.plusSeconds(2), "LOW_CONFIDENCE", null, 0, "ultrasonic-uncertain");
         plateEvent(otherHub, time.plusSeconds(3), "FAIL", null, 0, "ultrasonic-other");
+        assertThat(failed.path("entryId").isNull()).isTrue();
+        assertThat(failed.path("gateCommand").asString()).isEqualTo("HOLD");
+        assertThat(uncertain.path("entryId").isNull()).isTrue();
+        JsonNode replay = plateEvent(hub, time.plusSeconds(1), "FAIL", null, 0, "ultrasonic-failed");
+        assertThat(replay.path("eventId").asLong()).isEqualTo(failed.path("eventId").asLong());
+        assertThat(replay.path("entryId").isNull()).isTrue();
+        assertThat(jdbc.sql("SELECT count(*) FROM plate_recognition WHERE facility_id = :hub")
+                .param("hub", hub).query(Long.class).single()).isEqualTo(3L);
+        assertThat(jdbc.sql("SELECT count(*) FROM vehicle_entry WHERE facility_id = :hub")
+                .param("hub", hub).query(Long.class).single()).isEqualTo(1L);
         mvc.perform(get("/api/hub/plate-events").header(HttpHeaders.AUTHORIZATION, admin)
                 .param("since", time.toString()).param("afterEventId", success.get("eventId").asString()))
                 .andExpect(status().isOk())
@@ -327,11 +369,17 @@ class VisitCertificateIntegrationTest {
                 .andExpect(jsonPath("$.data.events[0].eventId").value(failed.get("eventId").asLong()))
                 .andExpect(jsonPath("$.data.events[0].plateNumber").isEmpty())
                 .andExpect(jsonPath("$.data.events[0].recognitionStatus").value("FAIL"))
-                .andExpect(jsonPath("$.data.events[0].visitId").value(failed.get("entryId").asLong()))
+                .andExpect(jsonPath("$.data.events[0].visitId").isEmpty())
                 .andExpect(jsonPath("$.data.events[1].eventId").value(uncertain.get("eventId").asLong()))
                 .andExpect(jsonPath("$.data.events[1].plateNumber").isEmpty())
                 .andExpect(jsonPath("$.data.events[1].recognitionStatus").value("LOW_CONFIDENCE"))
+                .andExpect(jsonPath("$.data.events[1].visitId").isEmpty())
                 .andExpect(jsonPath("$.data.nextCursor.afterEventId").value(uncertain.get("eventId").asLong()));
+        mvc.perform(get("/api/hub/plate-recognitions/{id}", failed.get("eventId").asLong())
+                .header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.result").value("FAIL"))
+                .andExpect(jsonPath("$.data.visitId").isEmpty());
     }
 
     @Test
@@ -1244,19 +1292,23 @@ class VisitCertificateIntegrationTest {
                         """.formatted(hub, recognitionId, wrongPlate)))
                 .andExpect(status().isConflict());
 
-        // 미인식 방문도 번호판 정정 후 미등록 출입 승인·발급까지 진행할 수 있고, 승인 후 다른 번호로 변경은 차단된다.
+        // 인식 실패 후 번호판을 직접 입력하면 방문이 생성되고, 승인 후 다른 번호로 변경은 차단된다.
         JsonNode failed = plateEvent(hub, time.plusSeconds(20), "FAIL", null, 0.0, "plate-correction-fail");
         long failedRecId = failed.get("eventId").asLong();
-        long failedVisitId = failed.get("entryId").asLong();
+        assertThat(failed.path("entryId").isNull()).isTrue();
         String unregisteredPlate = "77허7777";
-        mvc.perform(post("/api/hub/visits").header(HttpHeaders.AUTHORIZATION, admin)
+        long failedVisitId = data(mvc.perform(post("/api/hub/visits").header(HttpHeaders.AUTHORIZATION, admin)
                 .contentType(MediaType.APPLICATION_JSON).content("""
                         {"facilityId":%d,"recognitionId":%d,"plateNumber":"%s"}
                         """.formatted(hub, failedRecId, unregisteredPlate)))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.visitId").value(failedVisitId))
                 .andExpect(jsonPath("$.data.plateNumber").value(unregisteredPlate))
-                .andExpect(jsonPath("$.data.registered").value(false));
+                .andExpect(jsonPath("$.data.registered").value(false)).andReturn()).get("visitId").asLong();
+        assertThat(failedVisitId).isPositive();
+        assertThat(jdbc.sql("SELECT entry_id FROM vehicle_entry WHERE recognition_id = :id")
+                .param("id", failedRecId).query(Long.class).single()).isEqualTo(failedVisitId);
+        assertThat(plateEvent(hub, time.plusSeconds(20), "FAIL", null, 0.0, "plate-correction-fail")
+                .get("entryId").asLong()).isEqualTo(failedVisitId);
         mvc.perform(patch("/api/hub/visits/{id}/entry-decision", failedVisitId)
                 .header(HttpHeaders.AUTHORIZATION, admin)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"decision\":\"APPROVED\",\"reason\":\"현장 확인\"}"))

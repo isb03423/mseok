@@ -29,14 +29,15 @@ public class InternalVisitController {
 
     private final VisitCommandService visits;
 
-    @Operation(summary = "번호판 인식 이벤트 수신 (INT-01)", description = "인식 이벤트를 저장하고 방역 판정과 차단기 명령을 반환합니다.")
+    @Operation(summary = "번호판 인식 이벤트 수신 (INT-01)", description = "인식 이벤트를 저장하고 방역 판정과 차단기 명령을 반환합니다."
+            + " 거점소독시설에서 인식에 실패하면 entryId와 판정은 null이며 차단기 명령은 HOLD입니다.")
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<Map<String, Object>> ingest(@Valid @RequestBody PlateEvent request) {
         return ApiResponse.success(visits.ingest(request));
     }
 
-    @Operation(summary = "차단기 동작 결과 수신 (INT-02)", description = "실제 진입 결과를 기록하고 명령과 동작 결과가 다른지 반환합니다.")
+    @Operation(summary = "차단기 동작 결과 수신 (INT-02)", description = "연결된 출입 기록에 실제 진입 결과를 저장하고 명령과 동작 결과가 다른지 반환합니다.")
     @PostMapping("/{eventId}/gate-results")
     public ApiResponse<Map<String, Object>> gateResult(@PathVariable long eventId,
             @Valid @RequestBody GateResult request) {

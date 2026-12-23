@@ -35,6 +35,8 @@ public class AdminCertificateService {
                 ControlSupport.maskPhone(detail.driverPhone()),
                 detail.facilityName(),
                 detail.region(),
+                detail.disinfectionZoneType(),
+                detail.regionName(),
                 detail.disinfectedAt(),
                 detail.validUntil(),
                 detail.disinfectionNote(),

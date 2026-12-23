@@ -38,11 +38,15 @@ macOS와 Linux에서는 `./gradlew`를 사용합니다.
 
 Flyway V27부터 신규 소독필증번호는 `시설ID + 발급일(yyyyMMdd, KST) + 시설별 일일 순번(6자리)`을 붙여 발급합니다. 시설 ID 12의 2026년 12월 22일 첫 발급은 `1220261222000001`입니다. 기존 필증번호와 재출력 번호는 보존합니다. V27은 기존 DB에 순번 관리 테이블을 추가하고 필증번호 컬럼을 확장합니다. 기존 환경에서는 백엔드 재시작 시 자동 적용되며, 이전 버전으로 되돌릴 때도 이미 발급된 번호와 순번 테이블을 보존합니다.
 
+Flyway V28은 `disinfection`에 `disinfection_zone_type`, `region_name` 컬럼을 추가합니다. 소독 완료 요청은 `disinfectionZoneType`(쉼표와 공백으로 연결한 선택값)과 `regionName`(기타 선택 시 입력한 지역명)을 선택 항목으로 받습니다. 필증 조회 및 재출력에서도 두 값을 반환합니다. 기존 필증의 새 컬럼은 NULL이며, 백엔드 재시작 후 프론트엔드를 함께 갱신합니다.
+
 저신뢰도로 인식된 번호판이 아직 출입 기록에 확정되지 않았다면 인식 이벤트 및 상세 응답의 `candidateRegistered`로 등록 번호 일치 여부를 제공합니다. 관리자가 번호를 확인해 방문 기록에 반영하면 기존 `registered` 필드가 확정된 차량 등록 상태를 반환합니다.
 
 `FIELD_SERVICE_KEY`에 서비스 간 공유 키를 설정합니다. AI 백엔드에도 동일한 키를 설정하고 Java 백엔드의 `FIELD_SERVICE_BASE_URL`에 AI 백엔드 URL을 넣습니다. 내부 API 호출 시 `X-Service-Key` 헤더로 인증합니다. 영상 중계, OCR과 예측 모델의 설정은 AI 백엔드의 README에서 확인할 수 있습니다.
 
 AI 백엔드는 초음파 자동 인식 결과를 `POST /internal/plate-events`에 전송합니다. 해당 API는 기존 `X-Service-Key` 인증과 이벤트 키 중복 방지를 사용합니다. SSE `GET /api/hub/plate-events/stream`은 새로운 인식 이벤트의 저장이 커밋되면 권한 범위 내 관리자에게 갱신 신호를 전송합니다. Vue는 기존 이벤트 조회 API에서 실제 결과를 읽으며 연결 단절 시 조회로 복구합니다. 수동 인식은 `POST /api/hub/cameras/{cameraId}/plate-recognitions`를 사용합니다.
+
+거점소독시설에서 인식 실패 또는 번호판 없는 저신뢰 인식이 발생하면 `plate_recognition`만 저장합니다. 내부 인식 수신 응답의 `entryId`는 null이며 차단기 명령은 `HOLD`입니다. 관리자 번호판 입력(`POST /api/hub/visits`, 기존 `recognitionId` 지정) 시 해당 인식과 연결된 `vehicle_entry`를 생성합니다. 차단기 결과는 출입 기록 생성 후 전송할 수 있습니다.
 
 Flyway V20은 `plate_recognition`에 `detection_confidence`와 `ocr_confidence` 컬럼을 추가합니다.
 Flyway V21은 `plate_recognition.confidence`를 제거하고 `judgment_policy`의 신뢰도 기준을 탐지와 OCR로 분리합니다.

@@ -33,7 +33,7 @@ public class HubCertificateController {
     private final CertificateService certificates;
     private final FacilityAccess access;
 
-    @Operation(summary = "거점 소독필증 상세 조회 (HUB-13)", description = "차량번호, 소독 시각, 유효기간과 QR 코드에 사용할 값을 조회합니다.")
+    @Operation(summary = "거점 소독필증 상세 조회 (HUB-13)", description = "차량번호, 소독지역, 소독 시각, 유효기간과 QR 코드에 사용할 값을 조회합니다.")
     @GetMapping("/{certificateId}")
     public ApiResponse<Map<String, Object>> detail(@AuthenticationPrincipal Jwt jwt, @PathVariable long certificateId) {
         return ApiResponse.success(certificates.hubDetail(access.resolve(jwt).facilityId(), certificateId));

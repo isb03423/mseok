@@ -39,7 +39,8 @@ public class VisitCommandService {
 
     private static final String EVENT_RESPONSE = """
             SELECT r.recognition_id AS "eventId", e.entry_id AS "entryId", e.judgment,
-                e.judgment_reason AS "judgmentReason", e.gate_command AS "gateCommand",
+                e.judgment_reason AS "judgmentReason",
+                CASE WHEN e.entry_id IS NULL THEN 'HOLD' ELSE e.gate_command END AS "gateCommand",
                 coalesce(original.corrected_plate, e.plate_no, r.recognized_plate) AS "plateNumber",
                 r.recognized_plate AS "recognizedPlate", original.corrected_plate AS "correctedPlate",
                 r.detection_confidence AS "detectionConfidence", r.ocr_confidence AS "ocrConfidence",
@@ -49,7 +50,7 @@ public class VisitCommandService {
                 e.entry_result AS "entryResult", e.violation_type AS "violationType"
             FROM plate_recognition r
             JOIN plate_recognition original ON original.recognition_id = coalesce(r.duplicate_of_id, r.recognition_id)
-            JOIN vehicle_entry e ON e.recognition_id = coalesce(r.duplicate_of_id, r.recognition_id)
+            LEFT JOIN vehicle_entry e ON e.recognition_id = coalesce(r.duplicate_of_id, r.recognition_id)
             WHERE r.recognition_id = :id
             """;
 
@@ -88,14 +89,15 @@ public class VisitCommandService {
         }
         // 거점소독시설은 유효한 인식 번호로 등록 여부를 판단하고, 미등록 차량만 관리자가 출입을 판정한다.
         // 농가·검문소의 진입 판단과 인식 신뢰도 기록에는 기존 기준을 적용한다.
-        boolean eligible = "SUCCESS".equals(result) || ("LOW_CONFIDENCE".equals(result) && plate != null
-                && "DISINFECTION_HUB".equals(facilityType(event.facilityId())));
+        boolean hub = "DISINFECTION_HUB".equals(facilityType(event.facilityId()));
+        boolean eligible = "SUCCESS".equals(result) || ("LOW_CONFIDENCE".equals(result) && plate != null && hub);
         String eligiblePlate = eligible ? plate : null;
         Long duplicate = duplicate(event.facilityId(), eligiblePlate, at, policy.duplicateSeconds());
         long recognitionId = insertRecognition(event.facilityId(), event.cameraCode(), at, plate,
                 event.detectionConfidence(), event.ocrConfidence(), result, event.imagePath(), event.eventKey(),
                 duplicate);
-        if (duplicate == null) {
+        // 거점에서 번호를 읽지 못한 인식은 관리자가 번호판을 입력할 때 방문으로 연결한다.
+        if (duplicate == null && (!hub || eligible)) {
             insertEntry(recognitionId, event.facilityId(), eligiblePlate, at, policy);
         }
         eventPublisher.publishEvent(new PlateEventStored(event.facilityId(), recognitionId, at, result,
