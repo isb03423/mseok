@@ -911,10 +911,16 @@ async function printCertificate() {
             </template>
             <template v-if="!completed" #region>
               <span class="hub-plate__print-only">{{ regionText }}</span>
-              <!-- 동일한 필증의 기타 입력칸은 기타 지역을 선택하면 활성화합니다. -->
-              <div class="hub-plate__region-field">
+              <!-- 아무 지역도 선택하지 않으면 첫 체크박스에 브라우저의 필수 선택 안내를 표시합니다. -->
+              <div class="hub-plate__region-field" role="group" aria-label="소독지역">
                 <label v-for="region in REGION_OPTIONS" :key="region">
-                  <input v-model="edit.regions" type="checkbox" :value="region" :disabled="!canIssue" />{{ region }}
+                  <input
+                    v-model="edit.regions"
+                    type="checkbox"
+                    :value="region"
+                    :required="region === REGION_OPTIONS[0] && !edit.regions.length"
+                    :disabled="!canIssue"
+                  />{{ region }}
                 </label>
                 <input
                   v-model.trim="edit.region"

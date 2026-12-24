@@ -677,6 +677,7 @@ describe('API 연동 화면의 기존 조작', () => {
             expect(button('완료 확인 및 발급')).toBeUndefined();
             expect(post).not.toHaveBeenCalled();
             await screen.get('[aria-label="연락처"]').setValue('01012345678');
+            await screen.get('[aria-label="소독지역"] input[value="관리지역"]').setValue(true);
             expect(screen.find('[aria-label="차량 용도"]').exists()).toBe(false);
             expect(screen.get('.hub-plate__paper').text()).toContain('차량 용도—');
             await button('발급').trigger('click');

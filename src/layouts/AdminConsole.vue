@@ -84,6 +84,16 @@ const { stop: stopNotificationStream, connectionMessage: alertsConnectionMessage
   notifications,
   onSelectAlert: openAlertTarget,
 })
+// 새 탐지 알림이 목록에 들어오면 열려 있는 탐지 화면이 다시 조회합니다. 첫 조회는 기준값만 잡습니다.
+const violationRefreshKey = ref(0)
+let lastViolationId
+watch(notifications.data, (data) => {
+  if (!data) return
+  const newest = Math.max(0, ...(data.items ?? [])
+    .filter((item) => item.category === 'VIOLATION').map((item) => Number(item.notificationId)))
+  if (lastViolationId !== undefined && newest > lastViolationId) violationRefreshKey.value += 1
+  lastViolationId = Math.max(newest, lastViolationId ?? 0)
+})
 // 카드가 표시될 때만 담당 시설의 설비명과 최신 센서 측정값을 조회합니다.
 const equipment = useApiQuery(() => SHOW_HUB_OVERVIEW_EQUIPMENT && !demoMode && showHubOverview.value, (_, signal) =>
   getData('/hub/equipments/monitoring', {}, signal),
@@ -226,6 +236,7 @@ const alerts = computed(() => {
   return notifications.data.value?.items.map((item) => ({
     id: item.notificationId,
     text: item.title,
+    category: item.category,
     time: displayAlertTime(item.createdAt),
     fullTime: displayDateTime(item.createdAt),
     createdAt: item.createdAt,
@@ -393,7 +404,9 @@ function openAlertTarget(alert) {
     markAlertRead(alert);
     const text = alert?.text ?? '';
     let label = overview.label;
-    if (/통계|보고서/.test(text)) label = isHub.value ? overview.label : '방역통계';
+    // 탐지 알림은 제목과 관계없이 탐지 화면으로 보냅니다. 거점은 기존 제목 규칙을 따릅니다.
+    if (alert?.category === 'VIOLATION' && !isHub.value) label = '방역 미이행 탐지';
+    else if (/통계|보고서/.test(text)) label = isHub.value ? overview.label : '방역통계';
     // 설비 상태 알림에 '의심'이 있어도 설비 화면으로 연결합니다.
     else if (/설비|센서|압력|온도|약제|고장|펌프/.test(text)) {
         label = isHub.value ? hubEquipmentPage.label : '거점 소독시설 현황';
@@ -511,7 +524,7 @@ function togglePopover(name) {
         <AdminVehicleTracksView v-else-if="showVehicleTracks" :initial-target="trackTarget" />
         <AdminDisinfectionFacilitiesView v-else-if="showDisinfectionFacilities" />
         <AdminCheckpointsView v-else-if="showCheckpoints" />
-        <AdminViolationsView v-else-if="showAdminViolations" @open-track="openViolationTrack" />
+        <AdminViolationsView v-else-if="showAdminViolations" :refresh-key="violationRefreshKey" @open-track="openViolationTrack" />
         <AdminBiosecurityStatsView v-else-if="showBiosecurityStats" />
         <AdminUserManagementView
           v-else-if="showUserManagement"

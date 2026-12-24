@@ -37,10 +37,18 @@ export async function loadDriverVehicles() {
     })), plans);
 }
 
-// 시작·종료 응답으로만 카드의 운행 상태를 갱신합니다.
-export async function setDriverRunning(vehicle, running) {
+export async function loadTravelFacilities(signal) {
+    const facilities = await getData('/me/travel-facilities', {}, signal);
+    if (!Array.isArray(facilities?.origins) || !Array.isArray(facilities.destinations)) {
+        throw new Error('Invalid travel facilities response');
+    }
+    return facilities;
+}
+
+// 시작·종료 응답으로만 카드의 운행 상태를 갱신합니다. 출발지·도착지는 시작할 때만 보냅니다.
+export async function setDriverRunning(vehicle, running, route) {
     const path = `/me/vehicles/${vehicle.id}/travel-plan`;
-    const plan = running ? await postData(path, {}) : await postData(`${path}/${vehicle.planId}/finish`);
+    const plan = running ? await postData(path, route) : await postData(`${path}/${vehicle.planId}/finish`);
     if (!plan?.planId || plan.vehicleId !== vehicle.id || !['DRIVING', 'ARRIVED', 'ENDED'].includes(plan.status)) {
         throw new Error('Invalid travel plan response');
     }

@@ -61,6 +61,23 @@ export async function changeAdminUserRole(userId, role, facilityId) {
     return adminProfile(data);
 }
 
+export async function listLivestockManagers(signal) {
+    const list = await loadAllPages(
+        (params, requestSignal) => getData('/admin/livestock-managers', params, requestSignal), {}, signal);
+    return list.items;
+}
+
+export const listLivestockFacilities = (signal) => getData('/admin/livestock-managers/facilities', {}, signal);
+
+export const createLivestockManager = ({ userName, phone, facilityId }) =>
+    postData('/admin/livestock-managers', { userName, phone, facilityId });
+
+// 보내지 않은 항목은 서버가 바꾸지 않습니다.
+export async function updateLivestockManager(userId, { facilityId, active }) {
+    const { data } = await api.patch('/admin/livestock-managers/' + userId, { facilityId, active });
+    return data;
+}
+
 export function accountApiMessage(error, fallback) {
     const status = error.response?.status;
     if ([400, 404, 409, 429, 503].includes(status) && error.response.data?.detail) return error.response.data.detail;
@@ -78,4 +95,10 @@ export const requestDriverIdentity = (serviceType) => postAuth('/driver/identity
 
 export async function verifyDriverIdentity(authRequestId) {
     await startSession('driver', 'driver-verify', { authRequestId });
+}
+
+export const requestLivestockIdentity = () => postAuth('/livestock/identity/requests');
+
+export async function verifyLivestockIdentity(authRequestId) {
+    await startSession('livestock', 'livestock-verify', { authRequestId });
 }

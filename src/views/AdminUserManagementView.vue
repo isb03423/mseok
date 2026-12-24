@@ -7,6 +7,7 @@ import { Plus, Users } from 'lucide-vue-next'
 import AppDataTable from '../components/AppDataTable.vue'
 import AppConfirmDialog from '../components/AppConfirmDialog.vue'
 import ApiQueryStatus from '../components/ApiQueryStatus.vue'
+import LivestockManagerPanel from '../components/LivestockManagerPanel.vue'
 import { useApiQuery } from '../composables/useApiQuery.js'
 import { accountApiMessage } from '../api/auth.js'
 import { ADMIN_ACCOUNT_ROLES } from '../api/adminDemoAuth.js'
@@ -242,6 +243,8 @@ async function submit() {
         </AppDataTable>
       </div>
     </section>
+
+    <LivestockManagerPanel v-if="management?.livestock" :management="management.livestock" />
 
     <AppConfirmDialog
       v-if="dialog"

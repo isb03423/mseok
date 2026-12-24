@@ -16,7 +16,7 @@ import { requestDriverIdentity, verifyDriverIdentity } from '../api/auth.js';
 import { apiMessage, hasStoredSession, isDemoMode, logout, restoreSession } from '../api/client.js';
 import {
     applyDriverPlans, loadDriverCertificate, loadDriverCertificates, loadDriverPlans, loadDriverVehicles,
-    setDriverRunning, subscribeDriverPlans,
+    loadTravelFacilities, setDriverRunning, subscribeDriverPlans,
 } from '../api/driver.js';
 import { consumePortOneRedirect, portOneConfigured, startPortOne, useMockIdentity } from '../api/portone.js';
 import { loadAllPages } from '../api/operations.js';
@@ -31,7 +31,7 @@ const DEMO_SESSION_KEY = 'mseok.driver.demo-authenticated';
 const SERVICE_SCREENS = ['certificate', 'history', 'vehicles'];
 const TITLES = {
     home: '운전자 서비스',
-    identity: '본인 인증',
+    identity: '운전자 로그인',
     certificate: '내 소독필증',
     history: '발급 이력 조회',
     vehicles: '내 차량 관리',
@@ -46,8 +46,6 @@ const screen = computed(() => {
     return SERVICE_SCREENS.includes(requested) ? requested : 'home';
 });
 const heading = ref(null);
-const historyFrom = ref('certificate');
-const certificateFrom = ref('home');
 const viewingHistoryRecord = ref(false);
 const selectedVehicle = ref('');
 const selectedRecord = ref('');
@@ -58,9 +56,23 @@ const activeVehicle = computed(
     () => vehicles.value.find((vehicle) => vehicle.plate === selectedVehicle.value) ?? vehicles.value[0],
 );
 const operation = ref(null);
+const isDestinationPreview = ref(false);
 const operationBusy = ref(false);
 const operationError = ref('');
-const operationLabel = computed(() => (operation.value?.running ? '운행 종료' : '운행 시작'));
+// 도착지 버튼에서 열면 운행 중인 차량에도 시작 확인창과 같은 내용을 표시합니다.
+const isEndingRun = computed(() => Boolean(operation.value?.running) && !isDestinationPreview.value);
+const operationLabel = computed(() => (isEndingRun.value ? '운행 종료' : '운행 시작'));
+const isStartingRun = computed(() => authenticated.value && Boolean(operation.value) && !isEndingRun.value);
+const destinationFacilityId = ref('');
+// 확인창을 닫거나 로그아웃하면 조회 조건이 꺼지면서 진행 중인 요청도 취소됩니다.
+const travelFacilities = useApiQuery(
+    () => isStartingRun.value,
+    (_, signal) => (demoMode ? api.listTravelFacilities() : loadTravelFacilities(signal)),
+);
+const hasNoTravelFacilities = computed(() => {
+    const data = travelFacilities.data.value;
+    return Boolean(data) && (!data.origins.length || !data.destinations.length);
+});
 const gps = useDriverGpsTracking();
 function gpsStatusFor(vehicle) {
     if (demoMode || !vehicle.running) return '';
@@ -132,8 +144,6 @@ function restoreScreen() {
         vehicles.value.find((vehicle) => String(vehicle.id) === query.vehicle)?.plate ?? vehicles.value[0]?.plate ?? '';
     selectedRecord.value = typeof query.record === 'string' ? query.record : '';
     month.value = typeof query.month === 'string' ? query.month : '';
-    historyFrom.value = query.historyFrom === 'vehicles' ? 'vehicles' : 'certificate';
-    certificateFrom.value = query.certificateFrom === 'vehicles' ? 'vehicles' : 'home';
     viewingHistoryRecord.value = Boolean(selectedRecord.value);
 }
 watch(() => route.query, restoreScreen);
@@ -148,8 +158,6 @@ async function show(next, replace = false) {
                   vehicle: activeVehicle.value ? String(activeVehicle.value.id) : undefined,
                   record: selectedRecord.value || undefined,
                   month: month.value || undefined,
-                  historyFrom: historyFrom.value,
-                  certificateFrom: certificateFrom.value,
               };
     await router[replace ? 'replace' : 'push']({ path: route.path, query });
     await nextTick();
@@ -157,19 +165,40 @@ async function show(next, replace = false) {
 }
 
 // 운행 상태가 조회된 차량은 모드와 관계없이 같은 확인창에서 시작·종료합니다.
-function requestOperation(vehicle) {
+function requestOperation(vehicle, preview = false) {
     if (typeof vehicle.running !== 'boolean' || vehicle.operationEnabled === false || operationBusy.value || !authenticated.value) return;
     operation.value = vehicle;
+    isDestinationPreview.value = preview;
     operationError.value = '';
+    destinationFacilityId.value = '';
 }
 async function confirmOperation() {
     if (!operation.value || operationBusy.value || !authenticated.value) return;
-    operationBusy.value = true;
+    // 도착지 버튼에서 연 미리보기는 확인창만 닫고 차량의 운행 상태는 바꾸지 않습니다.
+    if (isDestinationPreview.value) {
+        operation.value = null;
+        return;
+    }
     operationError.value = '';
+    let travelRoute;
+    if (isStartingRun.value) {
+        // 목록이 없으면 확인창의 로딩·오류·빈 목록 안내만 남기고 요청하지 않습니다.
+        if (!travelFacilities.data.value || hasNoTravelFacilities.value) return;
+        if (destinationFacilityId.value === '') {
+            operationError.value = '도착지를 선택해 주세요.';
+            return;
+        }
+        // 화면에서는 도착지만 선택하고, API에 필요한 출발지는 목록의 첫 시설을 사용합니다.
+        travelRoute = {
+            originFacilityId: travelFacilities.data.value.origins[0].facilityId,
+            destinationFacilityId: destinationFacilityId.value,
+        };
+    }
+    operationBusy.value = true;
     const vehicle = operation.value;
     try {
-        const updated = demoMode ? await api.setRunning(vehicle.id, !vehicle.running)
-            : await setDriverRunning(vehicle, !vehicle.running);
+        const updated = demoMode ? await api.setRunning(vehicle.id, !vehicle.running, travelRoute)
+            : await setDriverRunning(vehicle, !vehicle.running, travelRoute);
         if (operation.value !== vehicle || !authenticated.value) return;
         vehicles.value = vehicles.value.map((item) => (item.id === updated.id ? updated : item));
         operation.value = null;
@@ -254,11 +283,10 @@ const certificateDetails = computed(() => {
     };
 });
 
-// 조회 차량과 돌아갈 위치를 기억하고, 이전 필증 선택을 초기화합니다.
-function openCertificate(plate = '', back = 'home') {
-    selectedVehicle.value = plate || vehicles.value[0]?.plate || '';
+// 첫 번째 차량을 조회 대상으로 두고, 이전 필증 선택을 초기화합니다.
+function openCertificate() {
+    selectedVehicle.value = vehicles.value[0]?.plate || '';
     selectedRecord.value = '';
-    certificateFrom.value = back;
     viewingHistoryRecord.value = false;
     show('certificate');
 }
@@ -416,15 +444,13 @@ onUnmounted(() => {
     window.removeEventListener('pageshow', recheckSession);
 });
 
-// 상세에서 이력으로 복귀하는 경우 기존 월 필터와 돌아갈 위치를 유지합니다.
-function openHistory(back, plate = selectedVehicle.value) {
+// 상세에서 이력으로 복귀하는 경우 기존 월 필터를 유지합니다.
+function openHistory() {
     if (viewingHistoryRecord.value) {
         selectedRecord.value = '';
         show('history');
         return;
     }
-    historyFrom.value = back;
-    selectedVehicle.value = plate;
     month.value = '';
     show('history');
 }
@@ -436,11 +462,11 @@ function selectRecord(id) {
     show('certificate');
 }
 
-// 이력 선택을 해제한 뒤 이력에 들어오기 직전 화면으로 돌아갑니다.
+// 이력 선택을 해제한 뒤 소독필증 화면으로 돌아갑니다.
 function closeHistory() {
     viewingHistoryRecord.value = false;
     selectedRecord.value = '';
-    show(historyFrom.value);
+    show('certificate');
 }
 </script>
 
@@ -488,7 +514,6 @@ function closeHistory() {
                 <button v-if="authenticated" class="admin-auth__back" :disabled="busy" @click="signOutDriver">
                     로그아웃
                 </button>
-                <p class="driver-note">회원가입 없이 이용하실 수 있습니다.</p>
                 <p v-if="!demoMode && vehicles.length" class="driver-note">
                     운행 중에는 위치 권한을 사용해 이동 경로를 자동 기록합니다.
                 </p>
@@ -511,9 +536,8 @@ function closeHistory() {
                         :vehicle="vehicle"
                         :busy="operationBusy"
                         :gps-status="gpsStatusFor(vehicle)"
-                        @certificate="openCertificate(vehicle.plate, 'vehicles')"
-                        @history="openHistory('vehicles', vehicle.plate)"
                         @operation="requestOperation(vehicle)"
+                        @select-destination="requestOperation(vehicle, true)"
                         @track="gps.start(vehicle)"
                     />
                 </div>
@@ -560,10 +584,10 @@ function closeHistory() {
                 />
                 <p v-else class="admin-auth__message" role="status">이 차량의 발급된 소독필증이 없습니다.</p>
                 <div class="driver-certificate__actions">
-                    <button class="admin-auth__action" @click="openHistory('certificate')">이전 소독필증 보기</button>
+                    <button class="admin-auth__action" @click="openHistory">이전 소독필증 보기</button>
                     <button
                         class="admin-auth__action admin-auth__action--secondary"
-                        @click="viewingHistoryRecord ? openHistory(historyFrom) : show(certificateFrom)"
+                        @click="viewingHistoryRecord ? openHistory() : show('home')"
                     >
                         닫기
                     </button>
@@ -607,21 +631,51 @@ function closeHistory() {
             <AppConfirmDialog
                 class="driver-operation-dialog"
                 :model-value="Boolean(operation)"
-                :title="operationLabel + ' 확인'"
-                :confirm-text="operationLabel"
+                :title="isDestinationPreview ? '도착지 선택 확인' : operationLabel + ' 확인'"
+                :confirm-text="isDestinationPreview ? '확인' : operationLabel"
                 :busy="operationBusy"
                 busy-label="운행 상태 변경 중"
                 :error="operationError"
                 @cancel="operation = null"
                 @confirm="confirmOperation"
             >
-                <!-- 모바일에서도 확인 문구를 한 줄로 읽을 수 있도록 전용 문구 클래스를 적용합니다. -->
+                <!-- 도착지 버튼에서 열었을 때는 도착지 선택 안내를 표시합니다. -->
                 <p class="driver-operation-dialog__message">
-                    정말 운행을 {{ operation?.running ? '종료' : '시작' }}하겠습니까?
+                    {{ isDestinationPreview ? '도착지를 선택하시겠습니까?' : `정말 운행을 ${isEndingRun ? '종료' : '시작'}하겠습니까?` }}
                 </p>
-                <p v-if="!demoMode && !operation?.running">
+                <p v-if="!demoMode && isStartingRun">
                     위치 권한을 허용하면 운행 중 이동 경로를 기록합니다.
                 </p>
+                <template v-if="isStartingRun">
+                    <ApiQueryStatus
+                        v-if="travelFacilities.pending.value || travelFacilities.error.value"
+                        :pending="travelFacilities.pending.value"
+                        :error="travelFacilities.error.value"
+                        @retry="travelFacilities.retry"
+                    />
+                    <template v-else-if="hasNoTravelFacilities">
+                        <p role="status">선택할 수 있는 시설이 없습니다.</p>
+                        <button type="button" class="inline-feedback__retry" @click="travelFacilities.retry">
+                            다시 시도
+                        </button>
+                    </template>
+                    <label v-else-if="travelFacilities.data.value" class="admin-auth__field driver-operation-dialog__field">
+                        도착지
+                        <span class="driver-select">
+                            <select v-model="destinationFacilityId" :disabled="operationBusy">
+                                <option value="" disabled>도착지 선택</option>
+                                <option
+                                    v-for="facility in travelFacilities.data.value.destinations"
+                                    :key="facility.facilityId"
+                                    :value="facility.facilityId"
+                                >
+                                    {{ facility.facilityName }}{{ facility.region ? ` (${facility.region})` : '' }}
+                                </option>
+                            </select>
+                            <ChevronDown class="driver-select-arrow" :size="18" aria-hidden="true" />
+                        </span>
+                    </label>
+                </template>
             </AppConfirmDialog>
             <!-- 인증과 로그아웃 처리에는 공통 로딩 표시를 사용합니다. -->
             <ApiQueryStatus :pending="busy" label="운전자 요청 처리 중" />

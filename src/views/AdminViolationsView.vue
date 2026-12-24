@@ -16,7 +16,10 @@ import AppPagination from '../components/AppPagination.vue'
 const DetectionBarChart = defineAsyncComponent(() => import('../components/ConsoleChart.vue'))
 
 // 화면 시연 자료를 기본값으로 쓰되, 추후 같은 구조의 응답을 넘기면 집계와 목록을 함께 갱신합니다.
-const props = defineProps({ items: { type: Array, default: () => ADMIN_VIOLATIONS } })
+const props = defineProps({
+  items: { type: Array, default: () => ADMIN_VIOLATIONS },
+  refreshKey: { type: Number, default: 0 },
+})
 const emit = defineEmits(['open-track'])
 // 머리글과 본문 7행을 배치해 첨부 화면의 표 높이에서 행 간격이 과하게 늘어나지 않게 합니다.
 const PAGE_SIZE = 7
@@ -30,7 +33,15 @@ const listing = useApiQuery(() => !demoMode && ({ page: page.value - 1, size: PA
   (params, signal) => getData('/biosecurity-violations', params, signal))
 const summary = useApiQuery(() => !demoMode, (_, signal) =>
   getData('/admin/biosecurity-violations/summary', {}, signal))
-const typeLabel = (code) => violationLabels[code] ?? code ?? '—'
+// 새 탐지가 오면 검색 조건, 페이지, 입력 중인 값을 유지한 채 다시 읽습니다.
+watch(() => props.refreshKey, () => {
+  listing.refresh()
+  summary.refresh()
+})
+// 이 화면의 탐지 유형명은 차트, 목록, 상세에서 동일하게 표시합니다.
+const displayTypeLabel = (label) =>
+  label === violationLabels.NO_REDISINFECT_AFTER_RISK ? '진입 거절 차량' : label
+const typeLabel = (code) => displayTypeLabel(violationLabels[code] ?? code ?? '—')
 
 // 요약과 차트는 목록을 세어 계산합니다. 별도 숫자를 적어 두지 않아 목록이 바뀌어도 집계가 어긋나지 않습니다.
 const sampleCards = computed(() => [
@@ -62,12 +73,15 @@ const cards = computed(() => {
   const counts = [data.todayDetectedCount, data.needsCheckCount, data.inProgressCount, data.completedCount]
   return sampleCards.value.map((card, index) => ({ ...card, count: counts[index] }))
 })
-const types = computed(() =>
-  !demoMode ? summary.data.value?.byType ?? [] : Object.entries(VIOLATION_TYPES).map(([id, type]) => ({
+const types = computed(() => {
+  const counts = !demoMode ? summary.data.value?.byType ?? [] : Object.entries(VIOLATION_TYPES).map(([id, type]) => ({
     label: type.label,
     count: props.items.filter((item) => item.type === id).length,
-  })),
-)
+  }))
+  // 번호판 인식 실패는 유형별 현황에서만 숨기고 탐지 목록에는 표시합니다.
+  return counts.filter(({ label }) => label !== violationLabels.RECOGNITION_FAIL)
+    .map((type) => ({ ...type, label: displayTypeLabel(type.label) }))
+})
 const scaleMax = computed(() =>
   Math.max(4, Math.ceil((Math.max(0, ...types.value.map((type) => type.count)) + 1) / 4) * 4),
 )
@@ -166,7 +180,7 @@ function changePage(target) {
 
 <template>
   <div class="vehicle-register vehicle-register--fill-results admin-violations">
-    <p class="overview-intro">농가 출입 차량의 소독 기록과 등록 정보를 연계한 방역 미이행 탐지 결과를 확인합니다.</p>
+    <p class="overview-intro">축산관계시설 출입 차량의 소독 기록과 등록 정보를 연계한 방역 미이행 탐지 결과를 확인합니다.</p>
     <ApiQueryStatus :pending="listing.pending.value" :error="listing.error.value" @retry="listing.retry" />
     <!-- 목록과 별도로 진행되는 요약 조회의 대기와 오류도 확인할 수 있게 합니다. -->
     <ApiQueryStatus :pending="summary.pending.value && !listing.pending.value" :error="summary.error.value" @retry="summary.retry" />
@@ -209,7 +223,7 @@ function changePage(target) {
         >
           <ul class="violation-bars__labels" aria-label="탐지 유형별 건수">
             <li v-for="{ label, count } in types" :key="label">
-              <span>{{ label }}</span>
+              <span :title="label">{{ label }}</span>
               <strong>{{ fmt.format(count) }}건</strong>
             </li>
           </ul>
@@ -241,7 +255,7 @@ function changePage(target) {
           </div>
           <div>
             <dt>탐지 유형</dt>
-            <dd :class="{ 'violation-detail__danger': ['NO_RECORD', 'UNREGISTERED'].includes(selected.type) }">
+            <dd :class="{ 'violation-detail__danger': selected.type in VIOLATION_TYPES }">
               {{ typeLabel(selected.type) }}
             </dd>
           </div>

@@ -678,6 +678,113 @@ button {
   margin: 34px 0 15px;
 }
 
+/* 차량 목록 제목 오른쪽에 계정 동작을 두고 좁은 화면에서는 줄바꿈을 허용합니다. */
+.livestock-panel__toolbar,
+.livestock-panel__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.livestock-panel__toolbar {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+.livestock-panel__actions {
+  flex-wrap: wrap;
+}
+
+.livestock-panel__toolbar h2 {
+  margin: 0;
+}
+
+.livestock-panel__actions button,
+.livestock-panel__month {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 6px 8px;
+  border: 1px solid var(--control-border);
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+}
+
+/* 모바일에서는 체크박스를 다음 줄로 보내 가로 스크롤 없이 모두 표시합니다. */
+.livestock-panel__filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 15px;
+  padding-block: 4px;
+  white-space: nowrap;
+}
+
+.livestock-filter-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 3px 8px;
+  border: 1px solid var(--auth-border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+/* 체크 모양 대신 네모 칸을 색으로 채우고 키보드 포커스는 표시합니다. */
+.livestock-filter-chip input {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border: 1px solid var(--control-border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.livestock-filter-chip input:checked {
+  border-color: var(--filter-check-color);
+  background: var(--filter-check-color);
+}
+
+.livestock-filter-chip input:focus-visible {
+  outline: 2px solid var(--auth-focus);
+  outline-offset: 2px;
+}
+
+.livestock-filter-chip__check--normal {
+  --filter-check-color: var(--status-normal);
+}
+
+.livestock-filter-chip__check--warning {
+  --filter-check-color: var(--status-warning);
+}
+
+.livestock-filter-chip__check--danger {
+  --filter-check-color: var(--status-danger);
+}
+
+@media (width <= 680px) {
+  .livestock-filter-chip {
+    min-height: 44px;
+  }
+}
+
+/* 월 선택기는 툴바의 다른 조작 버튼과 같은 테두리를 사용합니다. */
+.livestock-panel__month {
+  max-width: 150px;
+}
+
+.livestock-panel__actions button:hover {
+  background: var(--auth-hover);
+}
+
 .driver-vehicles__list {
   display: grid;
   gap: 14px;
@@ -718,30 +825,87 @@ button {
   font-weight: 500;
 }
 
-.driver-vehicle__actions,
-.driver-certificate__actions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 13px;
+/* 운행 버튼 높이는 운전자 서비스와 같은 공통 버튼 규칙을 따릅니다. */
+.driver-vehicle__operation {
+  margin-bottom: 8px;
+  padding: 4px;
+  font-size: clamp(14px, 4vw, 20px);
 }
 
-/* 운행 버튼의 높이를 줄이고 아래 조회 버튼과 간격을 둡니다. */
-.driver-vehicle__operation {
-  min-height: 40px;
+/* 축산관계시설 화면은 운전자 카드 양식을 재사용합니다. */
+.livestock-panel__user {
+  margin: 0 0 12px;
+  color: var(--auth-muted);
+}
+
+/* Element Plus의 기본 너비(50%)는 휴대폰에서 좁아 운행 확인창과 같은 너비를 씁니다. */
+.app-confirm-dialog.livestock-decision-dialog.el-dialog {
+  width: min(420px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  padding-inline: clamp(12px, 4vw, 20px);
+}
+
+.livestock-arrivals {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.livestock-arrival__info {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 0 0 12px;
+}
+
+.livestock-arrival__info dt {
+  color: var(--auth-muted);
+}
+
+.livestock-arrival__info dd {
+  margin: 0;
+}
+
+.livestock-arrival__actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.livestock-arrival__button {
+  width: 100%;
+  min-height: 44px;
   margin-bottom: 8px;
   padding: 4px;
 }
 
-/* 차량 관리의 운행 버튼과 조회 버튼은 화면 크기에 따라 같은 글자 크기를 사용합니다. */
-.driver-vehicle__operation,
-.driver-vehicle__actions .admin-auth__action {
-  font-size: clamp(14px, 4vw, 20px);
+.driver-badge.livestock-badge--warning {
+  background: var(--status-warning-bg);
+  color: var(--status-warning-text);
 }
 
-.driver-vehicle__actions .admin-auth__action {
-  min-height: 38px;
-  padding: 4px;
-  color: var(--auth-muted);
+.driver-badge.livestock-badge--danger {
+  background: var(--status-danger-bg);
+  color: var(--status-danger);
+}
+
+.livestock-notice {
+  color: var(--status-danger);
+}
+
+.livestock-decision-dialog__reason {
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--control-border);
+  border-radius: 8px;
+  background: var(--auth-surface);
+  color: var(--auth-label);
+  font: inherit;
+}
+
+/* 운행 시작 확인창의 출발지·도착지 선택 간격입니다. */
+.driver-operation-dialog__field {
+  margin-top: 12px;
 }
 
 .driver-badge {
@@ -836,8 +1000,14 @@ button {
   flex: none;
 }
 
+.livestock-panel .disinfection-certificate {
+  margin-top: 16px;
+}
+
 .driver-certificate__actions {
+  display: grid;
   grid-template-columns: auto minmax(0, 1fr);
+  gap: 13px;
   margin-top: 10px;
 }
 

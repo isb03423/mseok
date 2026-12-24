@@ -158,7 +158,7 @@ describe('탭의 세션 복원', () => {
     const wrapper = await mountLogin('/driver', { mode: 'api' })
     await flushPromises()
 
-    expect(wrapper.get('h1').text()).toBe('본인 인증')
+    expect(wrapper.get('h1').text()).toBe('운전자 로그인')
     expect(wrapper.find('picture').exists()).toBe(false)
     expect(restore).not.toHaveBeenCalled()
     wrapper.unmount()
@@ -376,6 +376,11 @@ describe('화면 모드', () => {
 describe('운전자 서비스', () => {
     afterEach(() => sessionStorage.clear());
 
+    async function chooseDemoRoute(wrapper) {
+        await flushPromises();
+        await wrapper.get('.driver-operation-dialog__field select').setValue(2);
+    }
+
     // 실제 카드에서 확인·취소 및 저장된 Mock 운행 상태를 검사합니다.
     it('운행 시작 및 종료를 확인하고 새로고침 후 상태를 복원한다', async () => {
         const wrapper = await mountLogin('/driver', {
@@ -386,7 +391,7 @@ describe('운전자 서비스', () => {
                 },
             },
         });
-        expect(wrapper.get('h1').text()).toBe('본인 인증');
+        expect(wrapper.get('h1').text()).toBe('운전자 로그인');
         expect(button(wrapper, '닫기')).toBeUndefined();
         await button(wrapper, '본인인증 시작').trigger('click');
         await flushPromises();
@@ -400,6 +405,7 @@ describe('운전자 서비스', () => {
         await button(wrapper, '취소').trigger('click');
         expect(wrapper.get('.driver-vehicle').text()).toContain('운행 대기');
         await button(wrapper, '운행 시작').trigger('click');
+        await chooseDemoRoute(wrapper);
         // 같은 확인 버튼을 연속으로 호출해도 Mock 운행 저장은 한 번만 수행합니다.
         const save = vi.spyOn(Storage.prototype, 'setItem');
         const confirm = wrapper.get('.app-confirm-dialog__button--primary');
@@ -411,6 +417,10 @@ describe('운전자 서비스', () => {
             save.mockRestore();
         }
         expect(wrapper.get('.driver-vehicle').text()).toContain('운행 중');
+        expect(JSON.parse(sessionStorage.getItem('mseok.driver.demo-route'))).toEqual({
+            routeFrom: '김포 거점소독시설',
+            routeTo: '김포 시범농장',
+        });
         wrapper.unmount();
         const reopened = await mountLogin('/driver?screen=vehicles', {
             stubs: {
@@ -421,11 +431,19 @@ describe('운전자 서비스', () => {
             },
         });
         expect(reopened.get('.driver-vehicle').text()).toContain('운행 중');
+        // 도착지 버튼은 선택 안내를 보여주고, 확인 후에도 진행 중인 운행을 유지합니다.
+        await button(reopened, '도착지 선택').trigger('click');
+        expect(reopened.get('.driver-operation-dialog__message').text()).toBe('도착지를 선택하시겠습니까?');
+        await chooseDemoRoute(reopened);
+        await button(reopened, '확인').trigger('click');
+        expect(reopened.find('.driver-operation-dialog__message').exists()).toBe(false);
+        expect(reopened.get('.driver-vehicle').text()).toContain('운행 중');
         await button(reopened, '운행 종료').trigger('click');
         expect(reopened.get('.driver-operation-dialog__message').text()).toBe('정말 운행을 종료하겠습니까?');
         await reopened.get('.app-confirm-dialog__button--primary').trigger('click');
         await flushPromises();
         expect(reopened.get('.driver-vehicle').text()).toContain('운행 대기');
+        expect(sessionStorage.getItem('mseok.driver.demo-route')).toBeNull();
         reopened.unmount();
     });
 
@@ -461,6 +479,7 @@ describe('운전자 서비스', () => {
         });
         try {
             await button(wrapper, '운행 시작').trigger('click');
+            await chooseDemoRoute(wrapper);
             await wrapper.get('.app-confirm-dialog__button--primary').trigger('click');
             await flushPromises();
             expect(wrapper.get('.driver-vehicle').text()).toContain('운행 대기');
@@ -508,10 +527,10 @@ describe('운전자 서비스', () => {
         expect(wrapper.get('h1').text()).toBe('운전자 서비스');
         await button(wrapper, '로그아웃').trigger('click');
         await flushPromises();
-        expect(wrapper.get('h1').text()).toBe('본인 인증');
+        expect(wrapper.get('h1').text()).toBe('운전자 로그인');
         await wrapper.vm.$router.push('/driver?screen=certificate');
         await flushPromises();
-        expect(wrapper.get('h1').text()).toBe('본인 인증');
+        expect(wrapper.get('h1').text()).toBe('운전자 로그인');
         wrapper.unmount();
     });
 });
@@ -907,7 +926,7 @@ describe('관리자 방역 미이행 탐지', () => {
     expect(view.get('#violation-results-title').text()).toContain('전체 27건')
     await vi.dynamicImportSettled()
     const detectionChart = view.getComponent(chartStub).props('option')
-    expect(detectionChart.yAxis.data).toEqual(['소독 기록 없음', '미등록 차량'])
+    expect(detectionChart.yAxis.data).toEqual(['소독 기록 없음', '미등록 차량', '진입 거절 차량'])
     expect(detectionChart.series[0].data[0]).toBe(13)
     expect(detectionChart.series[0].emphasis).toEqual({ disabled: true })
     // 상세에는 중복 소독 기록 행을 표시하지 않고 두 탐지 유형을 위험 상태로 강조합니다.
@@ -925,7 +944,7 @@ describe('관리자 방역 미이행 탐지', () => {
     // 선택한 차량의 유형과 출입 기록이 상세에 반영되고, 다음 페이지는 첫 항목을 표시합니다.
     await tableRow(view, '92바 3456').trigger('click')
     expect(detail().text()).toContain('소독 기록 없음')
-    expect(detail().text()).toContain('농가 진입')
+    expect(detail().text()).toContain('축산관계시설 진입')
     await button(view, '2').trigger('click')
     expect(view.get('[aria-current="page"]').text()).toBe('2')
     expect(view.find('[aria-label="이전 페이지"]').exists()).toBe(false)
@@ -1331,6 +1350,13 @@ describe('거점 번호판 인식·필증 작성', () => {
     expect(otherTreatment.attributes()).not.toHaveProperty('disabled')
     await otherTreatment.setValue('바퀴 소독')
     expect(status.text()).toBe('미발급')
+    // 소독지역을 하나 이상 골라야 발급할 수 있으며 첫 항목을 반드시 고를 필요는 없습니다.
+    const regions = view.get('[aria-label="소독지역"]')
+    expect(regions.get('input[value="발생지"]').element.validity.valueMissing).toBe(true)
+    await button(view.get('.hub-plate__certificate'), '발급').trigger('click')
+    expect(button(wrapper, '완료 확인 및 발급')).toBeUndefined()
+    await regions.get('input[value="위험지역"]').setValue(true)
+    expect(regions.get('input[value="발생지"]').element.validity.valueMissing).toBe(false)
     // 발급한 뒤에만 작성본과 이력에 번호가 표시되고 출력 버튼이 활성화됩니다.
     await button(view.get('.hub-plate__certificate'), '발급').trigger('click')
     await button(wrapper, '완료 확인 및 발급').trigger('click')
