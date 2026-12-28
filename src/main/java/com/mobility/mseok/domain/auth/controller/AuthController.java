@@ -21,6 +21,7 @@ import com.mobility.mseok.domain.auth.dto.PasswordResetVerifyResponse;
 import com.mobility.mseok.domain.auth.service.AccountRecoveryService;
 import com.mobility.mseok.domain.auth.service.AuthService;
 import com.mobility.mseok.domain.auth.service.DriverIdentityAuthService;
+import com.mobility.mseok.domain.auth.service.LivestockIdentityAuthService;
 import com.mobility.mseok.global.response.ApiResponse;
 import com.mobility.mseok.global.security.JwtTokenProvider;
 
@@ -38,6 +39,7 @@ public class AuthController {
     private final AuthService authService;
     private final AccountRecoveryService accountRecoveryService;
     private final DriverIdentityAuthService driverIdentityAuthService;
+    private final LivestockIdentityAuthService livestockIdentityAuthService;
 
     @Operation(summary = "현재 로그인 사용자 정보 조회(AUTH-04)")
     @GetMapping("/me")
@@ -74,5 +76,12 @@ public class AuthController {
             @RequestBody(required = false) DriverIdentityRequestCreate request) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.success(driverIdentityAuthService.createIdentityRequest(request)));
+    }
+
+    @Operation(summary = "축산관계시설 관리자 본인인증 요청", description = "사전 등록된 휴대전화 번호만 로그인할 수 있습니다.")
+    @PostMapping("/livestock/identity/requests")
+    public ResponseEntity<ApiResponse<DriverIdentityRequestResponse>> createLivestockIdentityRequest() {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success(livestockIdentityAuthService.createIdentityRequest()));
     }
 }

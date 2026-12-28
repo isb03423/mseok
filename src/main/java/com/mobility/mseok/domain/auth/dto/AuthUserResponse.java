@@ -9,6 +9,8 @@ public record AuthUserResponse(
         UserRole role,
         Long facilityId,
         String facilityName,
+        String facilityAddress,
+        String facilityRegion,
         String organizationName,
         String phone) {
 }

@@ -88,7 +88,7 @@ public class VisitCommandService {
             result = "LOW_CONFIDENCE";
         }
         // 거점소독시설은 유효한 인식 번호로 등록 여부를 판단하고, 미등록 차량만 관리자가 출입을 판정한다.
-        // 농가·검문소의 진입 판단과 인식 신뢰도 기록에는 기존 기준을 적용한다.
+        // 축산관계시설·검문소의 진입 판단과 인식 신뢰도 기록에는 기존 기준을 적용한다.
         boolean hub = "DISINFECTION_HUB".equals(facilityType(event.facilityId()));
         boolean eligible = "SUCCESS".equals(result) || ("LOW_CONFIDENCE".equals(result) && plate != null && hub);
         String eligiblePlate = eligible ? plate : null;
@@ -129,13 +129,15 @@ public class VisitCommandService {
             throw new BusinessException(ErrorCode.STATE_CONFLICT, "이 출입 건에는 이미 결과가 기록되었습니다.");
         }
         if (previous == null) {
+            // 장비 결과를 먼저 저장하면 시설 관리자가 진입을 승인하거나 거절할 수 없게 된다.
+            if (isLivestock(facilityType((Long) entry.get("facility_id")))) {
+                throw new BusinessException(ErrorCode.STATE_CONFLICT,
+                        "축산관계시설의 출입 결과는 시설 관리자의 승인 또는 거절로만 기록합니다.");
+            }
             db.update("""
                     UPDATE vehicle_entry SET entry_result = :actual, entry_result_at = :at,
                         reported_gate_command = :reported WHERE entry_id = :id
                     """, Map.of("actual", actual, "at", occurredAt, "id", id, "reported", result.gateCommand().name()));
-            if ("ENTERED".equals(actual)) {
-                detectFarmViolation(entry, occurredAt);
-            }
         } else {
             String reported = (String) db.one("SELECT reported_gate_command FROM vehicle_entry WHERE entry_id = :id",
                     Map.of("id", id)).get("reported_gate_command");
@@ -342,12 +344,16 @@ public class VisitCommandService {
         long id = (Long) db.one("""
                 INSERT INTO vehicle_entry (recognition_id, facility_id, vehicle_id, risk_entry_id, plate_no,
                     attempted_at, judgment, judgment_reason, disinfection_id, judged_at, policy_id,
-                    gate_command, review_status)
+                    gate_command, review_status, violation_type, violation_detected_at)
                 VALUES (:recognition, :facility, :vehicle, :risk, :plate, :at, :judgment, :reason,
-                    :disinfection, :judgedAt, :policy, :command, :reviewStatus)
+                    :disinfection, :judgedAt, :policy, :command, :reviewStatus, :violationType,
+                    :violationDetectedAt)
                 RETURNING entry_id
                 """, params).get("entry_id");
-        linkTravelEntry(id, facility, facilityType, (Long) params.get("vehicle"), at);
+        linkTravelEntry(id, facilityType, (Long) params.get("vehicle"), at);
+        if (isLivestock(facilityType)) {
+            notifyArrival(id, facility, LivestockArrival.of((String) params.get("reason")));
+        }
         if ("DISINFECTION_HUB".equals(facilityType) && "UNREGISTERED".equals(params.get("reason"))) {
             notifyUnregistered(id, facility);
         }
@@ -359,72 +365,65 @@ public class VisitCommandService {
                 Map.of("id", facility)).get("facility_type");
     }
 
-    private boolean isFarm(long facility) {
-        return db.count("""
-                SELECT count(*) FROM facility WHERE facility_id = :id AND facility_type = 'LIVESTOCK_FACILITY'
-                    AND facility_subtype = 'FARM'
-                """, Map.of("id", facility)) == 1;
+    private boolean isLivestock(String facilityType) {
+        return "LIVESTOCK_FACILITY".equals(facilityType);
     }
 
-    private void linkTravelEntry(long id, long facility, String facilityType, Long vehicle, OffsetDateTime at) {
+    private void linkTravelEntry(long id, String facilityType, Long vehicle, OffsetDateTime at) {
         if (vehicle == null) {
             return;
         }
         boolean departure = "DISINFECTION_HUB".equals(facilityType);
-        if (departure || isFarm(facility)) {
+        if (departure || isLivestock(facilityType)) {
             travelPlans.linkEntry(id, vehicle, at, departure);
         }
     }
 
-    private void detectFarmViolation(Map<String, Object> entry, OffsetDateTime at) {
-        long facility = (Long) entry.get("facility_id");
-        String plate = (String) entry.get("plate_no");
-        if (plate == null || !isFarm(facility)) {
-            return;
+    private void notifyArrival(long id, long facility, LivestockArrival arrival) {
+        notifyEntry(id, facility, "FACILITY", "VISIT", arrival.severity(), arrival.title(), arrival.message(),
+                NotificationAudience.FACILITY);
+        if (arrival.violationType() != null) {
+            notifyEntry(id, facility, "VIOLATION", "VIOLATION", arrival.severity(), arrival.title(),
+                    arrival.message(), NotificationAudience.CONTROL);
         }
-        Long vehicle = registeredVehicle(plate, at);
-        String type = vehicle == null
-                ? "UNREGISTERED"
-                : lastDisinfection(plate, at, true) == null ? "NO_RECORD" : null;
-        if (type == null) {
-            return;
-        }
-        long id = (Long) entry.get("entry_id");
+    }
+
+    void notifyCertificateUsed(long visitId, long facilityId, long certificateId) {
+        // 사용한 필증에 붙은 승인 대기 알림은 숨기고 현재 처리 결과를 전송한다.
         db.update("""
-                UPDATE vehicle_entry SET violation_type = :type, violation_detected_at = :at,
-                    review_status = CASE WHEN review_status = 'NONE' THEN 'PENDING' ELSE review_status END
-                WHERE entry_id = :id
-                """, Map.of("type", type, "at", at, "id", id));
-        String title = "UNREGISTERED".equals(type) ? "농가 미등록 차량 진입" : "소독 이력 없음";
-        String message = "UNREGISTERED".equals(type)
-                ? "농가에 미등록 차량이 진입했습니다."
-                : "소독필증이 확인되지 않은 차량이 농가에 진입했습니다.";
-        notifyEntry(id, facility, "VIOLATION", "VIOLATION", title, message, NotificationAudience.CONTROL);
+                UPDATE notification n SET audience = 'HIDDEN'
+                FROM vehicle_entry e
+                WHERE n.target_id = e.entry_id AND e.disinfection_id = :certificate
+                    AND n.target_type = 'VISIT' AND n.audience = 'FACILITY'
+                    AND n.title = '차량 도착 · 소독필증 유효'
+                """, Map.of("certificate", certificateId));
+        notifyEntry(visitId, facilityId, "FACILITY", "VISIT", "INFO", "진입 승인 · 소독필증 사용 완료",
+                "차량 진입이 승인되어 소독필증 사용이 완료되었습니다.", NotificationAudience.FACILITY);
     }
 
     private void notifyUnregistered(long id, long facility) {
-        notifyEntry(id, facility, "FACILITY", "VISIT", "미등록 차량 감지", "방문 목적과 진입 여부를 확인해 주세요.",
-                NotificationAudience.FACILITY);
+        notifyEntry(id, facility, "FACILITY", "VISIT", "WARNING", "미등록 차량 감지",
+                "방문 목적과 진입 여부를 확인해 주세요.", NotificationAudience.FACILITY);
     }
 
-    private void notifyEntry(long id, long facility, String category, String target, String title, String message,
-            NotificationAudience audience) {
+    private void notifyEntry(long id, long facility, String category, String target, String severity, String title,
+            String message, NotificationAudience audience) {
         OffsetDateTime now = OffsetDateTime.now(clock).withOffsetSameInstant(ControlClock.KST_OFFSET);
         long notificationId = ((Number) db.one(
                 """
                         INSERT INTO notification (facility_id, category, severity, title, message,
                             target_type, target_id, created_at, audience)
-                        VALUES (:facility, :category, 'WARNING', :title, :message,
+                        VALUES (:facility, :category, :severity, :title, :message,
                             :target, :id, :now, :audience)
                         RETURNING notification_id
                         """,
-                Map.of("facility", facility, "category", category, "target", target, "title", title, "message", message,
-                        "id", id, "now", now, "audience", audience.name()))
+                Map.of("facility", facility, "category", category, "severity", severity, "target", target,
+                        "title", title, "message", message, "id", id, "now", now, "audience", audience.name()))
                 .get("notification_id")).longValue();
         eventPublisher.publishEvent(new NotificationCreatedEvent(
                 facility,
                 new NotificationListResponse.Item(
-                        notificationId, category, "WARNING", title, message, target, id, false, now),
+                        notificationId, category, severity, title, message, target, id, false, now),
                 audience));
     }
 
@@ -435,8 +434,8 @@ public class VisitCommandService {
     private Map<String, Object> judgmentParams(long facility, String facilityType, String plate, OffsetDateTime at,
             Policy policy) {
         Long vehicle = plate == null ? null : registeredVehicle(plate, at);
-        boolean farm = isFarm(facility);
-        Disinfection last = vehicle == null ? null : lastDisinfection(plate, at, farm);
+        boolean livestock = isLivestock(facilityType);
+        Disinfection last = vehicle == null ? null : lastDisinfection(plate, at, livestock);
         Risk risk = vehicle == null
                 ? null
                 : db.optional(
@@ -456,7 +455,7 @@ public class VisitCommandService {
                         (rs, i) -> new Risk(rs.getLong(1), rs.getObject(2, OffsetDateTime.class)));
         Long riskId = risk != null && (last == null || !last.completedAt().isAfter(risk.at())) ? risk.id() : null;
         EntryJudgment judgment = EntryJudgment.evaluate(plate, vehicle, at, last,
-                farm && last == null ? null : riskId, risk != null);
+                livestock && last == null ? null : riskId, risk != null);
         Map<String, Object> params = new HashMap<>();
         params.put("vehicle", vehicle);
         params.put("risk", judgment.riskEntryId());
@@ -466,9 +465,14 @@ public class VisitCommandService {
         params.put("disinfection", judgment.disinfectionId());
         params.put("judgedAt", OffsetDateTime.now(clock));
         params.put("policy", policy.id());
-        params.put("command",
-                "DISINFECTION_HUB".equals(facilityType) && vehicle != null ? "OPEN" : judgment.gateCommand());
-        params.put("reviewStatus", "NONE");
+        // 축산관계시설은 필증이 유효해도 시설 관리자가 승인하기 전에는 차단기를 열지 않는다.
+        params.put("command", livestock
+                ? "HOLD"
+                : "DISINFECTION_HUB".equals(facilityType) && vehicle != null ? "OPEN" : judgment.gateCommand());
+        String violationType = livestock ? LivestockArrival.of(judgment.reason()).violationType() : null;
+        params.put("violationType", violationType);
+        params.put("violationDetectedAt", violationType == null ? null : at);
+        params.put("reviewStatus", violationType == null ? "NONE" : "PENDING");
         return params;
     }
 
@@ -480,13 +484,15 @@ public class VisitCommandService {
 
     private Disinfection lastDisinfection(String plate, OffsetDateTime at, boolean requireCertificate) {
         return db.optional("""
-                SELECT disinfection_id, completed_at, valid_until FROM disinfection
+                SELECT disinfection_id, completed_at, valid_until, (:requireCertificate AND used_at IS NOT NULL) AS used
+                FROM disinfection
                 WHERE plate_no = :plate AND completed_at <= :at
                     AND (NOT :requireCertificate OR (certificate_no IS NOT NULL AND certificate_at <= :at))
                 ORDER BY completed_at DESC, disinfection_id DESC LIMIT 1
-                """, Map.of("plate", plate, "at", at, "requireCertificate", requireCertificate),
+                """ + (requireCertificate ? " FOR SHARE" : ""),
+                Map.of("plate", plate, "at", at, "requireCertificate", requireCertificate),
                 (rs, i) -> new Disinfection(rs.getLong(1), rs.getObject(2, OffsetDateTime.class),
-                        rs.getObject(3, OffsetDateTime.class)));
+                        rs.getObject(3, OffsetDateTime.class), rs.getBoolean("used")));
     }
 
     void applyCorrection(Map<String, Object> state, Scope actor, String plate) {
@@ -513,11 +519,24 @@ public class VisitCommandService {
         db.update("""
                 UPDATE vehicle_entry SET vehicle_id = :vehicle, risk_entry_id = :risk, plate_no = :plate,
                     judgment = :judgment, judgment_reason = :reason, disinfection_id = :disinfection,
-                    judged_at = :judgedAt, policy_id = :policy, gate_command = :command, review_status = :reviewStatus
+                    judged_at = :judgedAt, policy_id = :policy, gate_command = :command, review_status = :reviewStatus,
+                    violation_type = :violationType, violation_detected_at = :violationDetectedAt
                 WHERE entry_id = :id
                 """, params);
         if (!Objects.equals(previousVehicle, vehicle)) {
-            linkTravelEntry(id, facility, facilityType, vehicle, at);
+            linkTravelEntry(id, facilityType, vehicle, at);
+        }
+        if (isLivestock(facilityType)) {
+            LivestockArrival arrival = LivestockArrival.of((String) params.get("reason"));
+            if (!arrival.equals(LivestockArrival.of((String) state.get("judgment_reason")))) {
+                // 정정 전 판정의 알림은 기록만 남기고, 두 관리자에게 현재 판정의 알림만 보여 준다.
+                db.update("""
+                        UPDATE notification SET audience = 'HIDDEN'
+                        WHERE target_id = :id AND (category = 'VIOLATION' AND target_type = 'VIOLATION'
+                            OR category = 'FACILITY' AND target_type = 'VISIT')
+                        """, Map.of("id", id));
+                notifyArrival(id, facility, arrival);
+            }
         }
         if ("DISINFECTION_HUB".equals(facilityType) && !params.get("reason").equals(state.get("judgment_reason"))) {
             if ("UNREGISTERED".equals(state.get("judgment_reason"))) {
@@ -571,17 +590,23 @@ public class VisitCommandService {
                 """, Map.of("id", id));
     }
 
+    void confirmTravelArrival(long entryId) {
+        travelPlans.confirmArrival(entryId);
+    }
+
     PlannedRoute plannedRouteAtVisit(long id) {
         PlannedRoute plan = db.optional("""
-                SELECT p.route_from, p.route_to FROM vehicle_entry e JOIN driver_travel_plan p USING (vehicle_id)
-                WHERE e.entry_id = :id AND p.started_at <= e.attempted_at
-                    AND (p.ended_at IS NULL OR p.ended_at > e.attempted_at)
-                ORDER BY p.started_at DESC LIMIT 1
-                """, Map.of("id", id), (rs, index) -> new PlannedRoute(rs.getString(1), rs.getString(2)));
+                SELECT p.route_from, p.destination_facility_id FROM vehicle_entry e JOIN driver_travel_plan p USING (vehicle_id)
+                WHERE e.entry_id = :id
+                    AND (p.departure_entry_id = e.entry_id OR (p.started_at <= e.attempted_at
+                        AND (p.ended_at IS NULL OR p.ended_at > e.attempted_at)))
+                ORDER BY (p.departure_entry_id = e.entry_id) DESC NULLS LAST,
+                    p.started_at DESC, p.plan_id DESC LIMIT 1
+                """, Map.of("id", id), (rs, index) -> new PlannedRoute(rs.getString(1), rs.getObject(2, Long.class)));
         return plan == null ? new PlannedRoute(null, null) : plan;
     }
 
-    record PlannedRoute(String from, String to) {
+    record PlannedRoute(String from, Long destinationFacilityId) {
     }
 
     record Policy(long id, int validityHours, int riskHours,

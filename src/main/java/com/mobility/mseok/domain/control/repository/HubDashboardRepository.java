@@ -26,24 +26,30 @@ public class HubDashboardRepository {
 
     private final NamedParameterJdbcTemplate jdbc;
 
+    // 출입 건수는 차량번호가 있는 기록만 세고, 미이행 의심 건수는 번호판을 읽지 못한 도착도 포함한다.
     public EntryDayCounts findEntryDayCounts(Long facilityId, OffsetDateTime start, OffsetDateTime end) {
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("startAt", start, Types.TIMESTAMP_WITH_TIMEZONE)
                 .addValue("endAt", end, Types.TIMESTAMP_WITH_TIMEZONE);
         StringBuilder sql = new StringBuilder("""
-                SELECT COUNT(*) FILTER (WHERE ve.attempted_at >= :startAt AND ve.attempted_at < :endAt) AS total_count,
-                       COUNT(*) FILTER (WHERE ve.attempted_at >= :startAt AND ve.attempted_at < :endAt
+                SELECT COUNT(COALESCE(pr.corrected_plate, ve.plate_no, pr.recognized_plate))
+                           FILTER (WHERE ve.attempted_at >= :startAt AND ve.attempted_at < :endAt) AS total_count,
+                       COUNT(COALESCE(pr.corrected_plate, ve.plate_no, pr.recognized_plate))
+                           FILTER (WHERE ve.attempted_at >= :startAt AND ve.attempted_at < :endAt
                            AND ve.judgment = 'FULFILLED') AS fulfilled_count,
-                       COUNT(*) FILTER (WHERE ve.attempted_at >= :startAt AND ve.attempted_at < :endAt
+                       COUNT(COALESCE(pr.corrected_plate, ve.plate_no, pr.recognized_plate))
+                           FILTER (WHERE ve.attempted_at >= :startAt AND ve.attempted_at < :endAt
                            AND ve.judgment = 'UNFULFILLED') AS unfulfilled_count,
-                       COUNT(*) FILTER (WHERE ve.attempted_at >= :startAt AND ve.attempted_at < :endAt
+                       COUNT(COALESCE(pr.corrected_plate, ve.plate_no, pr.recognized_plate))
+                           FILTER (WHERE ve.attempted_at >= :startAt AND ve.attempted_at < :endAt
                            AND ve.judgment = 'NEEDS_CHECK') AS needs_check_count,
                        COUNT(*) FILTER (WHERE ve.violation_detected_at >= :startAt
                            AND ve.violation_detected_at < :endAt) AS suspected_count,
-                       COUNT(*) FILTER (WHERE ve.attempted_at >= :startAt AND ve.attempted_at < :endAt
+                       COUNT(COALESCE(pr.corrected_plate, ve.plate_no, pr.recognized_plate))
+                           FILTER (WHERE ve.attempted_at >= :startAt AND ve.attempted_at < :endAt
                            AND ve.entry_result = 'WAITING') AS waiting_count
                 FROM vehicle_entry ve
-                """ + VisitRepository.RECOGNIZED_PLATE_JOIN + """
+                """ + VisitRepository.RECOGNITION_JOIN + """
                 WHERE (ve.attempted_at >= :startAt AND ve.attempted_at < :endAt
                     OR ve.violation_detected_at >= :startAt AND ve.violation_detected_at < :endAt)
                 """);
@@ -171,7 +177,7 @@ public class HubDashboardRepository {
                        CASE WHEN ve.violation_type = 'NO_RECORD' THEN 'UNFULFILLED' ELSE 'NEEDS_CHECK' END AS judgment,
                        ve.review_status
                 FROM vehicle_entry ve
-                """ + VisitRepository.RECOGNIZED_PLATE_JOIN + """
+                """ + VisitRepository.RECOGNITION_JOIN + """
                 LEFT JOIN vehicle v ON v.vehicle_id = ve.vehicle_id
                 LEFT JOIN disinfection di ON di.entry_id = ve.entry_id
                 WHERE ve.violation_type IS NOT NULL
@@ -213,7 +219,7 @@ public class HubDashboardRepository {
                 SELECT (ve.violation_detected_at AT TIME ZONE 'Asia/Seoul')::DATE AS day_date,
                        COUNT(*) AS cnt
                 FROM vehicle_entry ve
-                """ + VisitRepository.RECOGNIZED_PLATE_JOIN + """
+                """ + VisitRepository.RECOGNITION_JOIN + """
                 WHERE ve.violation_type IS NOT NULL
                   AND ve.violation_detected_at >= :startAt
                   AND ve.violation_detected_at < :endAt

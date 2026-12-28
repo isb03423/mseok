@@ -16,7 +16,6 @@ import org.springframework.http.HttpStatus;
 import com.mobility.mseok.domain.control.dto.AdminVehicleGpsTracksResponse;
 import com.mobility.mseok.domain.control.dto.ViolationActionCreateRequest;
 import com.mobility.mseok.domain.control.repository.AdminGpsRepository;
-import com.mobility.mseok.domain.control.repository.AdminVehicleRepository;
 import com.mobility.mseok.domain.control.repository.ViolationRepository;
 import com.mobility.mseok.domain.control.support.ControlClock;
 import com.mobility.mseok.global.exception.BusinessException;
@@ -51,7 +50,7 @@ class ControlServiceUnitTest {
     }
 
     @Test
-    void gpsDistanceCalculationAndHoursValidation() {
+    void gpsDistanceCalculation() {
         OffsetDateTime t1 = OffsetDateTime.parse("2026-12-11T09:00:00+09:00");
         OffsetDateTime t2 = OffsetDateTime.parse("2026-12-11T09:10:00+09:00");
         double km = AdminGpsService.calculateTotalDistanceKm(List.of(
@@ -64,13 +63,6 @@ class ControlServiceUnitTest {
                 new AdminVehicleGpsTracksResponse.Coordinate(
                         new BigDecimal("37.000000"), new BigDecimal("127.000000"), t2.plusHours(2), null, 2L, true)));
         assertThat(km).isBetween(9.5, 10.5);
-
-        AdminGpsService gpsService = new AdminGpsService(
-                mock(AdminGpsRepository.class), mock(AdminVehicleRepository.class), new ControlClock());
-        assertThatThrownBy(() -> gpsService.getRealtimeVehicleDetail(1L, 0))
-                .isInstanceOf(BusinessException.class);
-        assertThatThrownBy(() -> gpsService.getRealtimeVehicleDetail(1L, 100))
-                .isInstanceOf(BusinessException.class);
     }
 
     @Test

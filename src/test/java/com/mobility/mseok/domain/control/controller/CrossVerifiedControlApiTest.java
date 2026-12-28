@@ -35,11 +35,13 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import com.mobility.mseok.domain.auth.controller.LivestockManagerController;
 import com.mobility.mseok.domain.auth.entity.UserAccount;
 import com.mobility.mseok.domain.auth.repository.UserAccountRepository;
+import com.mobility.mseok.domain.auth.service.LivestockManagerService;
 import com.mobility.mseok.domain.control.dto.AdminDashboardResponse;
-import com.mobility.mseok.domain.control.dto.AdminGpsRealtimeResponse;
 import com.mobility.mseok.domain.control.repository.NotificationRepository;
 import com.mobility.mseok.domain.control.repository.NotificationRepository.NotificationTarget;
 import com.mobility.mseok.domain.control.repository.ViolationRepository;
@@ -50,7 +52,6 @@ import com.mobility.mseok.domain.control.service.AdminCertificateService;
 import com.mobility.mseok.domain.control.service.AdminFacilityService;
 import com.mobility.mseok.domain.control.service.AdminGpsService;
 import com.mobility.mseok.domain.control.service.AdminVehicleService;
-import com.mobility.mseok.domain.control.service.GpsRealtimeStream;
 import com.mobility.mseok.domain.control.service.HubDashboardService;
 import com.mobility.mseok.domain.control.service.NotificationService;
 import com.mobility.mseok.domain.control.service.NotificationSseService;
@@ -58,12 +59,12 @@ import com.mobility.mseok.domain.control.service.ViolationService;
 import com.mobility.mseok.domain.control.service.VisitService;
 import com.mobility.mseok.domain.control.support.ControlClock;
 import com.mobility.mseok.domain.control.support.ControlSupport.TimeRange;
+import com.mobility.mseok.domain.control.support.NotificationAudience;
 import com.mobility.mseok.domain.facility.entity.Facility;
 import com.mobility.mseok.domain.facility.enums.FacilityType;
 import com.mobility.mseok.global.exception.BusinessException;
 import com.mobility.mseok.global.exception.ErrorCode;
 import com.mobility.mseok.global.exception.GlobalExceptionHandler;
-import com.mobility.mseok.global.response.PageInfo;
 import com.mobility.mseok.global.security.FacilityAccess;
 import com.mobility.mseok.global.security.JwtTokenProvider;
 import com.mobility.mseok.global.security.SecurityConfig;
@@ -73,7 +74,7 @@ import com.mobility.mseok.global.security.UserRole;
 @WebMvcTest(controllers = {AdminAnalyticsController.class, AdminCertificateController.class,
         AdminFacilityController.class, AdminGpsController.class, AdminVehicleController.class,
         AdminVisitController.class, HubControlController.class, NotificationController.class,
-        ViolationController.class})
+        ViolationController.class, LivestockManagerController.class})
 @Import({SecurityConfig.class, JwtTokenProvider.class, SecurityExceptionHandler.class, GlobalExceptionHandler.class,
         FacilityAccess.class, ControlClock.class, ViolationService.class, NotificationService.class,
         VisitService.class})
@@ -96,6 +97,9 @@ class CrossVerifiedControlApiTest {
     private UserAccountRepository accounts;
 
     @MockitoBean
+    private LivestockManagerService livestockManagers;
+
+    @MockitoBean
     private AdminAnalyticsService analytics;
 
     @MockitoBean
@@ -106,9 +110,6 @@ class CrossVerifiedControlApiTest {
 
     @MockitoBean
     private AdminGpsService gps;
-
-    @MockitoBean
-    private GpsRealtimeStream gpsStream;
 
     @MockitoBean
     private AdminVehicleService vehicles;
@@ -135,8 +136,6 @@ class CrossVerifiedControlApiTest {
             ADM-03, GET, /api/admin/vehicles/1, ADMIN
             ADM-04, GET, /api/admin/vehicles/1/visits, ADMIN
             ADM-05, GET, /api/admin/visits, CONTROL_ADMIN
-            ADM-06, GET, /api/admin/gps/realtime, CONTROL_ADMIN
-            ADM-07, GET, /api/admin/gps/realtime/1, CONTROL_ADMIN
             ADM-08, GET, /api/admin/vehicles/1/gps-tracks, CONTROL_ADMIN
             ADM-09, GET, /api/admin/facilities, CONTROL_ADMIN
             ADM-12, GET, /api/admin/disinfection-certificates/1, CONTROL_ADMIN
@@ -167,6 +166,39 @@ class CrossVerifiedControlApiTest {
         verifyNoInteractions(accounts);
     }
 
+    @ParameterizedTest(name = "LIVESTOCK_ADMIN {0} {1} 거절")
+    @CsvSource(textBlock = """
+            GET, /api/hub/dashboard
+            GET, /api/admin/dashboard
+            GET, /api/admin/livestock-managers
+            GET, /api/admin/livestock-managers/facilities
+            GET, /api/biosecurity-violations
+            """)
+    void rejectsLivestockAdministrator(String method, String path) throws Exception {
+        mvc.perform(route(method, path).header(HttpHeaders.AUTHORIZATION, bearer(UserRole.LIVESTOCK_ADMIN)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        verifyNoInteractions(accounts, livestockManagers);
+    }
+
+    @Test
+    @DisplayName("축산관계시설 관리자 등록은 201, 다른 역할의 등록·변경은 403")
+    void restrictsLivestockManagerWrites() throws Exception {
+        authenticate(UserRole.CONTROL_ADMIN, true);
+        String create = """
+                {"userName":"테스트 관리자","phone":"01000009201","facilityId":9}
+                """;
+        mvc.perform(post("/api/admin/livestock-managers").contentType(MediaType.APPLICATION_JSON).content(create)
+                .header(HttpHeaders.AUTHORIZATION, bearer(UserRole.CONTROL_ADMIN)))
+                .andExpect(status().isCreated());
+        mvc.perform(post("/api/admin/livestock-managers").contentType(MediaType.APPLICATION_JSON).content(create)
+                .header(HttpHeaders.AUTHORIZATION, bearer(UserRole.HUB_ADMIN)))
+                .andExpect(status().isForbidden());
+        mvc.perform(patch("/api/admin/livestock-managers/1").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"active\":false}").header(HttpHeaders.AUTHORIZATION, bearer(UserRole.LIVESTOCK_ADMIN)))
+                .andExpect(status().isForbidden());
+    }
+
     @Test
     @DisplayName("ADM-01 통합관제 대시보드의 기본 조회 기간과 지표")
     void bindsDashboardDefaults() throws Exception {
@@ -191,20 +223,6 @@ class CrossVerifiedControlApiTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
         verifyNoInteractions(analytics);
-    }
-
-    @Test
-    @DisplayName("ADM-06 GPS 다중 상태 필터와 페이지 크기 전달")
-    void bindsGpsFilters() throws Exception {
-        authenticate(UserRole.CONTROL_ADMIN, true);
-        when(gps.getRealtimeGps(List.of("DRIVING", "STOPPED"), null, "충남", 1, 10))
-                .thenReturn(new AdminGpsRealtimeResponse(null, List.of(), List.of(), PageInfo.of(1, 10, 12)));
-
-        mvc.perform(get("/api/admin/gps/realtime")
-                .header(HttpHeaders.AUTHORIZATION, bearer(UserRole.CONTROL_ADMIN))
-                .param("statuses", "DRIVING", "STOPPED").param("region", "충남").param("page", "1").param("size", "10"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.pageInfo.totalPages").value(2));
     }
 
     @Test
@@ -350,6 +368,43 @@ class CrossVerifiedControlApiTest {
         verifyNoMoreInteractions(notifications);
     }
 
+    @Test
+    @DisplayName("COM-04·05 축산관계시설 관리자는 담당 시설 범위로 알림 API 4개를 사용")
+    void allowsLivestockAdministratorNotificationsInOwnFacility() throws Exception {
+        authenticate(UserRole.LIVESTOCK_ADMIN, true);
+        String token = bearer(UserRole.LIVESTOCK_ADMIN);
+        when(notificationSseService.subscribe(any(), any())).thenReturn(new SseEmitter());
+        when(notifications.findNotificationTarget(1L)).thenReturn(
+                Optional.of(new NotificationTarget(1L, FACILITY_ID, NotificationAudience.FACILITY)));
+        when(notifications.findNotificationTarget(2L)).thenReturn(
+                Optional.of(new NotificationTarget(2L, FACILITY_ID, NotificationAudience.CONTROL)));
+
+        mvc.perform(get("/api/notifications").header(HttpHeaders.AUTHORIZATION, token)).andExpect(status().isOk());
+        mvc.perform(get("/api/notifications/stream").header(HttpHeaders.AUTHORIZATION, token))
+                .andExpect(status().isOk());
+        mvc.perform(patch("/api/notifications/1/read").header(HttpHeaders.AUTHORIZATION, token))
+                .andExpect(status().isNoContent());
+        mvc.perform(patch("/api/notifications/2/read").header(HttpHeaders.AUTHORIZATION, token))
+                .andExpect(status().isForbidden());
+        mvc.perform(patch("/api/notifications/read-all").header(HttpHeaders.AUTHORIZATION, token))
+                .andExpect(status().isNoContent());
+
+        verify(notifications).countNotifications(USER_ID, FACILITY_ID, "ALL", false);
+        verify(notificationSseService).subscribe(new FacilityAccess.Scope(USER_ID, FACILITY_ID), null);
+        verify(notifications).markAllAsReadInScope(eq(USER_ID), eq(FACILITY_ID), any(OffsetDateTime.class));
+    }
+
+    @Test
+    @DisplayName("COM-04 등록이 해제된 축산관계시설 관리자는 기존 토큰으로 알림을 조회·구독할 수 없음")
+    void rejectsDeactivatedLivestockAdministratorNotifications() throws Exception {
+        authenticate(UserRole.LIVESTOCK_ADMIN, false);
+        for (String path : List.of("/api/notifications", "/api/notifications/stream")) {
+            mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, bearer(UserRole.LIVESTOCK_ADMIN)))
+                    .andExpect(status().isForbidden());
+        }
+        verifyNoInteractions(notifications, notificationSseService);
+    }
+
     private MockHttpServletRequestBuilder route(String method, String path) {
         MockHttpServletRequestBuilder builder = request(HttpMethod.valueOf(method), path);
         if ("POST".equals(method)) {
@@ -367,10 +422,11 @@ class CrossVerifiedControlApiTest {
         when(account.getUserId()).thenReturn(USER_ID);
         when(account.getRole()).thenReturn(role);
         when(account.isActive()).thenReturn(active);
-        if (role == UserRole.HUB_ADMIN) {
+        if (role == UserRole.HUB_ADMIN || role == UserRole.LIVESTOCK_ADMIN) {
             Facility facility = mock(Facility.class);
             when(facility.getFacilityId()).thenReturn(FACILITY_ID);
-            when(facility.getFacilityType()).thenReturn(FacilityType.DISINFECTION_HUB);
+            when(facility.getFacilityType()).thenReturn(
+                    role == UserRole.HUB_ADMIN ? FacilityType.DISINFECTION_HUB : FacilityType.LIVESTOCK_FACILITY);
             when(facility.isActive()).thenReturn(true);
             when(account.getFacility()).thenReturn(facility);
         }

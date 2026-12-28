@@ -43,10 +43,12 @@ public class AdminCertificateRepository {
                        d.valid_until,
                        d.disinfection_note,
                        d.route_from,
-                       d.route_to,
-                       CASE WHEN d.valid_until > :now THEN 'VALID' ELSE 'EXPIRED' END AS status
+                       dest.facility_name AS route_to,
+                       CASE WHEN d.used_at IS NOT NULL THEN 'USED'
+                            WHEN d.valid_until > :now THEN 'VALID' ELSE 'EXPIRED' END AS status
                 FROM disinfection d
                 JOIN facility f ON f.facility_id = d.facility_id
+                LEFT JOIN facility dest ON dest.facility_id = d.destination_facility_id
                 LEFT JOIN vehicle v ON v.vehicle_id = d.vehicle_id
                 LEFT JOIN user_account u ON u.user_id = v.owner_user_id
                 WHERE d.disinfection_id = :certificateId

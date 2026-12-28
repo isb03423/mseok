@@ -28,8 +28,13 @@ public class FacilityAccess {
         if (account.getRole() == UserRole.CONTROL_ADMIN) {
             return new Scope(account.getUserId(), null);
         }
-        if (account.getRole() == UserRole.HUB_ADMIN && account.getFacility() != null
-                && account.getFacility().getFacilityType() == FacilityType.DISINFECTION_HUB
+        FacilityType requiredType = switch (account.getRole()) {
+            case HUB_ADMIN -> FacilityType.DISINFECTION_HUB;
+            case LIVESTOCK_ADMIN -> FacilityType.LIVESTOCK_FACILITY;
+            default -> null;
+        };
+        if (requiredType != null && account.getFacility() != null
+                && account.getFacility().getFacilityType() == requiredType
                 && account.getFacility().isActive()) {
             return new Scope(account.getUserId(), account.getFacility().getFacilityId());
         }

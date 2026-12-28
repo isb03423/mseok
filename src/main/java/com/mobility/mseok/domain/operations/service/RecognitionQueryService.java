@@ -109,15 +109,19 @@ public class RecognitionQueryService {
                     coalesce(d.driver_name, u.user_name) AS driver_name,
                     coalesce(d.driver_phone, u.phone) AS driver_phone,
                     coalesce(d.route_from, plan.route_from) AS "routeFrom",
-                    coalesce(d.route_to, plan.route_to) AS "routeTo",
+                    dest.facility_name AS "routeTo", dest.facility_id AS "destinationFacilityId",
                     e.entry_id AS "visitId", d.disinfection_id AS "certificateId"
                 """ + JOINS + """
                 LEFT JOIN LATERAL (
-                    SELECT route_from, route_to FROM driver_travel_plan tp
-                    WHERE tp.vehicle_id = e.vehicle_id AND tp.started_at <= e.attempted_at
-                        AND (tp.ended_at IS NULL OR tp.ended_at > e.attempted_at)
-                    ORDER BY tp.started_at DESC LIMIT 1
+                    SELECT route_from, destination_facility_id FROM driver_travel_plan tp
+                    WHERE tp.vehicle_id = e.vehicle_id
+                        AND (tp.departure_entry_id = e.entry_id OR (tp.started_at <= e.attempted_at
+                            AND (tp.ended_at IS NULL OR tp.ended_at > e.attempted_at)))
+                    ORDER BY (tp.departure_entry_id IS NOT DISTINCT FROM e.entry_id) DESC,
+                        tp.started_at DESC, tp.plan_id DESC LIMIT 1
                 ) plan ON TRUE
+                LEFT JOIN facility dest ON dest.facility_id = CASE WHEN d.disinfection_id IS NOT NULL
+                    THEN d.destination_facility_id ELSE plan.destination_facility_id END
                 WHERE r.recognition_id = :id AND r.facility_id = coalesce(:facility, r.facility_id)
                 """, params);
         CertificateService.maskDriver(result);

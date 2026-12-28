@@ -18,6 +18,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import com.mobility.mseok.domain.control.dto.GpsTrackIngestRequest;
 import com.mobility.mseok.domain.control.dto.GpsTrackIngestResponse;
+import com.mobility.mseok.domain.vehicle.dto.NextDestinationRequest;
+import com.mobility.mseok.domain.vehicle.dto.TravelFacilitiesResponse;
 import com.mobility.mseok.domain.vehicle.dto.TravelPlanRequest;
 import com.mobility.mseok.domain.vehicle.dto.TravelPlanResponse;
 import com.mobility.mseok.domain.vehicle.service.DriverTravelPlanService;
@@ -61,11 +63,26 @@ public class DriverTravelPlanController {
         return ApiResponse.success(service.current(JwtTokenProvider.extractUserId(jwt), vehicleId));
     }
 
-    @Operation(summary = "운행 시작 (출발지·목적지 입력은 선택)")
+    @Operation(summary = "운행 출발지(거점소독시설)·도착지(축산관계시설) 선택 목록")
+    @GetMapping("/travel-facilities")
+    public ApiResponse<TravelFacilitiesResponse> facilities() {
+        return ApiResponse.success(service.facilities());
+    }
+
+    @Operation(summary = "운행 시작 (출발지·도착지 시설 선택 필수)")
     @PostMapping("/vehicles/{vehicleId}/travel-plan")
     public ApiResponse<TravelPlanResponse> start(@AuthenticationPrincipal Jwt jwt, @PathVariable long vehicleId,
-            @Valid @RequestBody(required = false) TravelPlanRequest request) {
+            @Valid @RequestBody TravelPlanRequest request) {
         return ApiResponse.success(service.start(JwtTokenProvider.extractUserId(jwt), vehicleId, request));
+    }
+
+    @Operation(summary = "진입 승인 후 다음 운행 도착지 선택", description = "본인 차량이 목적지에 진입해 필증을 사용한 경우에만"
+            + " 이전 운행을 종료하고 해당 시설에서 다음 운행을 시작합니다. 이미 변경된 운행은 409를 반환합니다.")
+    @PostMapping("/vehicles/{vehicleId}/travel-plan/{planId}/next")
+    public ApiResponse<TravelPlanResponse> next(@AuthenticationPrincipal Jwt jwt, @PathVariable long vehicleId,
+            @PathVariable long planId, @Valid @RequestBody NextDestinationRequest request) {
+        return ApiResponse.success(service.startNext(JwtTokenProvider.extractUserId(jwt), vehicleId, planId,
+                request.destinationFacilityId()));
     }
 
     @Operation(summary = "운행 중인 본인 차량의 브라우저 GPS 위치 등록")

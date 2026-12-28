@@ -282,6 +282,8 @@ public class AdminAnalyticsService {
         Map<String, String> map = new LinkedHashMap<>();
         map.put("NO_RECORD", "소독 이력 없음");
         map.put("UNREGISTERED", "미등록 차량");
+        map.put("NO_REDISINFECT_AFTER_RISK", "위험지역 방문 후 재소독 미확인");
+        map.put("RECOGNITION_FAIL", "번호판 인식 실패");
         return map;
     }
 }

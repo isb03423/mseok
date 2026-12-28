@@ -19,6 +19,9 @@ public record EntryJudgment(String judgment, String reason, String gateCommand, 
         if (last == null) {
             return new EntryJudgment("UNFULFILLED", "NO_RECORD", "HOLD", null, null);
         }
+        if (last.used()) {
+            return new EntryJudgment("UNFULFILLED", "CERTIFICATE_USED", "HOLD", last.id(), null);
+        }
         if (!last.validUntil().isAfter(attempt)) {
             return new EntryJudgment("UNFULFILLED", "EXPIRED", "HOLD", last.id(), null);
         }
@@ -30,6 +33,6 @@ public record EntryJudgment(String judgment, String reason, String gateCommand, 
         return new EntryJudgment("NEEDS_CHECK", reason, "HOLD", disinfectionId, riskEntryId);
     }
 
-    record Disinfection(long id, OffsetDateTime completedAt, OffsetDateTime validUntil) {
+    record Disinfection(long id, OffsetDateTime completedAt, OffsetDateTime validUntil, boolean used) {
     }
 }

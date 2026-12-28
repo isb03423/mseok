@@ -25,7 +25,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 /**
- * 사용자 계정(정부 관리자, 거점소독시설 관리자, 본인인증 운전자).
+ * 사용자 계정(정부 관리자, 거점소독시설 관리자, 축산관계시설 관리자, 본인인증 운전자).
  */
 @Getter
 @Entity
@@ -102,6 +102,12 @@ public class UserAccount extends BaseEntity {
         this.role = role;
         this.facility = facility;
         this.organizationName = organizationName;
+    }
+
+    public void changeLivestockAssignment(Facility facility, boolean active) {
+        this.facility = facility;
+        this.organizationName = facility.getFacilityName();
+        this.active = active;
     }
 
     public void updateUserName(String userName) {

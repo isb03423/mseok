@@ -65,13 +65,16 @@ public final class OperationRequests {
             @Size(max = 255) String visitPurpose, @NotBlank @Size(max = 255) String reason) {
     }
 
+    public record ArrivalDecision(@NotNull ManualDecision decision, @Size(max = 255) String reason) {
+    }
+
     public record Completion(@NotNull OffsetDateTime completedAt,
             @Size(max = 20) String plateNumber,
             @Size(max = 50) String driverName,
             @Size(max = 20) String driverPhone,
             @Size(max = 100) String vehicleType,
             @Size(max = 100) String routeFrom,
-            @Size(max = 100) String routeTo,
+            @Positive Long destinationFacilityId,
             @Size(max = 255) String disinfectionNote,
             @Size(max = 50) @Pattern(regexp = DISINFECTION_ZONE_PATTERN) String disinfectionZoneType,
             @Size(max = 50) String regionName,

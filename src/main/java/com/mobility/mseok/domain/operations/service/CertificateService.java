@@ -37,18 +37,29 @@ public class CertificateService {
             coalesce(d.vehicle_type, v.vehicle_type) AS "vehicleType", f.facility_name AS "facilityName", f.region,
             d.completed_at AS "completedAt", d.valid_until AS "validUntil", d.disinfection_note AS "disinfectionNote",
             d.disinfection_zone_type AS "disinfectionZoneType", d.region_name AS "regionName",
-            CASE WHEN d.valid_until > :now THEN 'VALID' ELSE 'EXPIRED' END AS status
+            CASE WHEN d.used_at IS NOT NULL THEN 'USED'
+                 WHEN d.valid_until > :now THEN 'VALID' ELSE 'EXPIRED' END AS status
             """;
 
     private static final String ISSUED_DETAIL_FIELDS = """
             coalesce(d.driver_name, u.user_name) AS driver_name,
             coalesce(d.driver_phone, u.phone) AS driver_phone,
-            d.route_from AS "routeFrom", d.route_to AS "routeTo"
+            d.route_from AS "routeFrom", d.destination_facility_id AS "destinationFacilityId",
+            dest.facility_name AS "routeTo"
             """;
 
     private final OperationRepository db;
     private final VisitCommandService visits;
     private final Clock clock;
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> destinations() {
+        return db.list("""
+                SELECT facility_id AS "facilityId", facility_name AS "facilityName", region, address
+                FROM facility WHERE facility_type = 'LIVESTOCK_FACILITY' AND is_active
+                ORDER BY facility_name, facility_id
+                """, Map.of());
+    }
 
     @Transactional
     public Map<String, Object> complete(Scope actor, long visitId, Completion request) {
@@ -71,7 +82,7 @@ public class CertificateService {
         String requestedDriverPhone = trimToNull(request.driverPhone());
         String requestedVehicleType = trimToNull(request.vehicleType());
         String requestedRouteFrom = trimToNull(request.routeFrom());
-        String requestedRouteTo = trimToNull(request.routeTo());
+        Long requestedDestination = request.destinationFacilityId();
         String requestedNote = trimToNull(request.disinfectionNote());
         String requestedZoneType = trimToNull(request.disinfectionZoneType());
         String requestedRegionName = trimToNull(request.regionName());
@@ -80,7 +91,7 @@ public class CertificateService {
             throw new BusinessException(ErrorCode.INVALID_INPUT, "기타 소독지역을 선택한 경우에만 지역명을 입력할 수 있습니다.");
         }
         List<Map<String, Object>> savedRows = db.list("""
-                SELECT disinfection_id, plate_no, completed_at, disinfection_note, route_from, route_to,
+                SELECT disinfection_id, plate_no, completed_at, disinfection_note, route_from, destination_facility_id,
                     driver_name, driver_phone, vehicle_type, completion_key, disinfection_zone_type, region_name
                 FROM disinfection WHERE entry_id = :id
                 """, Map.of("id", visitId));
@@ -96,7 +107,8 @@ public class CertificateService {
                     || !Objects.equals(requestedZoneType, saved.get("disinfection_zone_type"))
                     || !Objects.equals(requestedRegionName, saved.get("region_name"))
                     || !Objects.equals(valueOr(requestedRouteFrom, plan.from()), saved.get("route_from"))
-                    || !Objects.equals(valueOr(requestedRouteTo, plan.to()), saved.get("route_to"))
+                    || !Objects.equals(requestedDestination != null ? requestedDestination : plan.destinationFacilityId(),
+                            saved.get("destination_facility_id"))
                     || !Objects.equals(valueOr(requestedDriverName, defaults.driverName()), saved.get("driver_name"))
                     || !Objects.equals(valueOr(requestedDriverPhone, defaults.driverPhone()),
                             saved.get("driver_phone"))
@@ -120,6 +132,13 @@ public class CertificateService {
         }
 
         PlannedRoute plan = visits.plannedRouteAtVisit(visitId);
+        Long destination = requestedDestination != null ? requestedDestination : plan.destinationFacilityId();
+        if (destination == null || db.optional("""
+                SELECT facility_id FROM facility WHERE facility_id = :id
+                    AND facility_type = 'LIVESTOCK_FACILITY' AND is_active FOR SHARE
+                """, Map.of("id", destination), (rs, i) -> rs.getLong(1)) == null) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT, "운영 중인 축산관계시설을 도착지로 선택해 주세요.");
+        }
         VehicleDefaults defaults = vehicleDefaults((Long) entry.get("vehicle_id"));
         String number = nextCertificateNumber(facility, now);
         Map<String, Object> params = new HashMap<>();
@@ -140,12 +159,12 @@ public class CertificateService {
         params.put("zoneType", requestedZoneType);
         params.put("regionName", requestedRegionName);
         params.put("from", valueOr(requestedRouteFrom, plan.from()));
-        params.put("to", valueOr(requestedRouteTo, plan.to()));
+        params.put("to", destination);
         Long id = db.optional(
                 """
                         INSERT INTO disinfection (entry_id, completion_key, vehicle_id, plate_no, facility_id,
                             completed_at, valid_until, disinfection_note, certificate_no, certificate_at,
-                            driver_name, driver_phone, route_from, route_to, confirmed_by, vehicle_type,
+                            driver_name, driver_phone, route_from, destination_facility_id, confirmed_by, vehicle_type,
                             disinfection_zone_type, region_name)
                         VALUES (:entryId, :completionKey, :vehicle, :plate, :facility, :completed, :valid, :note,
                             :number, :now, :driverName, :driverPhone, :from, :to, :actor, :type,
@@ -182,6 +201,7 @@ public class CertificateService {
         // 담당 시설 발급 필증뿐 아니라 담당 시설 출입 판정에 연결된 타 시설 필증도 미리보기를 허용한다.
         Map<String, Object> result = db.one("SELECT " + DETAIL_COLUMNS + ", " + ISSUED_DETAIL_FIELDS + """
                 FROM disinfection d JOIN facility f USING (facility_id) LEFT JOIN vehicle v USING (vehicle_id)
+                LEFT JOIN facility dest ON dest.facility_id = d.destination_facility_id
                 LEFT JOIN user_account u ON u.user_id = v.owner_user_id
                 WHERE d.disinfection_id = :id
                     AND (d.facility_id = coalesce(:facility, d.facility_id)
@@ -255,6 +275,7 @@ public class CertificateService {
     public Map<String, Object> driverDetail(long driver, long id) {
         Map<String, Object> result = db.one("SELECT " + DETAIL_COLUMNS + ", " + ISSUED_DETAIL_FIELDS + """
                 FROM disinfection d JOIN vehicle v USING (vehicle_id) JOIN facility f ON f.facility_id = d.facility_id
+                LEFT JOIN facility dest ON dest.facility_id = d.destination_facility_id
                 LEFT JOIN user_account u ON u.user_id = v.owner_user_id
                 WHERE v.owner_user_id = :driver AND d.certificate_no IS NOT NULL AND d.disinfection_id = :id
                 """,
@@ -279,10 +300,12 @@ public class CertificateService {
 
     private Map<String, Object> issuance(long id) {
         Map<String, Object> result = db.one("""
-                SELECT disinfection_id AS "disinfectionId", disinfection_id AS "certificateId",
+                SELECT d.disinfection_id AS "disinfectionId", d.disinfection_id AS "certificateId",
                     certificate_no AS "certificateNo", completed_at AS "completedAt", valid_until AS "validUntil",
-                    disinfection_zone_type AS "disinfectionZoneType", region_name AS "regionName"
-                FROM disinfection WHERE disinfection_id = :id
+                    d.destination_facility_id AS "destinationFacilityId", dest.facility_name AS "routeTo",
+                    d.disinfection_zone_type AS "disinfectionZoneType", d.region_name AS "regionName"
+                FROM disinfection d LEFT JOIN facility dest ON dest.facility_id = d.destination_facility_id
+                WHERE d.disinfection_id = :id
                 """, Map.of("id", id));
         result.put("qrPayload", result.get("certificateNo"));
         return result;

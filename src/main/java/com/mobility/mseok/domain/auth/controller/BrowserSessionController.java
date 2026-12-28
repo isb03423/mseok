@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.mobility.mseok.domain.auth.dto.AdminLoginRequest;
 import com.mobility.mseok.domain.auth.service.AuthService;
 import com.mobility.mseok.domain.auth.service.DriverIdentityAuthService;
+import com.mobility.mseok.domain.auth.service.LivestockIdentityAuthService;
 import com.mobility.mseok.global.exception.BusinessException;
 import com.mobility.mseok.global.exception.ErrorCode;
 import com.mobility.mseok.global.response.ApiResponse;
@@ -43,6 +44,7 @@ public class BrowserSessionController {
 
     private final AuthService authService;
     private final DriverIdentityAuthService driverIdentityAuthService;
+    private final LivestockIdentityAuthService livestockIdentityAuthService;
 
     @Operation(summary = "관리자 로그인(AUTH-01)")
     @PostMapping("/admin-login")
@@ -58,6 +60,14 @@ public class BrowserSessionController {
             @Valid @RequestBody BrowserIdentityRequest request) {
         // 브라우저는 요청 단계에서 발급받은 ID로 포트원 인증과 서버 검증을 모두 진행한다.
         var result = driverIdentityAuthService.verifyIdentityRequest(request.authRequestId());
+        return tokenResponse(tabId, result.accessToken(), result.expiresIn(), result.refreshToken());
+    }
+
+    @Operation(summary = "축산관계시설 관리자 본인인증 확인 및 토큰 발급")
+    @PostMapping("/livestock-verify")
+    public ResponseEntity<ApiResponse<BrowserToken>> verifyLivestockManager(@PathVariable UUID tabId,
+            @Valid @RequestBody BrowserIdentityRequest request) {
+        var result = livestockIdentityAuthService.verifyIdentityRequest(request.authRequestId());
         return tokenResponse(tabId, result.accessToken(), result.expiresIn(), result.refreshToken());
     }
 

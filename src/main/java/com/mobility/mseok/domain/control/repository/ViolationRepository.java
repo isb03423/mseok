@@ -28,7 +28,7 @@ public class ViolationRepository {
             String reviewStatus, String plateNumber) {
         MapSqlParameterSource params = new MapSqlParameterSource();
         String where = buildViolationWhere(params, facilityId, timeRange, violationType, reviewStatus, plateNumber);
-        String sql = "SELECT COUNT(*) FROM vehicle_entry ve " + VisitRepository.RECOGNIZED_PLATE_JOIN + where;
+        String sql = "SELECT COUNT(*) FROM vehicle_entry ve " + VisitRepository.RECOGNITION_JOIN + where;
         Long count = jdbc.queryForObject(sql, params, Long.class);
         return count == null ? 0L : count;
     }
@@ -50,7 +50,7 @@ public class ViolationRepository {
                        ve.review_status,
                        ve.review_result
                 FROM vehicle_entry ve
-                """ + VisitRepository.RECOGNIZED_PLATE_JOIN + """
+                """ + VisitRepository.RECOGNITION_JOIN + """
                 LEFT JOIN vehicle v ON v.vehicle_id = ve.vehicle_id
                 LEFT JOIN disinfection di ON di.entry_id = ve.entry_id
                 """ + where + """
@@ -156,8 +156,8 @@ public class ViolationRepository {
         return rows.stream().findFirst();
     }
 
-    public Optional<OffsetDateTime> findLatestIssuedCertificateValidUntil(Long vehicleId, String plateNo,
-            Long facilityId) {
+    public Optional<String> findLatestIssuedCertificateStatus(Long vehicleId, String plateNo,
+            Long facilityId, OffsetDateTime now) {
         if (vehicleId == null && plateNo == null) {
             return Optional.empty();
         }
@@ -180,14 +180,15 @@ public class ViolationRepository {
             params.addValue("scopeFacility", facilityId);
         }
         String sql = """
-                SELECT d.valid_until
+                SELECT CASE WHEN d.used_at IS NOT NULL THEN 'USED'
+                            WHEN d.valid_until > :now THEN 'VALID' ELSE 'EXPIRED' END
                 FROM disinfection d
                 """ + where + """
                  ORDER BY d.certificate_at DESC, d.disinfection_id DESC
                 LIMIT 1
                 """;
-        List<OffsetDateTime> rows = jdbc.query(sql, params, (rs, rowNum) -> ControlSupport.toKst(rs, "valid_until"));
-        return rows.stream().findFirst();
+        params.addValue("now", now);
+        return jdbc.queryForList(sql, params, String.class).stream().findFirst();
     }
 
     public List<ViolationDetailResponse.ActionItem> findActions(long violationId) {

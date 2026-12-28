@@ -109,6 +109,7 @@ class AuthIntegrationTest {
         hubFacility = facilityRepository.save(Facility.builder()
                 .facilityType(FacilityType.DISINFECTION_HUB)
                 .facilityName("홍성 거점소독시설")
+                .address("합성 시설 주소")
                 .region("충남 홍성군")
                 .active(true)
                 .build());
@@ -262,6 +263,8 @@ class AuthIntegrationTest {
                 .andExpect(jsonPath("$.data.loginId").value("hubadmin01"))
                 .andExpect(jsonPath("$.data.role").value("HUB_ADMIN"))
                 .andExpect(jsonPath("$.data.facilityName").value("홍성 거점소독시설"))
+                .andExpect(jsonPath("$.data.facilityAddress").value("합성 시설 주소"))
+                .andExpect(jsonPath("$.data.facilityRegion").value("충남 홍성군"))
                 .andExpect(jsonPath("$.data.facilityId").value(hubFacility.getFacilityId()));
 
         // 4. 토큰 재발급 회전(AUTH-02)
