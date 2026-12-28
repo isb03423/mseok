@@ -38,7 +38,7 @@ def test_mjpeg_sampler_only_submits_a_complete_frame_across_chunks() -> None:
 def test_video_stall_status_uses_playback_idle_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     now = 100.0
     monkeypatch.setattr(live_plate, "monotonic", lambda: now)
-    detection = live_plate.LivePlateDetection(Mock())
+    detection = live_plate.LivePlateDetection(Mock(), CameraStream("http://example.test/video"))
     assert detection.status()["videoStalled"] is True
     detection.processed = (now, b"jpeg")
     assert detection.status()["videoStalled"] is False
@@ -286,8 +286,8 @@ def test_sensor_sse_response_requires_valid_trigger_id(monkeypatch: pytest.Monke
 def test_collection_distance_and_phase(phase: str | None, distance: float, expected: bool) -> None:
     inference = Mock()
     inference.recognize.return_value = {"status": "FAIL"}
-    detection = live_plate.LivePlateDetection(inference)
     camera = CameraStream("http://example.test/video")
+    detection = live_plate.LivePlateDetection(inference, camera)
     detection.update_sensor(live_plate.SensorReading(distance, "a" * 32, phase))
     detection.offer(b"synthetic")
     detection.collect_latest(camera)
@@ -300,8 +300,8 @@ def test_collection_rejects_stale_sensor_and_frames(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(live_plate, "monotonic", lambda: now)
     inference = Mock()
     inference.recognize.return_value = {"status": "FAIL"}
-    detection = live_plate.LivePlateDetection(inference)
     camera = CameraStream("http://example.test/video")
+    detection = live_plate.LivePlateDetection(inference, camera)
     sample = live_plate.SensorReading(0.15, "a" * 32, "COLLECTING")
     detection.offer(b"before-trigger")
     now += 0.1
@@ -341,8 +341,8 @@ def test_slow_ocr_skips_intermediate_frames_and_secures_final_while_busy(monkeyp
     monkeypatch.setattr(live_plate, "fetch_final_frame", fetch_final)
     inference = Mock()
     inference.recognize.side_effect = recognize
-    detection = live_plate.LivePlateDetection(inference)
     camera = CameraStream("http://example.test/video")
+    detection = live_plate.LivePlateDetection(inference, camera)
     first, second = "a" * 32, "b" * 32
     workers = [
         Thread(target=worker, args=(camera,)) for worker in (detection.run_automatic, detection.run_final_capture)
@@ -405,8 +405,8 @@ def test_final_failures_use_existing_votes_or_emit_failure(
     inference.recognize.side_effect = recognize
     fetch = Mock(side_effect=OSError("capture failed")) if failure == "capture" else Mock(return_value=b"final")
     monkeypatch.setattr(live_plate, "fetch_final_frame", fetch)
-    detection = live_plate.LivePlateDetection(inference)
     camera = CameraStream("http://example.test/video")
+    detection = live_plate.LivePlateDetection(inference, camera)
     trigger = "a" * 32
     if has_vote:
         detection.update_sensor(live_plate.SensorReading(0.15, trigger, "COLLECTING"))
@@ -437,7 +437,7 @@ def test_final_failures_use_existing_votes_or_emit_failure(
 
 
 def test_vote_count_precedes_confidence() -> None:
-    cycle = live_plate.RecognitionCycle("a" * 32)
+    cycle = live_plate.RecognitionCycle("a" * 32, 1521)
     for plate, ocr, detection in [("00가0000", 0.6, 0.7), ("00나0000", 0.99, 0.99), ("00가0000", 0.7, 0.8)]:
         cycle.record(
             {"status": "LOW_CONFIDENCE", "plateNumber": plate, "ocrConfidence": ocr, "detectionConfidence": detection}
@@ -459,7 +459,7 @@ def test_final_capture_retries_and_recovers_after_collecting_ocr_error(monkeypat
         {"status": "LOW_CONFIDENCE", "plateNumber": "00나0000", "ocrConfidence": 0.7, "detectionConfidence": 0.9},
     ]
     camera = CameraStream("http://example.test/video")
-    detection = live_plate.LivePlateDetection(inference)
+    detection = live_plate.LivePlateDetection(inference, CameraStream("http://example.test/video"))
     trigger = "a" * 32
     detection.update_sensor(live_plate.SensorReading(0.20, trigger, "COLLECTING"))
     detection.offer(b"ocr-error")
@@ -555,7 +555,7 @@ def test_sensor_stream_reconnects_after_chunked_http_disconnect(monkeypatch: pyt
             sleep(0.01)
         pytest.fail(f"Expected sensor state {expected}")
 
-    detection = live_plate.LivePlateDetection(object())  # type: ignore[arg-type]
+    detection = live_plate.LivePlateDetection(object(), CameraStream("http://example.test/video"))  # type: ignore[arg-type]
     with ThreadingHTTPServer(("127.0.0.1", 0), Sensor) as server:
         http_worker = Thread(target=server.serve_forever, daemon=True)
         http_worker.start()
@@ -617,3 +617,16 @@ def test_detection_skips_old_frames_and_recovers_after_failure(monkeypatch: pyte
         finally:
             release.set()
     assert calls == [b"first", b"newest"]
+
+
+def test_facility_switch_keeps_active_trigger() -> None:
+    camera = CameraStream("http://example.test/video")
+    camera.facility_id = 1521
+    detection = live_plate.LivePlateDetection(Mock(), camera)
+    sample = live_plate.SensorReading(0.20, "a" * 32, "COLLECTING")
+    detection.update_sensor(sample)
+    camera.facility_id = 3585
+    detection.update_sensor(sample)
+    assert detection.cycle and detection.cycle.facility_id == 1521
+    detection.update_sensor(live_plate.SensorReading(0.20, "b" * 32, "COLLECTING"))
+    assert detection.cycle and detection.cycle.facility_id == 3585

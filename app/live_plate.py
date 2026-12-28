@@ -123,6 +123,7 @@ def confidence_rank(result: dict[str, Any]) -> tuple[float, float]:
 @dataclass
 class RecognitionCycle:
     trigger_id: str
+    facility_id: int
     collecting_after: int | None = None
     final_at: datetime | None = None
     last_checked_sequence: int = 0
@@ -171,8 +172,9 @@ def fetch_final_frame(source: str, trigger_id: str) -> bytes:
 
 
 class LivePlateDetection:
-    def __init__(self, inference: PlateInference) -> None:
+    def __init__(self, inference: PlateInference, camera: CameraStream) -> None:
         self.inference = inference
+        self.camera = camera
         self.stop = Event()
         self.ocr_lock = Lock()
         self.frame_sequence = count(1)
@@ -231,7 +233,8 @@ class LivePlateDetection:
         cycle = self.cycle
         if reading is not None and reading.trigger_id is not None and reading.trigger_id not in self.finalized_triggers:
             if cycle is None or cycle.trigger_id != reading.trigger_id:
-                cycle = RecognitionCycle(reading.trigger_id)
+                # 인식 도중 시설을 전환해도 차량 감지가 시작된 시설에 기록한다.
+                cycle = RecognitionCycle(reading.trigger_id, self.camera.facility_id)
                 self.cycle = cycle
             if (
                 reading.phase == "COLLECTING"
@@ -330,20 +333,20 @@ class LivePlateDetection:
         except HTTPException as error:
             LOG.warning("초음파 번호판 인식 연계 실패. HTTP %d", error.status_code)
 
-    def run_storage(self, camera: CameraStream) -> None:
+    def run_storage(self) -> None:
         while not self.stop.is_set():
             try:
                 cycle, result = self.storage_jobs.get(timeout=JOB_WAIT_SECONDS)
             except Empty:
                 continue
-            if self.store_automatic(camera, result):
+            if self.store_automatic(cycle.facility_id, result):
                 cycle.result = result
 
-    def store_automatic(self, camera: CameraStream, result: dict[str, Any]) -> bool:
+    def store_automatic(self, facility_id: int, result: dict[str, Any]) -> bool:
         payload = json.dumps(
             {
-                "facilityId": camera.facility_id,
-                "cameraCode": camera.camera_code,
+                "facilityId": facility_id,
+                "cameraCode": self.camera.camera_code,
                 "detectedAt": result["detectedAt"],
                 "recognitionResult": result["status"],
                 "plateNumber": result["plateNumber"],
@@ -456,7 +459,7 @@ def live_plate_detection(
         yield None
         return
 
-    detection = LivePlateDetection(inference)
+    detection = LivePlateDetection(inference, camera)
     workers = [
         Thread(target=capture_frames, args=(camera, detection.stop), name="camera-capture"),
         Thread(target=detection.run_detection, name="live-plate-detection"),
@@ -471,7 +474,7 @@ def live_plate_detection(
                 ),
                 Thread(target=detection.run_final_capture, args=(camera,), name="ultrasonic-final-capture"),
                 Thread(target=detection.run_automatic, args=(camera,), name="ultrasonic-recognition"),
-                Thread(target=detection.run_storage, args=(camera,), name="ultrasonic-event-storage"),
+                Thread(target=detection.run_storage, name="ultrasonic-event-storage"),
             ]
         )
     camera.on_jpeg = detection.offer

@@ -1,6 +1,7 @@
 param(
     [int]$AiPort = 8090,
-    [switch]$Reload
+    [switch]$Reload,
+    [switch]$NoGui
 )
 
 $ErrorActionPreference = 'Stop'
@@ -18,9 +19,13 @@ Push-Location $aiRoot
 try {
     $env:PLATE_MODELS_ENABLED = '1'
     $aiArgs = @(
-        'run', '--locked', '--extra', 'plate', '--env-file', '.env',
-        'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', "$AiPort", '--no-access-log'
+        'run', '--locked', '--extra', 'plate', '--env-file', '.env'
     )
+    if ($NoGui -or $Reload) {
+        $aiArgs += 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', "$AiPort", '--no-access-log'
+    } else {
+        $aiArgs += 'python', '-m', 'scripts.local_ai', "$AiPort"
+    }
     if ($Reload) {
         $aiArgs += '--reload'
     }
