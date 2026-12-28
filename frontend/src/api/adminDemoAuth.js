@@ -10,7 +10,20 @@ export const ADMIN_ACCOUNT_ROLES = {
   HUB_ADMIN: '거점소독시설 관리자',
 }
 
+export const DEMO_LIVESTOCK_FACILITIES = [
+  { facilityId: 9001, facilityName: '테스트 축산관계시설 1', region: '충청남도' },
+  { facilityId: 9002, facilityName: '테스트 축산관계시설 2', region: '경기도' },
+]
+
 export function createAdminDemoAuth() {
+  // 축산관계시설 관리자는 아이디가 없어 관리자 계정과 따로 보관합니다.
+  const livestockManagers = new Map()
+  const facilityName = (facilityId) => {
+    const facility = DEMO_LIVESTOCK_FACILITIES.find((item) => item.facilityId === facilityId)
+    if (!facility) throw new Error('활성 축산관계시설을 선택해 주세요.')
+    return facility.facilityName
+  }
+
   // 시연 계정을 아이디로 찾을 수 있도록 Map에 저장합니다. 비밀번호 변경은 새로고침하면 초기화됩니다.
   const accounts = new Map([
     [
@@ -31,6 +44,7 @@ export function createAdminDemoAuth() {
         password: ADMIN_DEMO_LOGINS[1].password,
         role: 'HUB_ADMIN',
         organization: '테스트 거점소독시설',
+        facilityRegion: '충청남도 예산군',
         name: '테스트 거점 관리자',
         phone: '01000000001',
       },
@@ -38,8 +52,8 @@ export function createAdminDemoAuth() {
   ])
 
   // 화면에는 계정 정보만 보내고 비밀번호는 시연 데이터 안에서만 비교합니다.
-  function profile({ id, role, organization, name, phone }) {
-    return { id, role, organization, name, phone }
+  function profile({ id, role, organization, name, phone, facilityRegion }) {
+    return { id, role, organization, name, phone, facilityRegion }
   }
 
   // 사용자 목록과 권한 변경은 관리자 역할로 로그인한 시연 계정만 수행합니다.
@@ -50,6 +64,32 @@ export function createAdminDemoAuth() {
   }
 
   return {
+    listLivestockManagers(actorId) {
+      requireAdmin(actorId)
+      return [...livestockManagers.values()].map((manager) => ({ ...manager }))
+    },
+    livestockFacilities(actorId) {
+      requireAdmin(actorId)
+      return DEMO_LIVESTOCK_FACILITIES
+    },
+    createLivestockManager(actorId, { userName, phone, facilityId }) {
+      requireAdmin(actorId)
+      if ([...livestockManagers.values()].some((manager) => manager.phone === phone)) {
+        throw new Error('이미 등록된 휴대전화 번호입니다.')
+      }
+      const manager = { userId: livestockManagers.size + 1, userName, phone, facilityId,
+        facilityName: facilityName(facilityId), active: true }
+      livestockManagers.set(manager.userId, manager)
+      return { ...manager }
+    },
+    updateLivestockManager(actorId, userId, { facilityId, active }) {
+      requireAdmin(actorId)
+      const manager = livestockManagers.get(userId)
+      if (!manager) throw new Error('등록된 관리자를 찾을 수 없습니다.')
+      if (facilityId != null) Object.assign(manager, { facilityName: facilityName(facilityId), facilityId })
+      if (active != null) manager.active = active
+      return { ...manager }
+    },
     listUsers(actorId) {
       requireAdmin(actorId)
       return [...accounts.values()].map(profile)

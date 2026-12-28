@@ -132,6 +132,7 @@ export function openSseStream(
                     await connect(true);
                     return;
                 } catch (refreshError) {
+                    if (closed || signal.aborted) return;
                     closed = true;
                     onAuthError?.(refreshError);
                     return;

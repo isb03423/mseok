@@ -3,7 +3,6 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import * as operations from '../api/operations.js'
-import * as sse from '../api/sse.js'
 import { CONSOLE_MENU_KEY, HUB_MENUS } from '../api/consoleMenus.js'
 import { api } from '../api/client.js';
 import * as feedback from '../utils/feedback.js';
@@ -33,6 +32,11 @@ import { layoutFacilityMarkers } from '../utils/facilityMarkerLayout.js'
 beforeEach(() => {
     vi.stubEnv('VITE_API_MODE', 'api')
     stubKakaoMaps()
+    vi.spyOn(operations, 'loadCertificateDestinations').mockResolvedValue([
+        { facilityId: 101, facilityName: '합성 농가' },
+        { facilityId: 102, facilityName: '합성 목적지' },
+        { facilityId: 103, facilityName: '이전 도착지', address: '충청남도 홍성군 합성로 12' },
+    ])
 })
 afterEach(() => {
     vi.useRealTimers()
@@ -112,7 +116,7 @@ describe('API 연동 화면의 기존 조작', () => {
             if (path === '/admin/vehicles/17/gps-tracks') return { coordinates: [], events: [], summary: {} };
             throw new Error('Unexpected path ' + path);
         });
-        vi.spyOn(operations, 'loadVehicles').mockResolvedValue({ items: [], pageInfo: { totalElements: 0, totalPages: 0 } });
+        vi.spyOn(operations, 'loadRouteVehicles').mockResolvedValue({ items: [], pageInfo: { totalElements: 0, totalPages: 0 } });
         const screen = mount(AdminViolationsView, { global: { stubs: { ConsoleChart: true } } });
         await flushPromises();
         expect(screen.get('#violation-results-title').text()).toContain('전체 9건');
@@ -132,6 +136,9 @@ describe('API 연동 화면의 기존 조작', () => {
         screen.unmount();
         const tracks = mount(AdminVehicleTracksView, { props: { initialTarget: target } });
         await flushPromises();
+        expect(operations.loadRouteVehicles).toHaveBeenCalledWith(expect.objectContaining({
+            plateNumber: target.plate, from: '2026-12-18T00:00:00+09:00', to: '2026-12-18T23:59:59.999999+09:00',
+        }), expect.any(AbortSignal));
         expect(request).toHaveBeenCalledWith('/admin/vehicles/17/gps-tracks', expect.objectContaining({
             from: '2026-12-18T00:00:00+09:00', to: '2026-12-18T23:59:59.999999+09:00',
         }), expect.any(AbortSignal));
@@ -269,7 +276,7 @@ describe('API 연동 화면의 기존 조작', () => {
         expect(notice().classes()).toContain('disinfection-certificate__notice--unconfirmed');
         expect(screen.findAll('tbody tr')[1].get('.vehicle-visits__status').text()).toBe('미확인');
         expect(screen.get('[aria-label="소독필증 상세"]').text()).toContain('TEST-72');
-        expect(screen.get('[aria-label="소독필증 상세"]').text()).toContain('소독지역발생지, 기타 · 합성 소독지역');
+        expect(screen.get('[aria-label="소독필증 상세"]').text()).toContain('소독지역발생지, 기타(합성 소독지역)');
         expect(screen.find('button[aria-label="개인정보 마스킹 해제"]').exists()).toBe(role === 'admin');
         // 같은 차량이라도 선택한 출입 건의 필증이 유효하면 상태 배지가 바뀝니다.
         await screen.findAll('tbody tr')[2].get('td').trigger('click');
@@ -666,7 +673,7 @@ describe('API 연동 화면의 기존 조작', () => {
             expect(toast).not.toHaveBeenCalled();
             expect(button('완료 확인 및 발급')).toBeUndefined();
             expect(post).not.toHaveBeenCalled();
-            await screen.get('[aria-label="도착지"]').setValue('합성 농가');
+            await screen.get('[aria-label="도착지"]').setValue('101');
             await screen.get('[aria-label="소독내용"] input[value="차량 외부 소독"]').setValue(true);
             await button('발급').trigger('click');
             expect(screen.get('[aria-label="성명"]').element.validity.valueMissing).toBe(true);
@@ -677,6 +684,7 @@ describe('API 연동 화면의 기존 조작', () => {
             expect(button('완료 확인 및 발급')).toBeUndefined();
             expect(post).not.toHaveBeenCalled();
             await screen.get('[aria-label="연락처"]').setValue('01012345678');
+            await screen.get('[aria-label="소독지역"] input[value="관리지역"]').setValue(true);
             expect(screen.find('[aria-label="차량 용도"]').exists()).toBe(false);
             expect(screen.get('.hub-plate__paper').text()).toContain('차량 용도—');
             await button('발급').trigger('click');
@@ -687,7 +695,7 @@ describe('API 연동 화면의 기존 조작', () => {
                 driverName: '합성 운전자',
                 driverPhone: '010-1234-5678',
                 routeFrom: '합성 시설',
-                routeTo: '합성 농가',
+                destinationFacilityId: 101,
             }));
             expect(post.mock.calls[1][1]).not.toHaveProperty('vehicleType');
             expect(screen.get('.hub-plate__paper').text()).toContain('TEST-73');
@@ -787,7 +795,7 @@ describe('API 연동 화면의 기존 조작', () => {
             // 승인 저장 성공 후 도착지와 수동 필증 항목을 작성할 수 있고, 다른 번호로 정정하면 입력값을 초기화합니다.
             expect(screen.get('[aria-label="도착지"]').element.value).toBe('');
             expect(screen.get('[aria-label="도착지"]').attributes()).not.toHaveProperty('disabled');
-            await screen.get('[aria-label="도착지"]').setValue('합성 목적지');
+            await screen.get('[aria-label="도착지"]').setValue('102');
             await screen.get('[aria-label="성명"]').setValue('합성 운전자');
             await screen.get('[aria-label="소독내용"] input[value="기타 소독"]').setValue(true);
             await screen.get('[aria-label="기타 소독 내용"]').setValue('합성 소독 내용');
@@ -857,7 +865,7 @@ describe('API 연동 화면의 기존 조작', () => {
                     nextCursor: { since: '2026-12-10T12:00:00+09:00', afterEventId: 12 },
                 };
             }
-            if (path === '/hub/plate-recognitions/12') return { hasVisitDraft: true, visitId: 19, routeFrom: '이전 출발지', routeTo: '이전 도착지' };
+            if (path === '/hub/plate-recognitions/12') return { hasVisitDraft: true, visitId: 19, routeFrom: '이전 출발지', destinationFacilityId: 103, routeTo: '이전 도착지' };
             return { items: [], pageInfo: { totalPages: 1 } };
         });
         let finish;
@@ -868,7 +876,8 @@ describe('API 연동 화면의 기존 조작', () => {
         expect(screen.find('#plate-visit-draft').exists()).toBe(false);
         expect(screen.get('[aria-label="차량 이동 경로"]').text()).toContain('합성 시설');
         expect(screen.get('[aria-label="차량 이동 경로"]').text()).not.toContain('이전 출발지');
-        expect(screen.get('[aria-label="도착지"]').element.value).toBe('이전 도착지');
+        expect(screen.get('[aria-label="도착지"]').element.value).toBe('103');
+        expect(screen.get('[aria-label="도착지"] option[value="103"]').text()).toBe('이전 도착지');
         await screen.findAll('button').find((item) => item.text() === '차량번호 정정').trigger('click');
         await screen.get('[aria-label="차량번호 정정 입력"]').setValue('합성 정정차량');
         await screen.get('#plate-correction-form').trigger('submit');
@@ -892,10 +901,12 @@ describe('API 연동 화면의 기존 조작', () => {
             recognizedAt: '2026-12-10T12:00:00+09:00', recognitionStatus: 'SUCCESS', registered: true,
         };
         let issuedCertificateId;
-        const savedRegion = { disinfectionZoneType: '위험지역, 기타', regionName: '합성 소독지역' };
+        const savedRegion = { disinfectionZoneType: '발생지, 위험지역, 관리지역, 기타', regionName: '경기도 수원시 영통구' };
         vi.spyOn(operations, 'getData').mockImplementation(async (path) => {
             if (path === '/hub/plate-events') return { events: [recognitionEvent] };
-            if (path === '/hub/plate-recognitions/12') return { hasVisitDraft: false, certificateId: issuedCertificateId };
+            if (path === '/hub/plate-recognitions/12') return {
+                hasVisitDraft: false, destinationFacilityId: 103, routeTo: '이전 도착지', certificateId: issuedCertificateId,
+            };
             if (path === '/hub/disinfection-certificates/28') return {
                 certificateNo: 'TEST-28', disinfectionNote: '차량 외부 소독, 기타 소독 (합성 소독 내용)',
                 routeFrom: '합성 시설', routeTo: '합성 목적지', region: '시설 소재지', ...savedRegion,
@@ -908,7 +919,7 @@ describe('API 연동 화면의 기존 조작', () => {
             .mockReturnValueOnce(firstIssue.promise)
             .mockResolvedValueOnce({ certificateId: 28, certificateNo: 'TEST-28', ...savedRegion });
         const screen = mount(HubPlateRecognitionView, {
-            props: { facility: '합성 시설', facilityId: 1 }, attachTo: document.body,
+            props: { facility: '합성 시설', facilityId: 1, facilityAddress: '충청남도 홍성군 홍북읍 합성로 12' }, attachTo: document.body,
         });
         await flushPromises();
         toast.mockClear();
@@ -917,12 +928,15 @@ describe('API 연동 화면의 기존 조작', () => {
         // 실제 모드에서도 기본 선택된 두 항목을 원하는 대로 변경할 수 있습니다.
         expect(screen.get('[aria-label="소독내용"] input[value="차량 외부 소독"]').element.checked).toBe(true);
         expect(screen.get('[aria-label="소독내용"] input[value="운전자 소독"]').element.checked).toBe(true);
-        await screen.get('[aria-label="도착지"]').setValue('   ');
+        expect(screen.get('[aria-label="도착지"]').element.value).toBe('103');
+        const choice = screen.get('[aria-label="도착지"]');
+        choice.element.value = '';
+        await choice.trigger('change');
         await button('발급').trigger('click');
         expect(screen.get('[aria-label="도착지"]').element.validity.valid).toBe(false);
         expect(button('완료 확인 및 발급')).toBeUndefined();
         expect(submit).not.toHaveBeenCalled();
-        await screen.get('[aria-label="도착지"]').setValue('합성 목적지');
+        await screen.get('[aria-label="도착지"]').setValue('102');
         await screen.get('[aria-label="소독내용"] input[value="운전자 소독"]').setValue(false);
         await screen.get('[aria-label="소독내용"] input[value="차량 외부 소독"]').setValue(false);
         await button('발급').trigger('click');
@@ -937,9 +951,14 @@ describe('API 연동 화면의 기존 조작', () => {
         expect(submit).not.toHaveBeenCalled();
         await screen.get('[aria-label="소독내용"] input[value="차량 외부 소독"]').setValue(true);
         await screen.get('[aria-label="기타 소독 내용"]').setValue('합성 소독 내용');
-        await screen.get('input[type="checkbox"][value="위험지역"]').setValue(true);
         await screen.get('input[type="checkbox"][value="기타"]').setValue(true);
-        await screen.get('[aria-label="기타 소독지역"]').setValue(savedRegion.regionName);
+        await screen.get('input[type="checkbox"][value="관리지역"]').setValue(true);
+        await screen.get('input[type="checkbox"][value="위험지역"]').setValue(true);
+        await screen.get('input[type="checkbox"][value="발생지"]').setValue(true);
+        const regionInput = screen.get('[aria-label="기타 소독지역"]');
+        expect(regionInput.element.value).toBe('충청남도 홍성군 홍북읍');
+        await regionInput.setValue('경기도 수원시 영통구 망포동 합성로 15');
+        expect(regionInput.element.value).toBe(savedRegion.regionName);
         expect(screen.get('[aria-label="차량 이동 경로"]').text()).toContain('합성 시설');
         await button('발급').trigger('click');
         expect(submit).not.toHaveBeenCalled();
@@ -949,12 +968,13 @@ describe('API 연동 화면의 기존 조작', () => {
         firstIssue.reject(new Error());
         await flushPromises();
         expect(screen.get('.hub-plate__completion--pending').text()).toBe('진행중');
+        expect(screen.get('[aria-label="도착지"]').element.value).toBe('102');
         expect(submit.mock.calls[0][0]).toBe('/hub/visits');
-        expect(submit.mock.calls[0][1]).toMatchObject({ routeFrom: '합성 시설', routeTo: '합성 목적지' });
+        expect(submit.mock.calls[0][1]).not.toHaveProperty('routeTo');
         expect(submit.mock.calls[0][1]).not.toHaveProperty('disinfectionZoneType');
         expect(submit.mock.calls[0][1]).not.toHaveProperty('regionName');
         expect(submit.mock.calls[1][0]).toBe('/hub/visits/19/disinfection-completion');
-        expect(submit.mock.calls[1][1]).toMatchObject({ disinfectionNote: '차량 외부 소독, 기타 소독 (합성 소독 내용)' });
+        expect(submit.mock.calls[1][1]).toMatchObject({ destinationFacilityId: 102, disinfectionNote: '차량 외부 소독, 기타 소독 (합성 소독 내용)' });
         expect(submit.mock.calls[1][1]).toMatchObject(savedRegion);
         await button('완료 확인 및 발급').trigger('click');
         await flushPromises();
@@ -963,14 +983,14 @@ describe('API 연동 화면의 기존 조작', () => {
         expect(screen.get('.hub-plate__paper').text()).toContain('TEST-28');
         expect(screen.get('.hub-plate__paper').text()).toContain('차량 외부 소독, 기타 소독 (합성 소독 내용)');
         expect(screen.get('.hub-plate__paper').text()).toContain('합성 시설 → 합성 목적지');
-        expect(screen.get('.hub-plate__paper').text()).toContain('소독지역위험지역, 기타 · 합성 소독지역');
+        expect(screen.get('.hub-plate__paper').text()).toContain('소독지역발생지, 위험지역, 관리지역, 기타(경기도 수원시 영통구)');
         expect(button('발급').attributes()).toHaveProperty('disabled');
         screen.unmount();
 
         issuedCertificateId = 28;
         const restored = mount(HubPlateRecognitionView, { props: { facility: '합성 시설', facilityId: 1 } });
         await flushPromises();
-        expect(restored.get('.hub-plate__paper').text()).toContain('소독지역위험지역, 기타 · 합성 소독지역');
+        expect(restored.get('.hub-plate__paper').text()).toContain('소독지역발생지, 위험지역, 관리지역, 기타(경기도 수원시 영통구)');
         restored.unmount();
     });
 
@@ -1184,36 +1204,6 @@ describe('API 연동 화면의 기존 조작', () => {
         expect(placed[0]).toMatchObject({ x: 108, y: 100, position: 'hub-two', count: 4, memberIds: [1, 2, 3, 4] })
     })
 
-    // 이전 실시간 GPS 관제 메뉴가 저장돼 있거나 내부 메뉴 객체로 전달되어도 삭제된 화면과 API를 열지 않습니다.
-    it('삭제된 GPS 관제 화면을 복원하거나 실시간 GPS API를 호출하지 않는다', async () => {
-        const subscribe = vi.spyOn(sse, 'openSseStream').mockReturnValue({ close: vi.fn() })
-        const getData = vi.spyOn(operations, 'getData')
-        vi.spyOn(operations, 'loadDashboard').mockResolvedValue({})
-        vi.spyOn(operations, 'loadNotifications').mockResolvedValue({ items: [], unreadCount: 0 })
-        const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: { template: '<div />' } }] })
-        await router.push('/')
-        sessionStorage.setItem(CONSOLE_MENU_KEY, '실시간 GPS 관제')
-        const screen = mount(AdminConsole, {
-            props: { account: { name: '합성 관리자', role: 'CONTROL_ADMIN' } },
-            global: { plugins: [router], stubs: { AdminOverviewView: true }, provide: { 'app-theme': { isDark: false } } },
-        })
-        try {
-            await flushPromises()
-            expect(screen.get('h1').text()).toBe('종합현황')
-            expect(sessionStorage.getItem(CONSOLE_MENU_KEY)).toBeNull()
-            screen.getComponent(AdminConsoleSidebar).vm.$emit('select-page', {
-                label: '실시간 GPS 관제', api: 'GET /api/admin/gps/realtime',
-            })
-            await flushPromises()
-            expect(screen.get('h1').text()).toBe('종합현황')
-            expect(getData.mock.calls.some(([path]) => path.includes('/admin/gps/realtime'))).toBe(false)
-            expect(subscribe.mock.calls.some(([path]) => path.includes('/admin/gps/realtime'))).toBe(false)
-        } finally {
-            screen.unmount()
-            sessionStorage.removeItem(CONSOLE_MENU_KEY)
-        }
-    })
-
     // 서버 차량을 검색해 선택하고, 반환된 좌표와 시설 마커를 지도와 이벤트에서 확인합니다.
     it('합성 차량의 GPS 좌표와 시설 위치를 카카오맵에 전달한다', async () => {
         vi.useFakeTimers()
@@ -1221,7 +1211,7 @@ describe('API 연동 화면의 기존 조작', () => {
             { latitude: 35.774327, longitude: 128.431591 },
             { latitude: 35.696914, longitude: 128.447875 },
         ]
-        const loadVehicles = vi.spyOn(operations, 'loadVehicles').mockResolvedValue({
+        const loadRouteVehicles = vi.spyOn(operations, 'loadRouteVehicles').mockResolvedValue({
             items: [{ vehicleId: 2402, plateNumber: '가상경로01', status: 'ACTIVE', region: '대구 달성군' }],
             pageInfo: { totalPages: 2, totalElements: 11 },
         })
@@ -1264,25 +1254,31 @@ describe('API 연동 화면의 기존 조작', () => {
         const pagination = screen.get('[aria-label="이동 경로 차량 목록 페이지"]')
         await pagination.get('[aria-label="마지막 페이지"]').trigger('click')
         await flushPromises()
-        expect(loadVehicles).toHaveBeenLastCalledWith(
-            expect.objectContaining({ page: 1, gpsEquipped: true }), expect.any(AbortSignal),
+        expect(loadRouteVehicles).toHaveBeenLastCalledWith(
+            expect.objectContaining({ page: 1, size: 13 }), expect.any(AbortSignal),
         )
-        await filterForm.get('[aria-label="차량번호 검색"]').setValue('가상경로01')
-        // 경로 지역은 차량 등록 목록의 조건으로 보내지 않고 기존 GPS 경로 API에 전달합니다.
+        // 지역만 변경해도 첫 페이지로 돌아가고, 기간을 추가해도 같은 방문 지역을 유지합니다.
         await filterForm.get('select[aria-label="지역"]').setValue('대구광역시')
         await filterForm.trigger('submit')
         await flushPromises()
-        expect(loadVehicles).toHaveBeenLastCalledWith(
-            expect.objectContaining({ page: 0, plateNumber: '가상경로01' }), expect.any(AbortSignal),
+        expect(loadRouteVehicles).toHaveBeenLastCalledWith(
+            expect.objectContaining({ page: 0, region: '대구광역시,대구' }), expect.any(AbortSignal),
         )
-
-        expect(getData).toHaveBeenLastCalledWith('/admin/vehicles/2402/gps-tracks',
-            expect.objectContaining({ region: '대구광역시,대구' }), expect.any(AbortSignal))
-        expect(loadVehicles.mock.lastCall[0]).not.toHaveProperty('region')
+        await filterForm.get('[aria-label="이동 시작 일시"]').setValue('2026-12-16T09:00')
+        await filterForm.get('[aria-label="이동 종료 일시"]').setValue('2026-12-16T10:00')
+        await filterForm.trigger('submit')
+        await flushPromises()
+        const conditions = {
+            from: '2026-12-16T09:00:00+09:00', to: '2026-12-16T10:00:59.999999+09:00', region: '대구광역시,대구',
+        }
+        expect(loadRouteVehicles).toHaveBeenLastCalledWith(
+            { ...conditions, page: 0, size: 13, plateNumber: '' }, expect.any(AbortSignal),
+        )
+        expect(getData).toHaveBeenLastCalledWith('/admin/vehicles/2402/gps-tracks', conditions, expect.any(AbortSignal))
         expect(JSON.parse(screen.get('.kakao-map__canvas').attributes('data-path'))).toEqual(points)
-        // 첫 행은 경유지이며 서버가 반환한 출발과 동일 농가의 재방문을 표시합니다.
+        // 시설 출입은 출발·도착 분류와 관계없이 기록 시각순으로 번호를 붙입니다.
         expect(screen.get('.vehicle-tracks__events h2').text()).toBe('이동 경로')
-        expect(screen.findAll('.vehicle-tracks__sequence').map((badge) => badge.text())).toEqual(['1', '출발', '도착', '도착'])
+        expect(screen.findAll('.vehicle-tracks__sequence').map((badge) => badge.text())).toEqual(['1', '2', '3', '4'])
         const marker = screen.get('[aria-label="지도 모의 거점소독시설"]')
         await marker.trigger('click')
         expect(marker.attributes('aria-pressed')).toBe('true')
@@ -1290,6 +1286,16 @@ describe('API 연동 화면의 기존 조작', () => {
         // 이벤트 행의 시설명 외 다른 셀을 클릭해도 동일하게 행 선택이 토글됩니다.
         await screen.get('.vehicle-tracks__events tbody tr[aria-selected="true"] td:last-child').trigger('click')
         expect(marker.attributes('aria-pressed')).toBe('false')
+
+        loadRouteVehicles.mockResolvedValueOnce({ items: [], pageInfo: { totalElements: 0, totalPages: 0 } })
+        getData.mockClear()
+        await filterForm.get('[aria-label="이동 시작 일시"]').setValue('2026-12-16T10:00')
+        await filterForm.trigger('submit')
+        await flushPromises()
+        expect(loadRouteVehicles.mock.lastCall[0].from).toBe('2026-12-16T10:00:00+09:00')
+        expect(getData).not.toHaveBeenCalled()
+        expect(screen.find('.kakao-map__canvas').exists()).toBe(false)
+        expect(catalog.text()).toContain('조회 조건에 맞는 차량이 없습니다.')
         screen.unmount()
     })
 
@@ -1312,7 +1318,7 @@ describe('API 연동 화면의 기존 조작', () => {
                 coord2Address = coord2Address
             },
         }
-        vi.spyOn(operations, 'loadVehicles').mockResolvedValue({
+        vi.spyOn(operations, 'loadRouteVehicles').mockResolvedValue({
             items: [{ vehicleId: 2405, plateNumber: '가상운행01', status: 'ACTIVE' }],
             pageInfo: { totalElements: 1, totalPages: 1 },
         })
@@ -1371,7 +1377,7 @@ describe('API 연동 화면의 기존 조작', () => {
         const nextGpsPoint = { latitude: 36.62, longitude: 126.68 }
         const recordedAt = '2026-12-22T09:00:00+09:00'
         const facilityName = '가상 거점소독시설'
-        vi.spyOn(operations, 'loadVehicles').mockResolvedValue({
+        vi.spyOn(operations, 'loadRouteVehicles').mockResolvedValue({
             items: [{ vehicleId: 2407, plateNumber: '가상운행03', status: 'ACTIVE' }],
             pageInfo: { totalElements: 1, totalPages: 1 },
         })
@@ -1418,11 +1424,50 @@ describe('API 연동 화면의 기존 조작', () => {
         }
     })
 
+    it('한 위치에 머문 운행도 시작과 종료를 각각 표시하고 좌표가 없어도 시각을 유지한다', async () => {
+        const point = { latitude: 36.4, longitude: 127.3 }
+        vi.spyOn(operations, 'loadRouteVehicles').mockResolvedValue({
+            items: [{ vehicleId: 2411, plateNumber: '합성운행', status: 'ACTIVE' }],
+            pageInfo: { totalElements: 1, totalPages: 1 },
+        })
+        vi.spyOn(operations, 'getData').mockResolvedValue({
+            summary: { totalDistanceKm: 0, totalDurationMin: 10, visitedFacilityCount: 0 },
+            coordinates: [{ ...point, planId: 31, gpsRecorded: true, recordedAt: '2026-12-22T09:00:00+09:00' }],
+            events: [],
+            trips: [
+                {
+                    planId: 31, startedAt: '2026-12-22T09:00:00+09:00', endedAt: '2026-12-22T09:10:00+09:00',
+                    startLatitude: point.latitude, startLongitude: point.longitude,
+                    endLatitude: point.latitude, endLongitude: point.longitude,
+                },
+                { planId: 32, startedAt: '2026-12-22T10:00:00+09:00', endedAt: '2026-12-22T10:05:00+09:00' },
+            ],
+        })
+        const screen = mount(AdminVehicleTracksView)
+        try {
+            await flushPromises()
+            const rows = screen.get('.vehicle-tracks__events').findAll('tbody tr')
+            expect(rows.map((row) => row.get('.vehicle-tracks__sequence').text())).toEqual(['시작', '종료', '시작', '종료'])
+            expect(rows[0].text()).toContain('09:00')
+            expect(rows[1].text()).toContain('09:10')
+            expect(rows[2].text()).toContain('위치 미수집')
+            expect(rows[3].text()).toContain('위치 미수집')
+            const markers = screen.findAll('.kakao-map__canvas [aria-pressed]')
+            expect(markers.map((marker) => marker.text())).toEqual(['시작', '종료'])
+            for (const [index, marker] of markers.entries()) {
+                await marker.trigger('click')
+                expect(rows[index].attributes('aria-selected')).toBe('true')
+            }
+        } finally {
+            screen.unmount()
+        }
+    })
+
     it('여러 운행의 경유지 순번을 초기화하고 지도 경로선을 각각 표시한다', async () => {
         const boundary = '2026-12-22T10:00:00+09:00'
         const firstPath = [{ latitude: 36.5, longitude: 126.6 }, { latitude: 36.62, longitude: 126.6 }]
         const secondPath = [{ latitude: 36.65, longitude: 126.6 }, { latitude: 36.7, longitude: 126.6 }]
-        vi.spyOn(operations, 'loadVehicles').mockResolvedValue({
+        vi.spyOn(operations, 'loadRouteVehicles').mockResolvedValue({
             items: [{ vehicleId: 2408, plateNumber: '가상운행04', status: 'ACTIVE' }],
             pageInfo: { totalElements: 1, totalPages: 1 },
         })
@@ -1435,12 +1480,13 @@ describe('API 연동 화면의 기존 조작', () => {
             events: [
                 [21, '09:10', '첫 운행 경유지 A'],
                 [21, '09:20', '첫 운행 경유지 B'],
+                [21, '09:25', '첫 운행 도착 시설', 'ARRIVAL'],
                 [21, '09:30', '첫 운행 경유지 C'],
                 [22, '10:00', '두 번째 운행 경유지 A'],
                 [22, '10:10', '두 번째 운행 경유지 B'],
-            ].map(([planId, time, facilityName], index) => ({
+            ].map(([planId, time, facilityName, eventCode], index) => ({
                 seq: index + 1, planId, occurredAt: `2026-12-22T${time}:00+09:00`,
-                facilityName, latitude: 36.6 + index * 0.01, longitude: 126.6, biosecurityLinked: true,
+                facilityName, eventCode, latitude: 36.6 + index * 0.01, longitude: 126.6, biosecurityLinked: true,
             })),
             trips: [
                 {
@@ -1457,8 +1503,9 @@ describe('API 연동 화면의 기존 조작', () => {
         try {
             await flushPromises()
             expect(screen.findAll('.vehicle-tracks__sequence').map((badge) => badge.text()))
-                .toEqual(['시작', '1', '2', '3', '종료', '시작', '1', '2', '종료'])
-            expect(screen.get('[aria-label="지도 첫 운행 경유지 C"]').text()).toBe('3')
+                .toEqual(['시작', '1', '2', '3', '4', '종료', '시작', '1', '2', '종료'])
+            expect(screen.get('[aria-label="지도 첫 운행 도착 시설"]').text()).toBe('3')
+            expect(screen.get('[aria-label="지도 첫 운행 경유지 C"]').text()).toBe('4')
             expect(screen.get('[aria-label="지도 두 번째 운행 경유지 A"]').text()).toBe('1')
             const paths = JSON.parse(screen.get('.kakao-map__canvas').attributes('data-paths'))
             expect(paths.map(({ points }) => points)).toEqual([firstPath, secondPath])
@@ -1476,7 +1523,7 @@ describe('API 연동 화면의 기존 조작', () => {
             { planId: index + 1, latitude: 36.5 + index * 0.02, longitude: 126.6, gpsRecorded: true },
             { planId: index + 1, latitude: 36.51 + index * 0.02, longitude: 126.61, gpsRecorded: true },
         ]).flat()
-        vi.spyOn(operations, 'loadVehicles').mockResolvedValue({
+        vi.spyOn(operations, 'loadRouteVehicles').mockResolvedValue({
             items: [{ vehicleId: 2409, plateNumber: '가상운행05', status: 'ACTIVE' }],
             pageInfo: { totalElements: 1, totalPages: 1 },
         })
@@ -1499,7 +1546,7 @@ describe('API 연동 화면의 기존 조작', () => {
     it('시설 대체 좌표는 마커에만 사용하고 GPS 경로선에서 제외한다', async () => {
         const reported = [{ latitude: 36.5, longitude: 126.6 }, { latitude: 36.53, longitude: 126.61 }]
         const facilities = [{ latitude: 36.7, longitude: 126.8 }, { latitude: 36.8, longitude: 126.9 }]
-        vi.spyOn(operations, 'loadVehicles').mockResolvedValue({
+        vi.spyOn(operations, 'loadRouteVehicles').mockResolvedValue({
             items: [{ vehicleId: 2410, plateNumber: '가상운행06', status: 'ACTIVE' }],
             pageInfo: { totalElements: 1, totalPages: 1 },
         })
@@ -1537,7 +1584,7 @@ describe('API 연동 화면의 기존 조작', () => {
                 }
             },
         }
-        vi.spyOn(operations, 'loadVehicles').mockResolvedValue({
+        vi.spyOn(operations, 'loadRouteVehicles').mockResolvedValue({
             items: [{ vehicleId: 2406, plateNumber: '가상운행02', status: 'ACTIVE' }],
             pageInfo: { totalElements: 1, totalPages: 1 },
         })

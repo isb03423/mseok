@@ -16,9 +16,11 @@ import {
 } from '../api/hubPlateDemo.js'
 import { api, apiMessage, isDemoMode } from '../api/client.js'
 import {
-  decideVisitEntry, displayDateTime, displayDisinfectionRegion, getData, kstDateTime,
-  postData, subscribePlateEvents, vehicleTypes,
+  decideVisitEntry, displayDateTime, displayDisinfectionRegion, getData, kstDateTime, loadCertificateDestinations,
+  DISINFECTION_ZONE_OPTIONS, postData, subscribePlateEvents, vehicleTypes,
 } from '../api/operations.js'
+import { DEMO_LIVESTOCK_FACILITIES } from '../api/adminDemoAuth.js'
+import { disinfectionLocality } from '../constants/koreanDistricts.js'
 import { useApiQuery } from '../composables/useApiQuery.js'
 import ApiQueryStatus from '../components/ApiQueryStatus.vue'
 import AppConfirmDialog from '../components/AppConfirmDialog.vue'
@@ -28,9 +30,13 @@ import HubCertificateIssueDialog from '../components/HubCertificateIssueDialog.v
 import { updateAdminPhoneInput } from '../utils/adminPhone.js'
 import { showConnectionWarning, showToast } from '../utils/feedback.js';
 
-const props = defineProps({ facility: { type: String, required: true }, facilityId: Number })
+const props = defineProps({
+  facility: { type: String, required: true },
+  facilityId: Number,
+  facilityAddress: String,
+  facilityRegion: String,
+})
 const demoMode = isDemoMode()
-const REGION_OPTIONS = ['발생지', '위험지역', '관리지역', '기타']
 const OTHER_TREATMENT = '기타 소독'
 const TREATMENT_OPTIONS = ['차량 내부 소독', '차량 외부 소독', '운전자 소독', OTHER_TREATMENT]
 const DEFAULT_TREATMENTS = ['차량 외부 소독', '운전자 소독']
@@ -40,10 +46,10 @@ const otherTreatment = ref('')
 // 등록 정보가 없는 차량에 한해 작성자가 필증 항목을 직접 입력합니다.
 const manualDetails = reactive({ name: '', phone: '' })
 const certificateForm = ref(null)
-// 출발지는 로그인 계정의 소속 시설명이고 도착지만 작성 상태로 관리합니다.
-const destination = ref('')
-const destinationEdited = ref(false)
-const routeText = computed(() => [props.facility, destination.value.trim()].filter(Boolean).join(' → '))
+// 동명 시설도 ID로 구분하고 필증에 표시할 때만 시설명을 사용합니다.
+const editedDestinationId = ref(null)
+const destinations = useApiQuery(() => !demoMode, (_, signal) => loadCertificateDestinations(signal))
+const destinationOptions = computed(() => demoMode ? DEMO_LIVESTOCK_FACILITIES : destinations.data.value ?? [])
 const treatmentText = computed(() => TREATMENT_OPTIONS.filter((item) => treatments.value.includes(item))
   .map((item) => item === OTHER_TREATMENT && otherTreatment.value.trim()
     ? `${item} (${otherTreatment.value.trim()})` : item).join(', '))
@@ -232,7 +238,7 @@ const completed = computed(() => Boolean(issuedNow.value || certificateId.value)
 // 발급 직후에는 성공 응답을 반영하고, 기존 필증의 만료 여부는 상세 조회 응답을 따릅니다.
 const certificateStatus = computed(() => {
   if (!completed.value) return '미발급'
-  return certificate.data.value?.status === 'EXPIRED' ? '만료' : '유효'
+  return ({ EXPIRED: '만료', USED: '사용 완료' })[certificate.data.value?.status] ?? '유효'
 })
 const canPrint = computed(() => demoMode ? completed.value : Boolean(certificate.data.value))
 const canEdit = computed(() => !recognizing.value && !recognition.pending.value
@@ -260,9 +266,10 @@ watch(recognition.data, (detail) => {
   confirmedRegistration.value = { serverPlate: plate, registered: detail.registered,
     candidateRegistered: detail.candidateRegistered }
 })
-// 기타 지역 선택을 해제하면 함께 입력했던 지역명도 비워 불필요한 값이 저장되지 않게 합니다.
+// 기타를 선택할 때만 기본값을 채워 이후 직접 수정한 소독지역을 보존합니다.
+const regionNameLimit = 50
 watch(() => edit.regions.includes('기타'), (checked) => {
-  if (!checked) edit.region = ''
+  edit.region = checked ? disinfectionLocality(props.facilityAddress) || disinfectionLocality(props.facilityRegion) : ''
 })
 
 const plateNumber = computed(() => {
@@ -280,6 +287,20 @@ const candidateRegistered = computed(() => {
 })
 // 이전에 차량 연결 없이 저장된 후보 번호만 정정으로 확정합니다.
 // 새 인식 건은 신뢰도와 관계없이 서버의 등록 여부에 따라 업무를 진행합니다.
+// 시설 목록과 인식 상세의 도착 순서와 관계없이 운행 계획의 도착지를 기본으로 선택합니다.
+const plannedDestination = computed(() => {
+  const detail = recognition.data.value
+  if (!detail || (detail.plateNumber != null && detail.plateNumber !== plateNumber.value)) return null
+  return detail
+})
+const destinationFacilityId = computed({
+  get: () => editedDestinationId.value ?? plannedDestination.value?.destinationFacilityId ?? '',
+  set: (id) => { editedDestinationId.value = id },
+})
+const destinationName = computed(() =>
+  destinationOptions.value.find((item) => item.facilityId === destinationFacilityId.value)?.facilityName)
+const routeText = computed(() => [props.facility, destinationName.value].filter(Boolean).join(' → '))
+
 const needsPlateConfirmation = computed(() => Boolean(plateNumber.value && typeof candidateRegistered.value === 'boolean'))
 // 미등록 차량은 서버가 기록한 승인 결과가 있어야 필증을 작성할 수 있습니다.
 const requiresAdmission = computed(() => Boolean(plateNumber.value && !needsPlateConfirmation.value && registered.value === false))
@@ -331,9 +352,7 @@ watch([() => selected.value?.id, plateNumber], ([id, plate], previous) => {
     treatments.value = [...DEFAULT_TREATMENTS]
     otherTreatment.value = ''
     Object.assign(manualDetails, { name: '', phone: '' })
-    // 기존 시연 판정에 저장된 목적지는 복원하고 새 판정의 도착지는 필증에서 작성합니다.
-    destination.value = admissionApproved.value ? admission.value?.purpose ?? '' : ''
-    destinationEdited.value = false
+    editedDestinationId.value = null
   }
 }, { immediate: true })
 
@@ -343,14 +362,6 @@ watch(admission, (result) => {
     // 저장된 판정을 다시 열어도 공통 출입 사유 입력란에 서버의 사유를 복원합니다.
     admissionDraft.reason = result.reason ?? ''
     pendingAdmission.value = null
-  }
-})
-
-// 기존 방문 초안의 도착지는 복원하되 상세 재조회가 작성 중인 값을 덮어쓰지 않게 합니다.
-watch([recognition.data, plateNumber], ([detail, plate]) => {
-  if (!demoMode && !completed.value && !destinationEdited.value && detail &&
-      (detail.plateNumber == null || detail.plateNumber === plate)) {
-    destination.value = detail.routeTo ?? ''
   }
 })
 
@@ -417,8 +428,8 @@ const canCorrectPlate = computed(() => Boolean(selected.value && (demoMode ? !co
 // 인식된 차량번호와 등록 상태가 모두 확인된 경우에만 구분·등록 배지를 표시하고, 데이터가 없으면 —로 표시합니다.
 const hasRecognitionMeta = computed(() => Boolean(selected.value && plateNumber.value && typeof registered.value === 'boolean'))
 const disinfectionRegionFields = computed(() => ({
-  disinfectionZoneType: edit.regions.join(', ') || undefined,
-  regionName: edit.regions.includes('기타') ? edit.region.trim() || undefined : undefined,
+  disinfectionZoneType: DISINFECTION_ZONE_OPTIONS.filter((zone) => edit.regions.includes(zone)).join(', ') || undefined,
+  regionName: edit.regions.includes('기타') ? (disinfectionLocality(edit.region) || edit.region.trim() || undefined) : undefined,
 }))
 const regionText = computed(() => displayDisinfectionRegion(disinfectionRegionFields.value) || '미선택')
 const dateText = (record) => record.date.replaceAll('-', '.') + ' ' + record.time
@@ -508,21 +519,12 @@ async function applyPlateCorrection() {
   if (await saveVisit(nextPlate)) correctingPlate.value = false
 }
 
-// 저장과 발급 모두 현재 편집값을 같은 방문 초안에 반영합니다.
+// 방문 초안은 차량번호만 저장하고 도착지 ID는 발급 요청에서 전달합니다.
 function persistVisit(record, info, payload) {
   if (info.hasVisitDraft) {
     return api.patch('/hub/visits/' + info.visitId, payload).then((response) => response.data)
   }
   return postData('/hub/visits', { ...payload, facilityId: props.facilityId, recognitionId: record.id })
-}
-
-function visitPayload(plate) {
-  return {
-    plateNumber: plate,
-    // 작성한 출발지·도착지를 방문 초안에 넘기고 발급된 필증에서 같은 값을 조회합니다.
-    routeFrom: props.facility,
-    routeTo: destination.value.trim(),
-  }
 }
 
 // 방문 초안이 있으면 번호를 정정하고, 처음 작성하는 인식 건은 방문에 연결합니다.
@@ -554,7 +556,7 @@ async function saveVisit(plate = plateNumber.value) {
 
 // 확인 후 초안을 저장하고, 실제 발급 성공 응답을 받았을 때만 작성 상태를 완료로 바꿉니다.
 function issueCurrentCertificate() {
-  if (!canIssue.value || !certificateForm.value?.reportValidity()) return
+  if (!canIssue.value || !certificateForm.value?.reportValidity() || !destinationName.value) return
   const record = selected.value
   const plate = plateNumber.value
   if (demoMode) {
@@ -562,7 +564,7 @@ function issueCurrentCertificate() {
     return
   }
   const info = recognition.data.value
-  const payload = visitPayload(plate)
+  const payload = { plateNumber: plate }
   // 미등록 차량은 필증에 입력한 성명·연락처를 완료 요청에 함께 전달합니다.
   const manualPayload = requiresAdmission.value ? {
     driverName: manualDetails.name.trim(),
@@ -572,7 +574,7 @@ function issueCurrentCertificate() {
     plate,
     ...manualPayload,
     routeFrom: props.facility?.trim() || undefined,
-    routeTo: destination.value.trim() || undefined,
+    destinationFacilityId: destinationFacilityId.value,
     // 완료 요청에 선택한 소독내용을 기존 필증의 disinfectionNote 필드로 전달합니다.
     disinfectionNote: treatmentText.value,
     ...disinfectionRegionFields.value,
@@ -862,21 +864,29 @@ async function printCertificate() {
               </span>
             </template>
             <template v-if="selected && !completed" #route>
-              <!-- 등록 차량과 출입 승인된 미등록 차량은 필증에서 도착지를 직접 입력합니다. -->
+              <!-- 등록 차량과 출입 승인된 미등록 차량은 필증에서 등록된 도착지를 선택합니다. -->
               <div class="flex flex-wrap items-center gap-2" role="group" aria-label="차량 이동 경로">
                 <span>{{ props.facility || '—' }}</span>
                 <span aria-hidden="true">→</span>
-                <input
-                  v-model.trim="destination"
-                  class="hub-plate__certificate-input"
+                <select
+                  v-model="destinationFacilityId"
+                  class="hub-plate__certificate-input min-w-0 flex-1"
                   aria-label="도착지"
-                  placeholder="도착지를 입력해 주세요."
-                  maxlength="100"
-                  pattern=".*\S.*"
                   required
-                  :disabled="!canIssue"
-                  @input="destinationEdited = true"
-                />
+                  :disabled="!canIssue || destinations.pending.value"
+                >
+                  <option value="" disabled>{{ destinations.pending.value ? '불러오는 중…' : '도착지 선택' }}</option>
+                  <option v-if="destinationFacilityId && !destinationName" :value="destinationFacilityId" disabled>
+                    {{ plannedDestination?.routeTo || '등록된 도착지' }}{{ destinations.pending.value ? '' : ' (선택 불가)' }}
+                  </option>
+                  <option v-for="site in destinationOptions" :key="site.facilityId" :value="site.facilityId">
+                    {{ site.facilityName }}
+                  </option>
+                </select>
+                <ApiQueryStatus :pending="false" :error="destinations.error.value" @retry="destinations.retry" />
+                <span v-if="!demoMode && !destinations.pending.value && !destinations.error.value && !destinationOptions.length">
+                  선택할 수 있는 축산관계시설이 없습니다.
+                </span>
               </div>
             </template>
             <template v-if="selected && !completed" #treatment>
@@ -911,17 +921,24 @@ async function printCertificate() {
             </template>
             <template v-if="!completed" #region>
               <span class="hub-plate__print-only">{{ regionText }}</span>
-              <!-- 동일한 필증의 기타 입력칸은 기타 지역을 선택하면 활성화합니다. -->
-              <div class="hub-plate__region-field">
-                <label v-for="region in REGION_OPTIONS" :key="region">
-                  <input v-model="edit.regions" type="checkbox" :value="region" :disabled="!canIssue" />{{ region }}
+              <!-- 아무 지역도 선택하지 않으면 첫 체크박스에 브라우저의 필수 선택 안내를 표시합니다. -->
+              <div class="hub-plate__region-field" role="group" aria-label="소독지역">
+                <label v-for="region in DISINFECTION_ZONE_OPTIONS" :key="region">
+                  <input
+                    v-model="edit.regions"
+                    type="checkbox"
+                    :value="region"
+                    :required="region === DISINFECTION_ZONE_OPTIONS[0] && !edit.regions.length"
+                    :disabled="!canIssue"
+                  />{{ region }}
                 </label>
                 <input
                   v-model.trim="edit.region"
                   class="hub-plate__certificate-input"
                   aria-label="기타 소독지역"
                   placeholder="소독지역명 입력"
-                  maxlength="50"
+                  :maxlength="regionNameLimit"
+                  @change="edit.region = disinfectionLocality(edit.region) || edit.region"
                   :disabled="!canIssue || !edit.regions.includes('기타')"
                 />
               </div>

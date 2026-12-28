@@ -14,6 +14,12 @@ const router = createRouter({
       component: () => import('../views/DriverLoginView.vue'),
     },
     {
+      path: '/livestock',
+      name: 'livestock-facility',
+      meta: { title: '축산관계시설 관리자' },
+      component: () => import('../views/LivestockFacilityView.vue'),
+    },
+    {
       path: '/',
       name: 'admin-login',
       meta: { title: '관리자 로그인' },

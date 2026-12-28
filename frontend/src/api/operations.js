@@ -1,4 +1,5 @@
 import { api } from './client.js';
+import { disinfectionLocality } from '../constants/koreanDistricts.js';
 import { openSharedSseStream } from './sharedSse.js';
 
 // 공통 성공 응답에서 화면에 필요한 data만 꺼냅니다. 비어 있는 필터는 서버 기본값을 사용합니다.
@@ -16,6 +17,8 @@ export async function postData(path, body) {
 export const loadDashboard = (hub, params, signal) =>
     getData(hub ? '/hub/dashboard' : '/admin/dashboard', params, signal);
 export const loadVehicles = (params, signal) => getData('/admin/vehicles', params, signal);
+export const loadCertificateDestinations = (signal) => getData('/hub/disinfection-certificates/destinations', {}, signal);
+export const loadRouteVehicles = (params, signal) => getData('/admin/gps/route-vehicles', params, signal);
 export const loadVehicle = (id, signal) => getData('/admin/vehicles/' + id, {}, signal);
 export const loadVehicleVisits = (id, params, signal) => getData('/admin/vehicles/' + id + '/visits', params, signal);
 export const loadVisits = (hub, params, signal) => getData(hub ? '/hub/visits' : '/admin/visits', params, signal);
@@ -29,8 +32,15 @@ export const loadVisitCertificate = (hub, id, signal) =>
     getData(`/${hub ? 'hub' : 'admin'}/disinfection-certificates/${id}`, {}, signal);
 export const loadCertificatePersonalInformation = (id, signal) =>
     getData(`/admin/disinfection-certificates/${id}/personal-information`, {}, signal);
-export const displayDisinfectionRegion = (certificate) =>
-    [certificate?.disinfectionZoneType, certificate?.regionName].filter(Boolean).join(' · ');
+export const DISINFECTION_ZONE_OPTIONS = ['발생지', '위험지역', '관리지역', '기타'];
+
+export function displayDisinfectionRegion(certificate) {
+    const selected = certificate?.disinfectionZoneType?.split(',').map((zone) => zone.trim()) ?? [];
+    const locality = disinfectionLocality(certificate?.regionName) || certificate?.regionName?.trim();
+    return DISINFECTION_ZONE_OPTIONS.filter((zone) => selected.includes(zone))
+        .map((zone) => zone === '기타' && locality ? `기타(${locality})` : zone)
+        .join(', ');
+}
 export const loadNotifications = (params, signal) => getData('/notifications', params, signal);
 export const markNotificationRead = (notificationId) => api.patch('/notifications/' + notificationId + '/read');
 export const markAllNotificationsRead = () => api.patch('/notifications/read-all');
@@ -116,6 +126,7 @@ export const reviewLabels = { PENDING: '확인 필요', IN_PROGRESS: '확인 중
 export const violationLabels = {
     NO_RECORD: '소독 기록 없음',
     EXPIRED: '소독필증 만료',
+    CERTIFICATE_USED: '소독필증 사용 완료',
     UNREGISTERED: '미등록 차량',
     NO_REDISINFECT_AFTER_RISK: '위험지역 방문 후 재소독 미확인',
     RECOGNITION_FAIL: '번호판 인식 실패',

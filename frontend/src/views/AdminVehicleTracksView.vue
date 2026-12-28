@@ -18,7 +18,7 @@ import { loadDemoPlateCorrection } from '../api/hubPlateDemo.js'
 import { DEMO_VEHICLE_TRACKS } from '../api/adminVehicleTrackDemo.js'
 import { PROVINCES, regionSearchNames } from '../constants/koreanDistricts.js'
 import { isDemoMode } from '../api/client.js'
-import { getData, kstDateTime, loadVehicles, vehicleStatusLabels } from '../api/operations.js'
+import { getData, kstDateTime, loadRouteVehicles, vehicleStatusLabels } from '../api/operations.js'
 import { useApiQuery } from '../composables/useApiQuery.js'
 import ApiQueryStatus from '../components/ApiQueryStatus.vue'
 import AppDataTable from '../components/AppDataTable.vue'
@@ -62,13 +62,25 @@ const eventsTable = ref(null)
 const provinces = PROVINCES
 const plateKey = (value) => value.replace(/\s/g, '').toUpperCase()
 
+// 목록과 선택 차량의 경로에 동일한 한국 시간 구간과 방문 지역을 적용합니다.
+const routeParams = computed(() => ({
+  from: filters.value.start && filters.value.start + ':00+09:00',
+  to: filters.value.end && filters.value.end + ':59.999999+09:00',
+  region: regionSearchNames(filters.value.region),
+}))
 const catalog = useApiQuery(() => !demoMode && ({
-  page: page.value - 1, size: pageSize, plateNumber: filters.value.plate, gpsEquipped: true,
-}), loadVehicles)
-const demoMatches = computed(() => DEMO_VEHICLE_TRACKS.map((item) =>
-  item.id === 'track-hongseong' ? { ...item, plate: loadDemoPlateCorrection() || item.plate } : item,
-).filter((item) => plateKey(item.plate).includes(plateKey(filters.value.plate))))
-// 차량 목록에는 등록 상태를 표시하고 지역 조건은 선택 차량의 경로 조회에서 사용합니다.
+  ...routeParams.value, page: page.value - 1, size: pageSize, plateNumber: filters.value.plate,
+}), loadRouteVehicles)
+const demoMatches = computed(() => {
+  const { start, end, region, plate } = filters.value
+  return DEMO_VEHICLE_TRACKS.map((item) =>
+    item.id === 'track-hongseong' ? { ...item, plate: loadDemoPlateCorrection() || item.plate } : item,
+  ).filter((item) =>
+    plateKey(item.plate).includes(plateKey(plate)) &&
+    (!region || item.region === region) &&
+    item.events.some(({ time }) => (!start || time >= start) && (!end || time <= end)),
+  )
+})
 const vehicles = computed(() => demoMode
   ? demoMatches.value.slice((page.value - 1) * pageSize, page.value * pageSize)
   : catalog.data.value?.items.map((item) => ({
@@ -92,10 +104,11 @@ const activeVehicle = computed(() => {
   return vehicles.value[0] ?? null
 })
 const vehicleId = computed(() => activeVehicle.value?.id)
-const result = useApiQuery(() => !demoMode && vehicleId.value && ({
-  id: vehicleId.value, from: filters.value.start && filters.value.start + ':00+09:00',
-  to: filters.value.end && filters.value.end + ':59.999999+09:00', region: regionSearchNames(filters.value.region),
-}), ({ id, ...params }, signal) => getData('/admin/vehicles/' + id + '/gps-tracks', params, signal))
+// 탐지에서 직접 연결된 차량 외에는 새 목록의 선택이 확정된 뒤 경로를 요청합니다.
+const result = useApiQuery(
+  () => !demoMode && vehicleId.value,
+  (id, signal) => getData('/admin/vehicles/' + id + '/gps-tracks', routeParams.value, signal),
+)
 // 새 페이지를 불러오는 동안 직전 페이지 수를 유지해 페이지 버튼이 사라지지 않게 합니다.
 const pageInfo = computed((previous) => catalog.data.value?.pageInfo ?? previous)
 const vehicleCount = computed(() => demoMode ? demoMatches.value.length : catalog.data.value?.pageInfo?.totalElements)
@@ -144,37 +157,36 @@ const track = computed(() => {
   if (!demoMode) {
     const data = result.data.value
     if (!data || (!data.coordinates.length && !data.events.length && !(data.trips?.length))) return null
+    const trips = resolveTripGpsList(data)
     const facilityEvents = (data.events ?? []).map((item) => ({
       id: `event-${item.seq}`, time: kstDateTime(item.occurredAt),
       planId: item.planId,
       sortTime: Date.parse(item.occurredAt), sortOrder: 1,
-      type: item.eventType || '시설 방문',
-      facilityType: item.facilityType,
+      type: '시설 방문',
       site: item.facilityName, linked: item.biosecurityLinked,
       latitude: item.latitude, longitude: item.longitude,
       isGpsPoint: false,
     }))
-    // 거점 자동 시작 위치 또는 최초 GPS와 종료 직전 GPS를 시작·종료 항목으로 합칩니다.
-    const trips = resolveTripGpsList(data)
+    // 같은 위치라도 운행 시각별로 행을 남기고 좌표가 있는 항목만 지도에 표시합니다.
     const tripOrder = new Map(trips.map((trip, index) => [trip.planId, index]))
     const gpsEvents = trips.flatMap((trip) => {
       const items = []
-      if (trip.startedAt && trip.startLatitude != null && trip.startLongitude != null) {
+      if (trip.startedAt) {
         items.push({
           id: `trip-start-${trip.planId}`, time: kstDateTime(trip.startedAt),
           planId: trip.planId,
           sortTime: Date.parse(trip.startedAt), sortOrder: 0,
-          type: 'GPS_START', facilityType: null, site: trip.startFacilityName ?? '', linked: null,
+          type: 'GPS_START', site: trip.startFacilityName ?? '', linked: null,
           latitude: trip.startLatitude, longitude: trip.startLongitude,
           isGpsPoint: !trip.startFacilityName,
         })
       }
-      if (trip.endedAt && trip.endLatitude != null && trip.endLongitude != null) {
+      if (trip.endedAt) {
         items.push({
           id: `trip-end-${trip.planId}`, time: kstDateTime(trip.endedAt),
           planId: trip.planId,
           sortTime: Date.parse(trip.endedAt), sortOrder: 2,
-          type: 'GPS_END', facilityType: null, site: '', linked: null,
+          type: 'GPS_END', site: '', linked: null,
           latitude: trip.endLatitude, longitude: trip.endLongitude,
           isGpsPoint: true,
         })
@@ -195,18 +207,7 @@ const track = computed(() => {
       events: mergedEvents,
     }
   }
-  const { start, end, region } = filters.value
-  return (
-    DEMO_VEHICLE_TRACKS.find((item) => {
-      const departure = item.events[0].time
-      return (
-        item.id === vehicleId.value &&
-        (!start || departure >= start) &&
-        (!end || departure <= end) &&
-        (!region || item.region === region)
-      )
-    }) ?? null
-  )
+  return demoMatches.value.find((item) => item.id === vehicleId.value) ?? null
 })
 
 // 지도, 이벤트, 요약은 같은 경로 객체를 참조합니다. 소요 시간은 시연 기록의 출발·도착 시간 차이입니다.
@@ -231,7 +232,8 @@ watch(events, (items) => {
 function eventLocation(row) {
   if (!row.isGpsPoint) return row.site || '—'
   const key = coordinateKey(row)
-  return resolvedAddresses[key] || formatCoordinateText(row) || '—'
+  if (!key) return '위치 미수집'
+  return resolvedAddresses[key] || formatCoordinateText(row)
 }
 const departure = computed(() => events.value[0])
 const arrival = computed(() => events.value.at(-1))
@@ -336,7 +338,7 @@ const routeMarkers = computed(() => {
       }
     }
   })
-  // 같은 좌표의 시작·경유 마커를 각각 클릭할 수 있도록 표시 위치만 조정합니다.
+  // 같은 좌표의 시작·경유·종료 마커를 각각 클릭할 수 있도록 표시 위치만 조정합니다.
   const markersByPosition = new Map()
   for (const marker of markers) {
     const key = `${marker.latitude},${marker.longitude}`
@@ -386,17 +388,17 @@ function selectVehicle(row) {
   selectedVehicle.value = row
 }
 
-// 조회 버튼으로 기간·지역·차량번호 조건을 일괄 반영하고, 차량번호가 바뀌면 목록 첫 행을 자동 선택합니다.
+// 조회 버튼으로 기간·지역·차량번호 조건을 일괄 반영하고, 조건이 바뀌면 목록 첫 행을 자동 선택합니다.
 function search() {
   if (draft.start && draft.end && draft.start > draft.end) {
     error.value = '이동 시작 일시는 종료 일시보다 늦을 수 없습니다.'
     return
   }
-  const plateChanged = filters.value.plate !== draft.plate
+  const filtersChanged = Object.keys(defaults).some((key) => filters.value[key] !== draft[key])
   error.value = ''
   awaitingTarget.value = false
   filters.value = { ...draft }
-  if (plateChanged) {
+  if (filtersChanged) {
     pinnedVehicle.value = null
     selectedVehicle.value = null
     page.value = 1
@@ -441,28 +443,20 @@ async function selectMapEvent(index) {
   if (selectedEvent.value === index) eventsTable.value?.scrollToRow(index)
 }
 
-// 서버의 이벤트 유형을 사용하고 기간 내 첫 행과 마지막 행을 출발·도착으로 추정하지 않습니다.
-// 시설 종류가 포함된 응답에서는 일반 출입 기록을 경유 이벤트로 구분합니다.
+// 운행 시작·종료는 별도로 표시하고 시설 출입 기록은 모두 경유지로 표시합니다.
 function eventTone(index) {
-  const { type, facilityType } = events.value[index]
-  if (type === 'GPS_START' || type === 'DEPARTURE' || (type === 'OUT' && (!facilityType || facilityType === 'DISINFECTION_HUB'))) return 'start'
-  if (type === 'GPS_END' || type === 'ARRIVAL' || (type === 'IN' && (!facilityType || facilityType === 'LIVESTOCK_FACILITY'))) return 'end'
+  const { type } = events.value[index]
+  if (type === 'GPS_START') return 'start'
+  if (type === 'GPS_END') return 'end'
   return 'stop'
 }
 
 const eventLabels = computed(() => {
   const stopoverNumbers = new Map()
-  return events.value.map(({ type, planId }, index) => {
+  return events.value.map(({ type, planId }) => {
     const planKey = planId ?? null
-    const tone = eventTone(index)
-    if (tone !== 'stop') {
-      stopoverNumbers.delete(planKey)
-      stopoverNumbers.delete(null)
-    }
     if (type === 'GPS_START') return '시작'
     if (type === 'GPS_END') return '종료'
-    if (tone === 'start') return '출발'
-    if (tone === 'end') return '도착'
     const stopoverNumber = (stopoverNumbers.get(planKey) ?? 0) + 1
     stopoverNumbers.set(planKey, stopoverNumber)
     return String(stopoverNumber)
@@ -559,7 +553,7 @@ const eventLabels = computed(() => {
             :current-row-key="vehicleId ?? ''"
             aria-label="이동 경로 조회 차량 목록"
             height="100%"
-            empty-text="차량번호와 일치하는 차량이 없습니다."
+            empty-text="조회 조건에 맞는 차량이 없습니다."
             :row-class-name="({ row }) => (vehicleId === row.id ? 'is-selected' : '')"
             clickable
             @row-click="selectVehicle"
@@ -614,7 +608,7 @@ const eventLabels = computed(() => {
             <MapPin aria-hidden="true" />
             <p role="status">
               {{
-                !vehicleId
+                !vehicleId && vehicleCount !== 0
                   ? target && !awaitingTarget ? '연결된 차량 정보가 없습니다. 차량번호를 다시 확인해 주세요.' : '차량 목록에서 경로를 조회할 차량을 선택하세요.'
                   : '조회 조건에 맞는 이동 경로가 없습니다.'
               }}
@@ -622,8 +616,12 @@ const eventLabels = computed(() => {
           </template>
         </div>
         <div v-if="track" class="vehicle-tracks__legend" aria-label="이동 경로 범례">
-          <span class="vehicle-track-tone--start"><MapPin aria-hidden="true" />출발지</span>
-          <span class="vehicle-track-tone--end"><MapPin aria-hidden="true" />도착지</span>
+          <span v-if="events.some((event) => event.type === 'GPS_START')" class="vehicle-track-tone--start">
+            <MapPin aria-hidden="true" />시작
+          </span>
+          <span v-if="events.some((event) => event.type === 'GPS_END')" class="vehicle-track-tone--end">
+            <MapPin aria-hidden="true" />종료
+          </span>
           <span v-if="events.some((_, index) => eventTone(index) === 'stop')" class="vehicle-track-tone--stop"><i aria-hidden="true"></i>경유지</span>
           <span v-for="path in pathLegend" :key="path.planId ?? 'legacy'" :style="{ '--track-tone': path.color }">
             <i class="vehicle-tracks__legend-line" aria-hidden="true"></i>

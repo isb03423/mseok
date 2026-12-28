@@ -292,9 +292,10 @@ describe('헤더 알림 실시간 스트림 컴포저블', () => {
         });
         const data = shallowRef({ items: [], unreadCount: 0, latestNotificationId: 12 });
         const notifications = { data, refresh: vi.fn(), retry: vi.fn() };
+        const onChange = vi.fn();
         const wrapper = mount({
             setup() {
-                useNotificationStream({ enabled: () => true, notifications, account: { userId: 1 } });
+                useNotificationStream({ enabled: () => true, notifications, account: { userId: 1 }, onChange });
                 return () => null;
             },
         });
@@ -306,6 +307,10 @@ describe('헤더 알림 실시간 스트림 컴포저블', () => {
         expect(notify).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: '합성 알림' }));
         options.onSharedEvent({ event: 'notification', id: '13' });
         expect(notifications.refresh).toHaveBeenCalledTimes(1);
+        // 업무 목록 갱신 콜백은 공유 탭의 알림, resync, 재연결에도 호출한다.
+        options.onSharedEvent({ event: 'resync' });
+        options.onSharedOpen();
+        expect(onChange).toHaveBeenCalledTimes(4);
         wrapper.unmount();
     });
 });
@@ -527,5 +532,24 @@ describe('토스트와 SSE 알림 중복 방지', () => {
         localToast.close();
         nextToast.close();
         notification.close();
+    });
+
+    it('닫은 뒤 토큰 갱신이 실패하면 인증 오류를 알리지 않는다', async () => {
+        vi.spyOn(client, 'getAccessToken').mockReturnValue('expired-token');
+        let failRefresh;
+        const refresh = vi.spyOn(client, 'refreshAccessToken')
+            .mockReturnValue(new Promise((resolve, reject) => { failRefresh = reject; }));
+        const onAuthError = vi.fn();
+        const handle = openSseStream('/notifications/stream', {
+            fetchImpl: vi.fn(async () => ({ ok: false, status: 401, body: null })),
+            onAuthError,
+        });
+
+        await flushPromises();
+        expect(refresh).toHaveBeenCalled();
+        handle.close();
+        failRefresh(new Error('refresh failed'));
+        await flushPromises();
+        expect(onAuthError).not.toHaveBeenCalled();
     });
 });

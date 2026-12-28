@@ -28,6 +28,11 @@ const RECORDS = [
 
 // 시연 운행 상태만 탭에 저장해 새로고침 이후에도 모의 서버 응답을 복원합니다.
 const RUNNING_KEY = 'mseok.driver.demo-running';
+const ROUTE_KEY = 'mseok.driver.demo-route';
+const TRAVEL_FACILITIES = {
+    origins: [{ facilityId: 1, facilityName: '김포 거점소독시설', region: '김포시' }],
+    destinations: [{ facilityId: 2, facilityName: '김포 시범농장', region: '김포시' }],
+};
 export function createDriverDemoApi() {
     const vehicle = { id: 'demo-vehicle-1', plate: DEMO_PLATE, type: '가축 운반', status: '등록' };
     function listVehicles() {
@@ -62,8 +67,22 @@ export function createDriverDemoApi() {
     // 화면은 아래 함수로 요청합니다. 공통 경로와 메서드는 여기에서 연결합니다.
     return {
         listVehicles: () => request('GET', VEHICLES_PATH),
-        async setRunning(vehicleId, running) {
+        listTravelFacilities: () => TRAVEL_FACILITIES,
+        async setRunning(vehicleId, running, { originFacilityId, destinationFacilityId } = {}) {
             if (vehicleId !== vehicle.id) throw new Error('등록된 차량이 없습니다.');
+            if (running) {
+                const origin = TRAVEL_FACILITIES.origins.find((item) => item.facilityId === originFacilityId);
+                const destination = TRAVEL_FACILITIES.destinations.find(
+                    (item) => item.facilityId === destinationFacilityId,
+                );
+                if (!origin || !destination) throw new Error('선택할 수 없는 시설입니다.');
+                sessionStorage.setItem(
+                    ROUTE_KEY,
+                    JSON.stringify({ routeFrom: origin.facilityName, routeTo: destination.facilityName }),
+                );
+            } else {
+                sessionStorage.removeItem(ROUTE_KEY);
+            }
             sessionStorage.setItem(RUNNING_KEY, String(running));
             return listVehicles()[0];
         },

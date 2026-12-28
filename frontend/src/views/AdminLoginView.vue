@@ -13,6 +13,7 @@ import { createAdminDemoAuth } from '../api/adminDemoAuth.js'
 import { CONSOLE_MENU_KEY } from '../api/consoleMenus.js'
 import {
   accountApiMessage, changeAdminPassword, changeAdminUserRole, confirmReset, createAdminUser, listAdminHubs,
+  createLivestockManager, listLivestockFacilities, listLivestockManagers, updateLivestockManager,
   listAdminUsers, loginAdmin, requestAdminPasswordIdentity, restoreAdminLogin, updateAdminProfile, verifyAdminPasswordIdentity,
 } from '../api/auth.js'
 import { consumePortOneRedirect, portOneConfigured, startPortOne } from '../api/portone.js'
@@ -64,11 +65,23 @@ const userManagement = demoMode ? {
   list: () => auth.listUsers(account.value.id),
   create: (draft) => auth.createUser(account.value.id, draft),
   changeRole: (id, role, organization) => auth.changeUserRole(account.value.id, id, role, organization),
+  livestock: {
+    list: () => auth.listLivestockManagers(account.value.id),
+    facilities: () => auth.livestockFacilities(account.value.id),
+    create: (draft) => auth.createLivestockManager(account.value.id, draft),
+    update: (userId, changes) => auth.updateLivestockManager(account.value.id, userId, changes),
+  },
 } : {
   list: listAdminUsers,
   hubs: listAdminHubs,
   create: createAdminUser,
   changeRole: changeAdminUserRole,
+  livestock: {
+    list: listLivestockManagers,
+    facilities: listLivestockFacilities,
+    create: createLivestockManager,
+    update: updateLivestockManager,
+  },
 }
 
 // 탭에 세션 기록이 있을 때만 복원합니다. 확인이 끝나면 대시보드 또는 로그인 화면 중 하나를 표시합니다.
