@@ -19,6 +19,8 @@ export function applyDriverPlans(vehicles, plans) {
             ...vehicle,
             running: plans === null ? null : Boolean(active),
             planId: active?.planId ?? null,
+            startedAt: active?.startedAt ?? null,
+            canSelectDestination: active?.status === 'ARRIVED' && active.canSelectDestination === true,
             operationEnabled: plans !== null && (Boolean(active) || vehicle.status === '등록'),
         };
     });
@@ -45,16 +47,24 @@ export async function loadTravelFacilities(signal) {
     return facilities;
 }
 
-// 시작·종료 응답으로만 카드의 운행 상태를 갱신합니다. 출발지·도착지는 시작할 때만 보냅니다.
+// 다음 도착지는 기존 운행 ID를 지정해 요청하므로 오래된 확인창에서 새 운행을 덮어쓸 수 없습니다.
+export async function startNextDriverPlan(vehicle, destinationFacilityId) {
+    const plan = await postData(`/me/vehicles/${vehicle.id}/travel-plan/${vehicle.planId}/next`, { destinationFacilityId });
+    if (plan?.status !== 'DRIVING' || plan.planId === vehicle.planId) throw new Error('Invalid next travel plan');
+    return updatedDriverVehicle(vehicle, plan);
+}
+
 export async function setDriverRunning(vehicle, running, route) {
     const path = `/me/vehicles/${vehicle.id}/travel-plan`;
     const plan = running ? await postData(path, route) : await postData(`${path}/${vehicle.planId}/finish`);
+    return updatedDriverVehicle(vehicle, plan);
+}
+
+function updatedDriverVehicle(vehicle, plan) {
     if (!plan?.planId || plan.vehicleId !== vehicle.id || !['DRIVING', 'ARRIVED', 'ENDED'].includes(plan.status)) {
         throw new Error('Invalid travel plan response');
     }
-    const active = plan.status === 'DRIVING' || plan.status === 'ARRIVED';
-    return { ...vehicle, running: active, planId: active ? plan.planId : null,
-        operationEnabled: active || vehicle.status === '등록' };
+    return applyDriverPlans([vehicle], plan.status === 'ENDED' ? [] : [plan])[0];
 }
 
 export async function recordDriverPosition(vehicle, position, signal) {
@@ -88,7 +98,7 @@ function certificateView(item) {
         treatment: item.disinfectionNote,
         date: displayDateTime(item.completedAt),
         month: datePart(item.completedAt).slice(0, 7),
-        status: item.status === 'VALID' ? '유효' : '만료',
+        status: ({ VALID: '유효', USED: '사용 완료' })[item.status] ?? '만료',
     };
 }
 

@@ -35,6 +35,7 @@ export function createLivestockDemoApi() {
             decisionReason: null,
             ...saved[item.visitId],
             canDecide: item.canDecide && !saved[item.visitId],
+            canApprove: item.canDecide && !saved[item.visitId],
         }));
     }
 
@@ -57,7 +58,7 @@ export function createLivestockDemoApi() {
                 validUntil: item.validUntil,
                 disinfectionNote: '차량 내외부 분무소독',
                 regionName: '김포시',
-                status: expired ? 'EXPIRED' : 'VALID',
+                status: decisions()[item.visitId]?.decision === 'APPROVED' ? 'USED' : expired ? 'EXPIRED' : 'VALID',
                 maskedDriverName: '김*석',
                 maskedDriverPhone: '010-****-1234',
                 routeFrom: item.routeFrom,

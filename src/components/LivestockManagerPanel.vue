@@ -174,7 +174,7 @@ const reactivate = (manager) => save(() => props.management.update(manager.userI
           <option value="" disabled>시설 선택</option>
           <option v-for="facility in facilities.data.value ?? []" :key="facility.facilityId"
             :value="facility.facilityId">
-            {{ facility.facilityName }}{{ facility.region ? ` (${facility.region})` : '' }}
+            {{ facility.facilityName }}
           </option>
         </select>
       </label>

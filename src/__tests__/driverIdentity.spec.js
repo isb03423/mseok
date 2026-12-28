@@ -108,6 +108,48 @@ describe('운전자 운행 시작 경로 선택', () => {
         await click('.driver-vehicle', '운행 시작');
     }
 
+    it('시설 도착 승인과 필증 사용 후에만 다음 도착지를 저장하고 새 운행에서는 버튼을 숨긴다', async () => {
+        requestVerification.mockResolvedValue({ identityVerificationId: authRequestId });
+        let plan = { planId: 7, vehicleId: 1, status: 'ARRIVED', canSelectDestination: false };
+        const nextUrl = '/me/vehicles/1/travel-plan/7/next';
+        transport.mockImplementation(async ({ url, data }) => {
+            if (url === '/auth/driver/identity/requests') return success({ authRequestId });
+            if (url.endsWith('/driver-verify')) return success({ accessToken: 'test-driver-token' });
+            if (url === '/me/vehicles') return success({ vehicles: [{ vehicleId: 1, plateNumber: '00가0000', status: 'ACTIVE' }] });
+            if (url === '/me/travel-plans') return success([plan]);
+            if (url === '/me/travel-facilities') return success({ origins: [], destinations: travelFacilities.destinations });
+            if (url === nextUrl) {
+                expect(JSON.parse(data)).toEqual({ destinationFacilityId: 2 });
+                plan = { vehicleId: 1, planId: 8, status: 'DRIVING', canSelectDestination: false };
+                return success(plan);
+            }
+            throw new Error('Unexpected API call: ' + url);
+        });
+        await startFrom();
+        await click('.driver-intro__actions', '내 차량 관리 >');
+        const card = () => view.get('.driver-vehicle');
+        expect(card().text()).not.toContain('도착지 선택');
+        plan = { ...plan, canSelectDestination: true };
+        streamController.enqueue(new TextEncoder().encode('event: travel-plan-changed\ndata: true\n\n'));
+        await flushPromises();
+        await click('.driver-vehicle', '도착지 선택');
+        await click('.driver-operation-dialog', '확인');
+        expect(dialog().text()).toContain('도착지를 선택해 주세요.');
+        expect(transport.mock.calls.some(([cfg]) => cfg.url === nextUrl)).toBe(false);
+        await dialog().get('select').setValue(2);
+        await click('.driver-operation-dialog', '취소');
+        expect(card().text()).toContain('도착지 선택');
+        await click('.driver-vehicle', '도착지 선택');
+        await dialog().get('select').setValue(2);
+        await click('.driver-operation-dialog', '확인');
+        expect(transport.mock.calls.filter(([config]) => config.url === nextUrl)).toHaveLength(1);
+        expect(card().text()).not.toContain('도착지 선택');
+        expect(card().text()).toContain('운행 종료');
+        streamController.enqueue(new TextEncoder().encode('event: travel-plan-changed\ndata: true\n\n'));
+        await flushPromises();
+        expect(card().text()).not.toContain('도착지 선택');
+    });
+
     // 도착지만 표시하고, 도착지 없이 확인하면 운행 시작 요청을 보내지 않습니다.
     it('도착지를 고르기 전에는 요청하지 않고, 다시 열면 선택과 오류를 비운다', async () => {
         await openStartDialog(async () => success(travelFacilities));
@@ -126,10 +168,10 @@ describe('운전자 운행 시작 경로 선택', () => {
         expect(dialog().get('select').element.selectedIndex).toBe(0);
     });
 
-    it('시설 선택지에 지역을 함께 표시한다', async () => {
+    it('도착지 선택지에는 시설명만 표시한다', async () => {
         await openStartDialog(async () => success(travelFacilities));
         await flushPromises();
-        expect(dialog().text()).toContain('합성 축산시설 (합성군)');
+        expect(dialog().get('option[value="2"]').text()).toBe('합성 축산시설');
     });
 
     it('선택할 시설이 없으면 다시 조회할 수 있다', async () => {
@@ -230,14 +272,14 @@ describe('운전자 PortOne 본인인증', () => {
             if (url === '/me/disinfection-certificates') return success({ items: [{ certificateId: 5 }] });
             if (url === '/me/disinfection-certificates/5') return success({
                 certificateId: 5, certificateNo: 'TEST-5', region: '시설 소재지',
-                disinfectionZoneType: '관리지역, 기타', regionName: '합성 소독지역',
+                disinfectionZoneType: '기타, 관리지역', regionName: '충남 예산군 삽교읍 합성로 15',
             });
             throw new Error(`Unexpected API call: ${url}`);
         });
         await startFrom();
         await view.findAll('button').find((button) => button.text() === '소독필증 조회 >').trigger('click');
         await flushPromises();
-        expect(view.get('.disinfection-certificate').text()).toContain('소독지역관리지역, 기타 · 합성 소독지역');
+        expect(view.get('.disinfection-certificate').text()).toContain('소독지역관리지역, 기타(충남 예산군 삽교읍)');
     });
 
     // 운행 조회가 실패해도 기존 본인 차량 및 소독필증 업무 메뉴는 계속 제공합니다.
@@ -272,8 +314,12 @@ describe('운전자 PortOne 본인인증', () => {
     it('운행 시작과 종료를 확인한 뒤 실제 차량의 운행 API로 요청한다', async () => {
         requestVerification.mockResolvedValue({ identityVerificationId: authRequestId });
         const watchPosition = vi.fn(() => 0);
+        const getCurrentPosition = vi.fn();
         const clearWatch = vi.fn();
-        vi.stubGlobal('navigator', { geolocation: { watchPosition, clearWatch } });
+        const startResponse = Promise.withResolvers();
+        const timestamp = Date.now();
+        const position = { coords: { latitude: 35.1, longitude: 128.2, speed: 10 }, timestamp };
+        vi.stubGlobal('navigator', { geolocation: { getCurrentPosition, watchPosition, clearWatch } });
         let running = false;
         transport.mockImplementation(async ({ url, method }) => {
             if (url === '/auth/driver/identity/requests') return success({ authRequestId });
@@ -283,7 +329,7 @@ describe('운전자 PortOne 본인인증', () => {
             if (url === '/me/travel-facilities') return success(travelFacilities);
             if (method === 'post' && url === '/me/vehicles/1/travel-plan') {
                 running = true;
-                return success({ vehicleId: 1, planId: 5, status: 'DRIVING' });
+                return startResponse.promise;
             }
             if (method === 'post' && url === '/me/vehicles/1/travel-plan/5/finish') {
                 running = false;
@@ -302,14 +348,19 @@ describe('운전자 PortOne 본인인증', () => {
         expect(watchPosition).not.toHaveBeenCalled();
         await chooseRoute();
         await clickButton(view.get('.driver-operation-dialog'), '운행 시작');
+        expect(getCurrentPosition).toHaveBeenCalledOnce();
+        getCurrentPosition.mock.calls[0][0](position);
+        expect(transport.mock.calls.some(([config]) => config.url.endsWith('/gps-tracks'))).toBe(false);
+        startResponse.resolve(success({
+            vehicleId: 1, planId: 5, status: 'DRIVING', startedAt: new Date(timestamp - 100).toISOString(),
+        }));
         await flushPromises();
         const startCall = transport.mock.calls.find(([config]) => config.url === '/me/vehicles/1/travel-plan')[0];
         expect(JSON.parse(startCall.data)).toEqual({ originFacilityId: 1, destinationFacilityId: 2 });
         expect(card.get('[role="status"]').text()).toContain('운행 중');
         expect(watchPosition).toHaveBeenCalledTimes(1);
-        const timestamp = Date.now();
-        const position = { coords: { latitude: 35.1, longitude: 128.2, speed: 10 }, timestamp };
         await watchPosition.mock.calls[0][0](position);
+        expect(transport.mock.calls.filter(([config]) => config.url.endsWith('/gps-tracks'))).toHaveLength(1);
         await flushPromises();
         const gpsCall = transport.mock.calls.find(([config]) => config.url === '/me/travel-plans/5/gps-tracks')[0];
         expect(JSON.parse(gpsCall.data)).toEqual({

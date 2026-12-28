@@ -42,7 +42,7 @@ async function confirmIssue() {
         ...(row.driverPhone ? { driverPhone: row.driverPhone } : {}),
         ...(row.vehicleType ? { vehicleType: row.vehicleType } : {}),
         ...(row.routeFrom ? { routeFrom: row.routeFrom } : {}),
-        ...(row.routeTo ? { routeTo: row.routeTo } : {}),
+        destinationFacilityId: row.destinationFacilityId,
         // 선택된 소독내용이 있을 때만 완료 요청의 필증 비고에 전달합니다.
         ...(row.disinfectionNote ? { disinfectionNote: row.disinfectionNote } : {}),
         ...(row.disinfectionZoneType ? { disinfectionZoneType: row.disinfectionZoneType } : {}),

@@ -412,7 +412,6 @@ const gpsOption = computed(() => ({
       <section class="overview-card overview-gps">
         <header class="overview-card__header">
           <h2><Satellite aria-hidden="true" />차량/GPS 이동 관제 현황</h2>
-          <!-- 실시간 관제 화면이 제거되어 종합현황에서는 GPS 집계만 표시합니다. -->
         </header>
         <dl class="overview-split overview-gps__counts">
           <div>

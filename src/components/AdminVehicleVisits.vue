@@ -66,7 +66,7 @@ const checkedCertificateStates = reactive(new Map())
 // 필증이 연결된 출입 건은 유효 여부를 표시하고, 필증이 없는 건은 기존 조회 결과를 사용합니다.
 function isDisinfectionConfirmed(status, fallback) {
   if (status === 'VALID') return true
-  if (status === 'EXPIRED') return false
+  if (status === 'EXPIRED' || status === 'USED') return false
   return fallback
 }
 
@@ -205,6 +205,10 @@ const preview = computed(() => {
       date: displayDateTime(info.disinfectedAt), completion: '완료',
     },
   }
+})
+const certificateNotice = computed(() => {
+  if (certificate.data.value?.status === 'USED') return '사용 완료된 소독필증입니다.'
+  return unconfirmedPreview.value ? '위 차량의 소독 상태를 확인이 필요합니다.' : undefined
 })
 
 // 다른 행을 선택하면 미리보기만 바꾸며, 같은 행을 다시 눌러도 선택을 해제하지 않습니다.
@@ -434,7 +438,7 @@ function toggleSort() {
               :serial="preview.number"
               :details="preview.details"
               heading-tag="h3"
-              :notice="unconfirmedPreview ? '위 차량의 소독 상태를 확인이 필요합니다.' : undefined"
+              :notice="certificateNotice"
               :notice-warning="unconfirmedPreview"
             />
           </template>

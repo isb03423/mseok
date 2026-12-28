@@ -52,3 +52,22 @@ export function regionSearchNames(province) {
   const shortName = shortProvinceName(province)
   return [...new Set([province, shortName])].join(',')
 }
+
+
+// 소독필증에는 시·군·구와 이어지는 행정구·읍·면까지 표시합니다.
+const ADDRESS_PROVINCES = new Set([
+  ...PROVINCES, ...PROVINCES.map(shortProvinceName), '전라북도',
+])
+
+export function disinfectionLocality(address) {
+  const tokens = address?.trim().replace(/^\(?\d{5}\)?\s+/, '').split(/[\s,]+/) ?? []
+  const locality = []
+  if (ADDRESS_PROVINCES.has(tokens[0])) locality.push(tokens.shift())
+  if (/^[가-힣]+[시군구]$/.test(tokens[0])) {
+    const district = tokens.shift()
+    locality.push(district)
+    if (district.endsWith('시') && /^[가-힣]+구$/.test(tokens[0])) locality.push(tokens.shift())
+  }
+  if (/^[가-힣]+[읍면]$/.test(tokens[0])) locality.push(tokens.shift())
+  return locality.join(' ')
+}

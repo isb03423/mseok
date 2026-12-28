@@ -28,17 +28,19 @@ const demoMode = isDemoMode();
 const demo = demoMode ? createLivestockDemoApi() : null;
 const DEMO_SESSION_KEY = 'mseok.livestock.demo-authenticated';
 const PAGE_SIZE = 10;
-// 서버의 judgmentReason을 화면 문구와 색으로만 옮깁니다. 승인 가능 여부는 canDecide를 따릅니다.
+// 승인과 거절의 가능 여부는 서버의 판정 결과를 따릅니다.
 const STATUSES = {
     DISINFECT_OK: ['소독필증 유효', 'normal'],
     REDISINFECT_OK: ['소독필증 유효', 'normal'],
     NO_RECORD: ['소독필증 없음', 'danger'],
+    CERTIFICATE_USED: ['소독필증 사용 완료', 'danger'],
     UNREGISTERED: ['미등록 차량', 'warning'],
     NO_REDISINFECT_AFTER_RISK: ['재소독 미확인', 'danger'],
     RECOGNITION_FAIL: ['번호판 인식 실패', 'danger'],
 };
 const DECIDED = { APPROVED: ['진입 승인', 'normal'], REJECTED: ['진입 거절', 'danger'] };
-const statusOf = (item) => DECIDED[item.decision] ?? STATUSES[item.judgmentReason] ?? ['확인 필요', 'warning'];
+const statusOf = (item) => DECIDED[item.decision] ??
+    ((item.canDecide || item.judgment === 'FULFILLED') && item.approvalBlockedReason ? [item.approvalBlockedReason, 'danger'] : STATUSES[item.judgmentReason]) ?? ['확인 필요', 'warning'];
 const routeText = (item) => [item.routeFrom, item.routeTo].filter(Boolean).join(' → ');
 
 const profile = ref(null);
@@ -48,7 +50,8 @@ const identityError = ref('');
 const identityNotice = ref('');
 const heading = ref(null);
 const page = ref(1);
-const arrivalMonth = ref('');
+// 화면을 열거나 초기화할 때 한국 시간 기준 오늘 도착한 차량부터 보여 줍니다.
+const arrivalDate = ref(datePart(new Date()));
 const arrivalConditions = [
     { value: 'DISINFECT_OK', label: '소독필증 유효', tone: 'normal' },
     { value: 'UNREGISTERED', label: '미등록 차량', tone: 'warning' },
@@ -58,7 +61,7 @@ const allArrivalConditions = arrivalConditions.map(({ value }) => value);
 const selectedArrivalConditions = ref([...allArrivalConditions]);
 // 세 조건이 모두 켜져 있으면 기존 전체 목록을 그대로 조회합니다.
 const hasConditionFilter = computed(() => selectedArrivalConditions.value.length !== allArrivalConditions.length);
-const hasArrivalFilter = computed(() => Boolean(arrivalMonth.value || hasConditionFilter.value));
+const hasArrivalFilter = computed(() => Boolean(arrivalDate.value || hasConditionFilter.value));
 const certificateId = ref(null);
 const dialog = ref(null);
 const reason = ref('');
@@ -89,21 +92,21 @@ const isSignedOut = (error) => !demoMode && ([401, 403].includes(error.response?
 const arrivals = useApiQuery(
     () => Boolean(profile.value) && {
         page: hasArrivalFilter.value ? 0 : page.value - 1,
-        month: arrivalMonth.value,
+        date: arrivalDate.value,
         conditions: hasConditionFilter.value ? selectedArrivalConditions.value : null,
     },
-    async ({ page: index, month, conditions }, signal) => {
+    async ({ page: index, date, conditions }, signal) => {
         if (conditions?.length === 0) return { items: [], pageInfo: { totalPages: 0 } };
-        // 일반 목록과 월별 조회 모두 만료 필증 차량을 카드로 표시하지 않습니다.
+        // 일반 목록과 날짜별 조회 모두 만료 필증 차량을 카드로 표시하지 않습니다.
         const load = async (page) => {
             const result = demo ? demo.loadArrivals() : await guard(loadArrivals({ page, size: PAGE_SIZE }, signal), signal);
             return { ...result, items: result.items.filter((item) => item.judgmentReason !== 'EXPIRED') };
         };
         const first = await load(index);
-        if (!month && !conditions) return first;
-        // 월과 상태를 함께 적용해 서버의 다른 페이지에 있는 차량도 조회합니다.
+        if (!date && !conditions) return first;
+        // 도착일과 상태를 함께 적용해 서버의 다른 페이지에 있는 차량도 조회합니다.
         const matches = (item) =>
-            (!month || datePart(item.arrivedAt).slice(0, 7) === month) &&
+            (!date || datePart(item.arrivedAt) === date) &&
             (!conditions || conditions.includes(
                 item.judgmentReason === 'REDISINFECT_OK' ? 'DISINFECT_OK' : item.judgmentReason,
             ));
@@ -170,6 +173,11 @@ watch(arrivals.data, (result) => {
 });
 
 const certificate = computed(() => certificateQuery.data.value);
+const certificateNotice = computed(() => {
+    if (certificate.value?.status === 'USED') return '사용 완료된 소독필증입니다.';
+    if (certificate.value?.status === 'EXPIRED') return '만료된 소독필증입니다.';
+    return undefined;
+});
 const certificateDetails = computed(() => {
     const record = certificate.value;
     return record && {
@@ -196,7 +204,7 @@ function closeCertificate() {
 }
 
 function requestDecision(item, decision) {
-    if (deciding.value) return;
+    if (deciding.value || !item.canDecide || (decision === 'APPROVED' && item.canApprove === false)) return;
     reason.value = '';
     dialogError.value = '';
     notice.value = '';
@@ -233,6 +241,7 @@ async function confirmDecision() {
     } finally {
         deciding.value = false;
         arrivals.refresh();
+        if (!demo && !rejecting) notifications.refresh();
     }
 }
 
@@ -241,7 +250,7 @@ function resetScreen() {
     stop();
     profile.value = null;
     page.value = 1;
-    arrivalMonth.value = '';
+    arrivalDate.value = datePart(new Date());
     selectedArrivalConditions.value = [...allArrivalConditions];
     certificateId.value = null;
     alertsOpen.value = false;
@@ -427,7 +436,7 @@ onUnmounted(() => {
                     v-if="certificate"
                     :serial="certificate.certificateNo"
                     :details="certificateDetails"
-                    :notice="certificate.status === 'VALID' ? undefined : '유효기간이 지난 소독필증입니다.'"
+                    :notice="certificateNotice"
                     :notice-warning="certificate.status !== 'VALID'"
                 />
                 <ApiQueryStatus
@@ -444,10 +453,10 @@ onUnmounted(() => {
                     <h2>도착 차량</h2>
                     <div class="livestock-panel__actions">
                         <input
-                            v-model="arrivalMonth"
+                            v-model="arrivalDate"
                             class="livestock-panel__month"
-                            type="month"
-                            aria-label="월별조회"
+                            type="date"
+                            aria-label="도착일 조회"
                             @change="page = 1"
                         />
                         <button
@@ -495,10 +504,6 @@ onUnmounted(() => {
                             <dl class="livestock-arrival__info">
                                 <dt>도착</dt>
                                 <dd>{{ displayDateTime(item.arrivedAt) }}</dd>
-                                <template v-if="item.validUntil">
-                                    <dt>유효기간</dt>
-                                    <dd>{{ displayDateTime(item.validUntil) }}</dd>
-                                </template>
                                 <template v-if="routeText(item)">
                                     <dt>이동 경로</dt>
                                     <dd>{{ routeText(item) }}</dd>
@@ -520,7 +525,7 @@ onUnmounted(() => {
                                 <button
                                     type="button"
                                     class="admin-auth__action livestock-arrival__button"
-                                    :disabled="deciding"
+                                    :disabled="deciding || item.canApprove === false"
                                     @click="requestDecision(item, 'APPROVED')"
                                 >
                                     진입 승인

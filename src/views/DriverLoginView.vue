@@ -16,7 +16,7 @@ import { requestDriverIdentity, verifyDriverIdentity } from '../api/auth.js';
 import { apiMessage, hasStoredSession, isDemoMode, logout, restoreSession } from '../api/client.js';
 import {
     applyDriverPlans, loadDriverCertificate, loadDriverCertificates, loadDriverPlans, loadDriverVehicles,
-    loadTravelFacilities, setDriverRunning, subscribeDriverPlans,
+    loadTravelFacilities, setDriverRunning, startNextDriverPlan, subscribeDriverPlans,
 } from '../api/driver.js';
 import { consumePortOneRedirect, portOneConfigured, startPortOne, useMockIdentity } from '../api/portone.js';
 import { loadAllPages } from '../api/operations.js';
@@ -56,22 +56,21 @@ const activeVehicle = computed(
     () => vehicles.value.find((vehicle) => vehicle.plate === selectedVehicle.value) ?? vehicles.value[0],
 );
 const operation = ref(null);
-const isDestinationPreview = ref(false);
+const isNextTrip = ref(false);
 const operationBusy = ref(false);
 const operationError = ref('');
-// 도착지 버튼에서 열면 운행 중인 차량에도 시작 확인창과 같은 내용을 표시합니다.
-const isEndingRun = computed(() => Boolean(operation.value?.running) && !isDestinationPreview.value);
+const isEndingRun = computed(() => Boolean(operation.value?.running) && !isNextTrip.value);
 const operationLabel = computed(() => (isEndingRun.value ? '운행 종료' : '운행 시작'));
-const isStartingRun = computed(() => authenticated.value && Boolean(operation.value) && !isEndingRun.value);
+const needsDestination = computed(() => authenticated.value && Boolean(operation.value) && !isEndingRun.value);
 const destinationFacilityId = ref('');
 // 확인창을 닫거나 로그아웃하면 조회 조건이 꺼지면서 진행 중인 요청도 취소됩니다.
 const travelFacilities = useApiQuery(
-    () => isStartingRun.value,
+    () => needsDestination.value,
     (_, signal) => (demoMode ? api.listTravelFacilities() : loadTravelFacilities(signal)),
 );
 const hasNoTravelFacilities = computed(() => {
     const data = travelFacilities.data.value;
-    return Boolean(data) && (!data.origins.length || !data.destinations.length);
+    return Boolean(data) && (!data.destinations.length || (!isNextTrip.value && !data.origins.length));
 });
 const gps = useDriverGpsTracking();
 function gpsStatusFor(vehicle) {
@@ -104,7 +103,8 @@ watch(planUpdates.data, (plans) => {
     vehicles.value = applyDriverPlans(vehicles.value, plans);
     if (operation.value) {
         const updated = vehicles.value.find((vehicle) => vehicle.id === operation.value.id);
-        if (updated?.planId !== operation.value.planId || updated?.running !== operation.value.running) {
+        if (updated?.planId !== operation.value.planId || updated?.running !== operation.value.running
+            || (isNextTrip.value && !updated?.canSelectDestination)) {
             operation.value = null;
         }
     }
@@ -165,50 +165,58 @@ async function show(next, replace = false) {
 }
 
 // 운행 상태가 조회된 차량은 모드와 관계없이 같은 확인창에서 시작·종료합니다.
-function requestOperation(vehicle, preview = false) {
+function requestOperation(vehicle, nextTrip = false) {
     if (typeof vehicle.running !== 'boolean' || vehicle.operationEnabled === false || operationBusy.value || !authenticated.value) return;
+    if (nextTrip && !vehicle.canSelectDestination) return;
+    isNextTrip.value = nextTrip;
     operation.value = vehicle;
-    isDestinationPreview.value = preview;
     operationError.value = '';
     destinationFacilityId.value = '';
 }
 async function confirmOperation() {
     if (!operation.value || operationBusy.value || !authenticated.value) return;
-    // 도착지 버튼에서 연 미리보기는 확인창만 닫고 차량의 운행 상태는 바꾸지 않습니다.
-    if (isDestinationPreview.value) {
-        operation.value = null;
-        return;
-    }
     operationError.value = '';
     let travelRoute;
-    if (isStartingRun.value) {
+    if (needsDestination.value) {
         // 목록이 없으면 확인창의 로딩·오류·빈 목록 안내만 남기고 요청하지 않습니다.
         if (!travelFacilities.data.value || hasNoTravelFacilities.value) return;
         if (destinationFacilityId.value === '') {
             operationError.value = '도착지를 선택해 주세요.';
             return;
         }
-        // 화면에서는 도착지만 선택하고, API에 필요한 출발지는 목록의 첫 시설을 사용합니다.
-        travelRoute = {
-            originFacilityId: travelFacilities.data.value.origins[0].facilityId,
-            destinationFacilityId: destinationFacilityId.value,
-        };
+        // 다음 운행은 서버가 진입 승인 시설을 출발지로 지정합니다.
+        if (!isNextTrip.value) {
+            travelRoute = {
+                originFacilityId: travelFacilities.data.value.origins[0].facilityId,
+                destinationFacilityId: destinationFacilityId.value,
+            };
+        }
     }
     operationBusy.value = true;
     const vehicle = operation.value;
+    const firstPosition = !demoMode && !isEndingRun.value ? gps.captureStartPosition() : null;
     try {
-        const updated = demoMode ? await api.setRunning(vehicle.id, !vehicle.running, travelRoute)
-            : await setDriverRunning(vehicle, !vehicle.running, travelRoute);
+        let updated;
+        if (isNextTrip.value) updated = await startNextDriverPlan(vehicle, destinationFacilityId.value);
+        else if (demoMode) updated = await api.setRunning(vehicle.id, !vehicle.running, travelRoute);
+        else updated = await setDriverRunning(vehicle, !vehicle.running, travelRoute);
         if (operation.value !== vehicle || !authenticated.value) return;
         vehicles.value = vehicles.value.map((item) => (item.id === updated.id ? updated : item));
         operation.value = null;
-        showToast(updated.running ? '운행을 시작했습니다.' : '운행을 종료했습니다.');
+        if (isNextTrip.value) showToast('다음 도착지를 저장했습니다.');
+        else showToast(updated.running ? '운행을 시작했습니다.' : '운행을 종료했습니다.');
         if (!demoMode) {
-            if (updated.running) gps.start(updated);
+            if (updated.running) gps.start(updated, firstPosition);
             else gps.stop(vehicle.planId);
         }
     } catch (error) {
-        operationError.value = apiMessage(error, '운행 상태를 변경하지 못했습니다. 다시 시도해 주세요.');
+        if (isNextTrip.value && error.response?.status === 409) {
+            operation.value = null;
+            showToast('운행 상태가 변경되어 다시 조회합니다.', 'warning');
+            planRefreshRequested.value = true;
+        } else {
+            operationError.value = apiMessage(error, '운행 상태를 변경하지 못했습니다. 다시 시도해 주세요.');
+        }
     } finally {
         operationBusy.value = false;
     }
@@ -631,22 +639,22 @@ function closeHistory() {
             <AppConfirmDialog
                 class="driver-operation-dialog"
                 :model-value="Boolean(operation)"
-                :title="isDestinationPreview ? '도착지 선택 확인' : operationLabel + ' 확인'"
-                :confirm-text="isDestinationPreview ? '확인' : operationLabel"
+                :title="isNextTrip ? '다음 도착지 선택' : operationLabel + ' 확인'"
+                :confirm-text="isNextTrip ? '확인' : operationLabel"
                 :busy="operationBusy"
                 busy-label="운행 상태 변경 중"
                 :error="operationError"
                 @cancel="operation = null"
                 @confirm="confirmOperation"
             >
-                <!-- 도착지 버튼에서 열었을 때는 도착지 선택 안내를 표시합니다. -->
+                <!-- 진입 승인 후에는 운행을 이어갈 목적지만 선택합니다. -->
                 <p class="driver-operation-dialog__message">
-                    {{ isDestinationPreview ? '도착지를 선택하시겠습니까?' : `정말 운행을 ${isEndingRun ? '종료' : '시작'}하겠습니까?` }}
+                    {{ isNextTrip ? '진입한 시설에서 출발할 다음 도착지를 선택해 주세요.' : `정말 운행을 ${isEndingRun ? '종료' : '시작'}하겠습니까?` }}
                 </p>
-                <p v-if="!demoMode && isStartingRun">
+                <p v-if="!demoMode && needsDestination && !isNextTrip">
                     위치 권한을 허용하면 운행 중 이동 경로를 기록합니다.
                 </p>
-                <template v-if="isStartingRun">
+                <template v-if="needsDestination">
                     <ApiQueryStatus
                         v-if="travelFacilities.pending.value || travelFacilities.error.value"
                         :pending="travelFacilities.pending.value"
@@ -669,7 +677,7 @@ function closeHistory() {
                                     :key="facility.facilityId"
                                     :value="facility.facilityId"
                                 >
-                                    {{ facility.facilityName }}{{ facility.region ? ` (${facility.region})` : '' }}
+                                    {{ facility.facilityName }}
                                 </option>
                             </select>
                             <ChevronDown class="driver-select-arrow" :size="18" aria-hidden="true" />

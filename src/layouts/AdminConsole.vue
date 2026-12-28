@@ -547,6 +547,8 @@ function togglePopover(name) {
           v-else-if="showHubPlateRecognition"
           :facility="account.organization || ''"
           :facility-id="account.facilityId"
+          :facility-address="account.facilityAddress"
+          :facility-region="account.facilityRegion"
         />
         <HubEquipmentMonitoringView v-else-if="showEquipment" />
       </main>

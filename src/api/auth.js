@@ -28,6 +28,8 @@ function adminProfile(user) {
         name: user.userName,
         phone: user.phone ?? user.phoneNumber ?? '',
         facilityId: user.facilityId,
+        facilityAddress: user.facilityAddress,
+        facilityRegion: user.facilityRegion,
     };
 }
 

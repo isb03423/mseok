@@ -100,7 +100,7 @@ const selected = computed(() => {
   return {
     ...selectedRow.value, registered: result.registered, category: result.vehicleCategory,
     lastDisinfection: displayDateTime(result.latestDisinfectionAt),
-    certificate: ({ VALID: '유효', EXPIRED: '만료', NONE: '미확인' })[result.certificateStatus] ?? '미확인',
+    certificate: ({ VALID: '유효', USED: '사용 완료', EXPIRED: '만료', NONE: '미확인' })[result.certificateStatus] ?? '미확인',
     explanation: violationLabels[result.detectedReason] ?? result.detectedReason,
     visits: result.entryRecord ? [{
       time: displayDateTime(result.entryRecord.enteredAt), detail: result.entryRecord.facilityName,

@@ -151,7 +151,13 @@ Vite가 표시하는 `Network` 주소로 접속할 수 있습니다. 예를 들�
 운영 모드에서 운전자 차량 목록은 `GET /me/vehicles`, 운행 상태는 `GET /me/travel-plans`, 시설 선택 목록은 `GET /me/travel-facilities`,
 운행 시작은 `POST /me/vehicles/{vehicleId}/travel-plan`,
 운행 종료는 `POST /me/vehicles/{vehicleId}/travel-plan/{planId}/finish`를 사용합니다.
-통합관리자 차량 등록 정보 및 경로 조회는 `GET /admin/vehicles`와 차량별 GPS 경로 조회 API를 사용합니다.
+축산관계시설에서 진입 승인으로 필증이 사용 완료되면 해당 차량의 ‘도착지 선택’ 버튼이 표시됩니다.
+선택한 시설 ID를 `POST /me/vehicles/{vehicleId}/travel-plan/{planId}/next`로 전송하며,
+응답에 포함된 새 운행 ID로 GPS를 이어서 기록합니다. 취소하거나 저장에 실패하면 다시 선택할 수 있습니다.
+
+통합관리자 차량 등록 정보는 `GET /admin/vehicles`로 조회합니다.
+차량 이동 경로 조회는 `GET /admin/gps/route-vehicles`로 차량 목록을 불러오고 `GET /admin/vehicles/{vehicleId}/gps-tracks`로 선택한 차량의 경로를 조회합니다.
+두 요청 모두 이동 기간과 방문 시설 지역을 적용합니다. 기간을 비우면 한국 시간 기준 오늘을 조회합니다.
 
 운행 변경 SSE(`GET /me/travel-plans/stream`)와 연결·재연결 시 운행 상태를 갱신합니다.
 운행 시작 후 브라우저 위치 권한을 허용하면 `POST /me/travel-plans/{planId}/gps-tracks`로 이동 경로를 기록합니다.

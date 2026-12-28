@@ -36,9 +36,9 @@ defineEmits(['operation', 'track', 'select-destination']);
         >
             {{ vehicle.running ? '운행 종료' : '운행 시작' }}
         </button>
-        <!-- 도착지 버튼을 누르면 부모 화면에서 확인창을 엽니다. -->
+        <!-- 시설 진입 승인으로 필증을 사용한 운행만 다음 도착지를 받을 수 있습니다. -->
         <button
-            v-if="vehicle.running"
+            v-if="vehicle.running && vehicle.canSelectDestination"
             type="button"
             class="admin-auth__action admin-auth__action--secondary driver-vehicle__operation"
             :disabled="busy"

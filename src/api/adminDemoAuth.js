@@ -10,7 +10,7 @@ export const ADMIN_ACCOUNT_ROLES = {
   HUB_ADMIN: '거점소독시설 관리자',
 }
 
-const DEMO_LIVESTOCK_FACILITIES = [
+export const DEMO_LIVESTOCK_FACILITIES = [
   { facilityId: 9001, facilityName: '테스트 축산관계시설 1', region: '충청남도' },
   { facilityId: 9002, facilityName: '테스트 축산관계시설 2', region: '경기도' },
 ]
@@ -44,6 +44,7 @@ export function createAdminDemoAuth() {
         password: ADMIN_DEMO_LOGINS[1].password,
         role: 'HUB_ADMIN',
         organization: '테스트 거점소독시설',
+        facilityRegion: '충청남도 예산군',
         name: '테스트 거점 관리자',
         phone: '01000000001',
       },
@@ -51,8 +52,8 @@ export function createAdminDemoAuth() {
   ])
 
   // 화면에는 계정 정보만 보내고 비밀번호는 시연 데이터 안에서만 비교합니다.
-  function profile({ id, role, organization, name, phone }) {
-    return { id, role, organization, name, phone }
+  function profile({ id, role, organization, name, phone, facilityRegion }) {
+    return { id, role, organization, name, phone, facilityRegion }
   }
 
   // 사용자 목록과 권한 변경은 관리자 역할로 로그인한 시연 계정만 수행합니다.

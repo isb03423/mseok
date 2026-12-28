@@ -48,6 +48,8 @@ async function setup(env = {}) {
 beforeAll(() => import('../views/LivestockFacilityView.vue'), 30_000);
 
 beforeEach(() => {
+    // 한국 시간으로 자정에 화면을 열어 오늘 도착한 차량이 표시되는지 확인합니다.
+    vi.setSystemTime(new Date('2026-12-23T00:00:00+09:00'));
     window.history.replaceState(null, '', '/livestock');
     items = [arrival(1), blocked];
     handlers = {
@@ -82,6 +84,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    vi.useRealTimers();
     view?.unmount();
     view = undefined;
     sessionStorage.clear();
@@ -161,18 +164,21 @@ describe('축산관계시설 본인인증', () => {
 });
 
 describe('도착 차량 목록과 판정', () => {
-    it('월과 조회조건을 함께 적용해 다른 페이지의 차량도 찾는다', async () => {
+    it('도착일과 조회조건을 함께 적용해 다른 페이지의 차량도 찾는다', async () => {
         await setup();
-        // 첫 페이지는 12월, 두 번째 페이지는 11월 도착 기록을 반환합니다.
+        // 같은 달의 다른 날짜는 제외하고 두 번째 페이지에서 선택한 날짜의 차량을 찾습니다.
         handlers['/livestock/visits'] = ({ params }) => success({
-            items: params.page === 0 ? [arrival(1)] : [
+            items: params.page === 0 ? [arrival(1), arrival(4, { arrivedAt: '2026-11-29T23:59:00+09:00' })] : [
                 arrival(3, { arrivedAt: '2026-11-30T23:50:00+09:00', judgmentReason: 'REDISINFECT_OK' }),
-                { ...blocked, arrivedAt: '2026-11-15T09:00:00+09:00' },
+                { ...blocked, arrivedAt: '2026-11-30T09:00:00+09:00' },
             ],
             pageInfo: { page: params.page, totalPages: 2 },
         });
         await signIn();
-        await view.get('input[type="month"]').setValue('2026-11');
+        const date = view.get('input[type="date"]');
+        expect(date.element.value).toBe('2026-12-23');
+        expect(view.findAll('.livestock-arrival')).toHaveLength(1);
+        await date.setValue('2026-11-30');
         await flushPromises();
         expect(view.findAll('.livestock-arrival')).toHaveLength(2);
         // 필증 유효 조건은 재소독을 완료한 차량도 포함합니다.
@@ -214,6 +220,27 @@ describe('도착 차량 목록과 판정', () => {
         expect(unregistered.text()).toContain('미등록 차량');
         expect(unregistered.text()).toContain('번호 미인식');
         expect(unregistered.findAll('button')).toHaveLength(0);
+    });
+
+    it.each(['목적지 불일치', '사용 완료'])('%s인 필증에는 진입 승인·거절 버튼이 없다', async (approvalBlockedReason) => {
+        items = [arrival(1, { judgment: 'FULFILLED', canDecide: false, canApprove: false, approvalBlockedReason })];
+        await setup();
+        await signIn();
+        const card = view.get('.livestock-arrival');
+        expect(card.get('.driver-badge').text()).toBe(approvalBlockedReason);
+        expect(card.find('.livestock-arrival__actions').exists()).toBe(false);
+        expect(card.findAll('button').map((button) => button.text())).toEqual(['필증 상세']);
+    });
+
+    it('목적지를 확인할 수 없는 필증은 거절할 수 있다', async () => {
+        items = [arrival(1, { canApprove: false, approvalBlockedReason: '목적지 미확인' })];
+        await setup();
+        await signIn();
+        const card = view.get('.livestock-arrival');
+        expect(card.get('.driver-badge').text()).toBe('목적지 미확인');
+        const action = (label) => card.findAll('button').find((button) => button.text() === label);
+        expect(action('진입 승인').element.disabled).toBe(true);
+        expect(action('진입 거절').element.disabled).toBe(false);
     });
 
     it('취소하면 요청하지 않고, 빈 거절 사유와 255자 초과는 막는다', async () => {
@@ -355,7 +382,8 @@ describe('실시간 연결 복구', () => {
 
     it('토큰 갱신이 잠깐 실패해도 로그인이 유지되면 스트림을 다시 연다', async () => {
         await setup();
-        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        // 재연결을 기다리는 동안에도 도착 기록과 같은 조회일을 유지합니다.
+        vi.useFakeTimers({ now: Date.now(), toFake: ['Date', 'setTimeout', 'clearTimeout'] });
         handlers['/refresh'] = (config) => httpError(config, 500, '합성 오류');
         fetch.mockImplementationOnce(async () => ({ ok: false, status: 401 }));
         try {
@@ -425,6 +453,7 @@ describe('축산관계시설 데모 모드', () => {
         expect(badges.map((badge) => badge.text())).toContain('소독필증 유효');
         expect(view.findAll('.livestock-arrival')).toHaveLength(3);
         expect(view.text()).not.toContain('소독필증 만료');
+        expect(view.text()).not.toContain('유효기간');
         expect(view.text()).not.toContain('차량 통제');
         expect(badges.find((badge) => badge.text() === '미등록 차량').classes())
             .toContain('livestock-badge--warning');

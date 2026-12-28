@@ -4,6 +4,7 @@ import { showToast } from '../utils/feedback.js';
 
 const TRACKING_KEY = 'mseok.driver.gps-plan';
 const SEND_INTERVAL_MS = 5000;
+const POSITION_OPTIONS = { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 };
 
 export function useDriverGpsTracking() {
     const planId = ref(null);
@@ -29,7 +30,19 @@ export function useDriverGpsTracking() {
         sessionStorage.removeItem(TRACKING_KEY);
     }
 
-    function start(vehicle) {
+    // 운행 등록 요청과 동시에 새 위치를 측정하되 등록 전에는 위치를 전송하지 않습니다.
+    function captureStartPosition() {
+        if (!navigator.geolocation?.getCurrentPosition) return null;
+        return new Promise((resolve) => {
+            try {
+                navigator.geolocation.getCurrentPosition(resolve, () => resolve(null), POSITION_OPTIONS);
+            } catch {
+                resolve(null);
+            }
+        });
+    }
+
+    function start(vehicle, firstPosition = null) {
         if (disposed || !vehicle.running || !vehicle.planId || planId.value === vehicle.planId) return;
         stop();
         if (!navigator.geolocation) {
@@ -45,9 +58,12 @@ export function useDriverGpsTracking() {
         status.value = '위치 확인 중';
         sessionStorage.setItem(TRACKING_KEY, String(vehicle.planId));
 
+        const startedAt = Date.parse(vehicle.startedAt);
         async function sendPosition(position) {
-            if (tracking !== current || current.sending || position.timestamp - current.lastSent < SEND_INTERVAL_MS)
-                return;
+            if (!position || tracking !== current || current.sending
+                || (Number.isFinite(startedAt) && position.timestamp <= startedAt)
+                || position.timestamp - current.lastSent < SEND_INTERVAL_MS) return;
+
             current.sending = true;
             current.lastSent = position.timestamp;
             try {
@@ -79,11 +95,8 @@ export function useDriverGpsTracking() {
         }
 
         try {
-            current.watchId = navigator.geolocation.watchPosition(sendPosition, handleLocationError, {
-                enableHighAccuracy: true,
-                maximumAge: 0,
-                timeout: 15000,
-            });
+            current.watchId = navigator.geolocation.watchPosition(sendPosition, handleLocationError, POSITION_OPTIONS);
+            firstPosition?.then(sendPosition);
         } catch {
             stop();
             blockedPlanId = vehicle.planId;
@@ -112,5 +125,5 @@ export function useDriverGpsTracking() {
         release();
     });
 
-    return { planId, status, start, stop, restore };
+    return { planId, status, captureStartPosition, start, stop, restore };
 }
