@@ -12,5 +12,8 @@ public enum UserRole {
     HUB_ADMIN,
 
     /** 통합관제 관리자: 관할 범위 */
-    CONTROL_ADMIN
+    CONTROL_ADMIN,
+
+    /** 축산관계시설 관리자: 담당 축산관계시설 범위 */
+    LIVESTOCK_ADMIN
 }

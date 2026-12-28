@@ -26,6 +26,11 @@ public class VisitRepository {
                 AND COALESCE(pr.corrected_plate, ve.plate_no, pr.recognized_plate) IS NOT NULL
             """;
 
+    // 미이행 탐지는 번호판을 전혀 읽지 못한 도착도 포함하므로 차량번호 유무로 제외하지 않는다.
+    static final String RECOGNITION_JOIN = """
+            JOIN plate_recognition pr ON pr.recognition_id = ve.recognition_id
+            """;
+
     static final String ISSUED_CERTIFICATE_JOIN = """
             LEFT JOIN disinfection di
                    ON di.entry_id = ve.entry_id

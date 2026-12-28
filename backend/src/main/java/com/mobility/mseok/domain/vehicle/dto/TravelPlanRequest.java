@@ -1,8 +1,8 @@
 package com.mobility.mseok.domain.vehicle.dto;
 
-import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.NotNull;
 
 public record TravelPlanRequest(
-        @Size(max = 100) String routeFrom,
-        @Size(max = 100) String routeTo) {
+        @NotNull Long originFacilityId,
+        @NotNull Long destinationFacilityId) {
 }

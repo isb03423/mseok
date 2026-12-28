@@ -83,7 +83,7 @@ class FarmDetectionMigrationTest {
         jdbc.sql("""
                 INSERT INTO visit_disinfection_draft (entry_id, driver_name, driver_phone, vehicle_type,
                     route_from, route_to, disinfection_note, issued_disinfection_id, completion_key)
-                VALUES (:entry, 'legacy driver', '01012345678', 'VT01', 'legacy origin', 'legacy dest',
+                VALUES (:entry, 'legacy driver', '01012345678', 'VT01', 'legacy origin', 'test farm',
                     'legacy note', :cert, 'legacy-key')
                 """).param("entry", hubEntry).param("cert", legacyCert).update();
         Flyway.configure().dataSource(source).load().migrate();
@@ -116,7 +116,7 @@ class FarmDetectionMigrationTest {
                 """).query(Long.class).single()).isZero();
         assertThat(jdbc.sql("""
                 SELECT entry_id, completion_key, driver_name, driver_phone, vehicle_type,
-                    route_from, route_to, disinfection_note
+                    route_from, destination_facility_id, disinfection_note
                 FROM disinfection WHERE disinfection_id = :id
                 """).param("id", legacyCert).query().singleRow())
                 .containsEntry("entry_id", hubEntry)
@@ -125,7 +125,7 @@ class FarmDetectionMigrationTest {
                 .containsEntry("driver_phone", "01012345678")
                 .containsEntry("vehicle_type", "VT01")
                 .containsEntry("route_from", "legacy origin")
-                .containsEntry("route_to", "legacy dest")
+                .containsEntry("destination_facility_id", farm)
                 .containsEntry("disinfection_note", "legacy note");
         assertThat(jdbc.sql("""
                 SELECT count(*) FROM information_schema.columns

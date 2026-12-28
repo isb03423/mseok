@@ -106,6 +106,7 @@ public class AuthService {
         String facilityName = facility != null ? facility.getFacilityName() : null;
         String organizationName = user.getOrganizationName() != null ? user.getOrganizationName() : facilityName;
         return new AuthUserResponse(user.getUserId(), user.getLoginId(), user.getUserName(), user.getRole(), facilityId,
-                facilityName, organizationName, user.getPhone());
+                facilityName, facility != null ? facility.getAddress() : null,
+                facility != null ? facility.getRegion() : null, organizationName, user.getPhone());
     }
 }

@@ -63,7 +63,8 @@ public class VisitController {
     }
 
     @Operation(summary = "소독 완료 및 필증 발급 (HUB-10)", description = "필요 시 번호판 정정을 함께 반영해 소독 완료 이력과"
-            + " 선택한 소독지역·기타 지역명을 저장하고 유효기간이 포함된 소독필증을 발급합니다.")
+            + " 소독지역을 기록합니다. destinationFacilityId를 생략하면 방문 시점의 운행 계획을 사용합니다."
+            + " 운영 중인 축산관계시설을 지정하지 않으면 발급할 수 없습니다.")
     @PostMapping("/{visitId}/disinfection-completion")
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<Map<String, Object>> completion(@AuthenticationPrincipal Jwt jwt, @PathVariable long visitId,

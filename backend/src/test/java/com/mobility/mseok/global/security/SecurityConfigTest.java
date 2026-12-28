@@ -2,6 +2,7 @@ package com.mobility.mseok.global.security;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -31,6 +32,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.mobility.mseok.global.exception.GlobalExceptionHandler;
@@ -149,6 +151,21 @@ class SecurityConfigTest {
                 .andExpect(status().isForbidden());
     }
 
+    @Test
+    void livestockIdentityEndpointsArePublic() throws Exception {
+        mockMvc.perform(post("/api/auth/livestock/identity/requests"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/auth/browser/12345678-1234-4234-a234-123456789abc/livestock-verify"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void livestockManagementRequiresAuthentication() throws Exception {
+        mockMvc.perform(get("/api/admin/livestock-managers"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+    }
+
     private ResultActions performWithToken(String path, String token) throws Exception {
         return mockMvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, "Bearer " + token));
     }
@@ -170,6 +187,11 @@ class SecurityConfigTest {
 
     @RestController
     static class TestController {
+
+        @PostMapping({"/api/auth/livestock/identity/requests", "/api/auth/browser/{tabId}/livestock-verify"})
+        ApiResponse<String> livestockPublic() {
+            return ApiResponse.success("ok");
+        }
 
         @GetMapping("/api/test/me")
         ApiResponse<String> me(@AuthenticationPrincipal Jwt jwt) {

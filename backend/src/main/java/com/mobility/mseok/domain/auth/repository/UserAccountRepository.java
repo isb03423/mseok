@@ -33,6 +33,11 @@ public interface UserAccountRepository extends JpaRepository<UserAccount, Long> 
     @Query("SELECT u FROM UserAccount u WHERE u.userId = :userId")
     Optional<UserAccount> findLockedByUserId(@Param("userId") Long userId);
 
+    // 로그인과 사용 중지가 겹치지 않도록 계정 행을 잠근다.
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT u FROM UserAccount u WHERE u.role = :role AND u.phone = :phone")
+    Optional<UserAccount> findLockedByRoleAndPhone(@Param("role") UserRole role, @Param("phone") String phone);
+
     boolean existsByLoginId(String loginId);
 
     Optional<UserAccount> findByRoleAndPhone(UserRole role, String phone);

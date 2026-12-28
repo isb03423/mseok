@@ -55,10 +55,12 @@ import com.mobility.mseok.domain.equipment.dto.EquipmentRequests.OperatingStatus
 import com.mobility.mseok.domain.equipment.dto.EquipmentRequests.PredictionStatus;
 import com.mobility.mseok.domain.equipment.dto.EquipmentRequests.Telemetry;
 import com.mobility.mseok.domain.equipment.service.EquipmentService;
+import com.mobility.mseok.domain.operations.dto.OperationRequests.ArrivalDecision;
 import com.mobility.mseok.domain.operations.dto.OperationRequests.Completion;
 import com.mobility.mseok.domain.operations.dto.OperationRequests.EntryResult;
 import com.mobility.mseok.domain.operations.dto.OperationRequests.GateCommand;
 import com.mobility.mseok.domain.operations.dto.OperationRequests.GateResult;
+import com.mobility.mseok.domain.operations.dto.OperationRequests.ManualDecision;
 import com.mobility.mseok.domain.operations.dto.OperationRequests.PlateCorrection;
 import com.mobility.mseok.domain.operations.dto.OperationRequests.PlateEvent;
 import com.mobility.mseok.domain.operations.dto.OperationRequests.RecognitionResult;
@@ -66,6 +68,7 @@ import com.mobility.mseok.domain.operations.dto.OperationRequests.VisitCreate;
 import com.mobility.mseok.domain.operations.service.CertificateService;
 import com.mobility.mseok.domain.operations.service.FieldServiceClient;
 import com.mobility.mseok.domain.operations.service.FieldServiceClient.CameraRecognition;
+import com.mobility.mseok.domain.operations.service.LivestockVisitService;
 import com.mobility.mseok.domain.operations.service.PlateEventStream;
 import com.mobility.mseok.domain.operations.service.PlateEventStream.PlateEventStored;
 import com.mobility.mseok.domain.operations.service.RecognitionQueryService;
@@ -84,6 +87,7 @@ import com.mobility.mseok.global.security.UserRole;
         CameraController.class,
         DriverCertificateController.class,
         HubCertificateController.class,
+        LivestockVisitController.class,
         InternalVisitController.class,
         RecognitionController.class,
         VisitController.class,
@@ -108,8 +112,10 @@ class CrossVerifiedFieldApiTest {
     private static final long HUB_ADMIN_ID = 10L;
     private static final long CONTROL_ADMIN_ID = 20L;
     private static final long DRIVER_ID = 30L;
+    private static final long LIVESTOCK_ADMIN_ID = 40L;
     private static final long HUB_FACILITY_ID = 100L;
     private static final long OTHER_FACILITY_ID = 999L;
+    private static final long LIVESTOCK_FACILITY_ID = 200L;
     private static final String SYNTHETIC_PLATE = "99하0000";
     private static final OffsetDateTime SAMPLE_TIME = OffsetDateTime.of(2026, 12, 14, 10, 0, 0, 0,
             ZoneOffset.ofHours(9));
@@ -135,6 +141,9 @@ class CrossVerifiedFieldApiTest {
     @MockitoBean
     private RecognitionQueryService recognitionQueryService;
 
+    @MockitoBean
+    private LivestockVisitService livestockVisitService;
+
     @Autowired
     private PlateEventStream plateEventStream;
 
@@ -152,6 +161,9 @@ class CrossVerifiedFieldApiTest {
             }
             if (UserRole.HUB_ADMIN.name().equals(role)) {
                 return new Scope(userId, HUB_FACILITY_ID);
+            }
+            if (UserRole.LIVESTOCK_ADMIN.name().equals(role)) {
+                return new Scope(userId, LIVESTOCK_FACILITY_ID);
             }
             throw new BusinessException(ErrorCode.ACCESS_DENIED);
         });
@@ -246,6 +258,38 @@ class CrossVerifiedFieldApiTest {
                 .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
                 .andExpect(jsonPath("$.errors[*].field", hasItems(expectedFields)));
 
+        verifyNoServiceInteractions();
+    }
+
+    @Test
+    @DisplayName("LVS: 축산관계시설 관리자는 도착 목록·필증을 조회하고 사유 null로 승인한다")
+    void livestockAdminReadsArrivalsAndApproves() throws Exception {
+        Scope scope = new Scope(LIVESTOCK_ADMIN_ID, LIVESTOCK_FACILITY_ID);
+        when(livestockVisitService.list(scope, 0, 20)).thenReturn(Map.of("items", List.of()));
+        when(certificateService.hubDetail(LIVESTOCK_FACILITY_ID, 501L)).thenReturn(Map.of("certificateId", 501L));
+        ArrivalDecision approval = new ArrivalDecision(ManualDecision.APPROVED, null);
+        when(livestockVisitService.decide(scope, 401L, approval)).thenReturn(Map.of("gateCommand", "OPEN"));
+        String token = bearer(LIVESTOCK_ADMIN_ID, UserRole.LIVESTOCK_ADMIN);
+
+        mockMvc.perform(get("/api/livestock/visits").header(HttpHeaders.AUTHORIZATION, token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.items").isEmpty());
+        mockMvc.perform(get("/api/livestock/certificates/501").header(HttpHeaders.AUTHORIZATION, token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.certificateId").value(501));
+        mockMvc.perform(patch("/api/livestock/visits/401/entry-decision").header(HttpHeaders.AUTHORIZATION, token)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"decision\":\"APPROVED\",\"reason\":null}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.gateCommand").value("OPEN"));
+    }
+
+    @Test
+    @DisplayName("LVS: 256자 거절 사유는 400 INVALID_INPUT이다")
+    void livestockDecisionRejectsTooLongReason() throws Exception {
+        mockMvc.perform(patch("/api/livestock/visits/401/entry-decision")
+                .header(HttpHeaders.AUTHORIZATION, bearer(LIVESTOCK_ADMIN_ID, UserRole.LIVESTOCK_ADMIN))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"decision\":\"REJECTED\",\"reason\":\"" + "가".repeat(256) + "\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                .andExpect(jsonPath("$.errors[*].field", hasItems("reason")));
         verifyNoServiceInteractions();
     }
 
@@ -776,6 +820,9 @@ class CrossVerifiedFieldApiTest {
                 Arguments.of("HUB-10", HttpMethod.POST, "/api/hub/visits/401/disinfection-completion"),
                 Arguments.of("HUB-13", HttpMethod.GET, "/api/hub/disinfection-certificates/501"),
                 Arguments.of("HUB-14", HttpMethod.POST, "/api/hub/disinfection-certificates/501/reprint"),
+                Arguments.of("LVS-01", HttpMethod.GET, "/api/livestock/visits"),
+                Arguments.of("LVS-02", HttpMethod.GET, "/api/livestock/certificates/501"),
+                Arguments.of("LVS-03", HttpMethod.PATCH, "/api/livestock/visits/401/entry-decision"),
                 Arguments.of("DRV-03", HttpMethod.GET, "/api/me/disinfection-certificates"),
                 Arguments.of("DRV-05", HttpMethod.GET, "/api/me/disinfection-certificates/501"),
                 Arguments.of("EQP-01", HttpMethod.GET, "/api/hub/equipments/monitoring"),
@@ -800,6 +847,18 @@ class CrossVerifiedFieldApiTest {
         String telemetryPath = "/api/hub/equipments/701/telemetry"
                 + "?metric=PRESSURE&from=2026-12-14T00:00:00Z&to=2026-12-14T01:00:00Z";
         return Stream.of(
+                Arguments.of("LVS-01", HttpMethod.GET, "/api/livestock/visits", UserRole.HUB_ADMIN, null),
+                Arguments.of("LVS-02", HttpMethod.GET, "/api/livestock/certificates/501", UserRole.HUB_ADMIN, null),
+                Arguments.of("LVS-03", HttpMethod.PATCH, "/api/livestock/visits/401/entry-decision",
+                        UserRole.HUB_ADMIN, "{\"decision\":\"APPROVED\"}"),
+                Arguments.of("LVS-01", HttpMethod.GET, "/api/livestock/visits", UserRole.CONTROL_ADMIN, null),
+                Arguments.of("LVS-02", HttpMethod.GET, "/api/livestock/certificates/501", UserRole.CONTROL_ADMIN, null),
+                Arguments.of("LVS-03", HttpMethod.PATCH, "/api/livestock/visits/401/entry-decision",
+                        UserRole.CONTROL_ADMIN, "{\"decision\":\"APPROVED\"}"),
+                Arguments.of("LVS-01", HttpMethod.GET, "/api/livestock/visits", UserRole.DRIVER, null),
+                Arguments.of("LVS-02", HttpMethod.GET, "/api/livestock/certificates/501", UserRole.DRIVER, null),
+                Arguments.of("LVS-03", HttpMethod.PATCH, "/api/livestock/visits/401/entry-decision",
+                        UserRole.DRIVER, "{\"decision\":\"APPROVED\"}"),
                 Arguments.of("HUB-02", HttpMethod.GET, "/api/hub/camera-streams", UserRole.DRIVER, null),
                 Arguments.of("HUB-03", HttpMethod.POST, "/api/hub/cameras/61/live-sessions", UserRole.DRIVER, null),
                 Arguments.of("HUB-04", HttpMethod.GET, "/api/hub/plate-events", UserRole.DRIVER, null),
@@ -833,7 +892,12 @@ class CrossVerifiedFieldApiTest {
                         null),
 
                 Arguments.of("DRV-05", HttpMethod.GET, "/api/me/disinfection-certificates/501",
-                        UserRole.CONTROL_ADMIN, null));
+                        UserRole.CONTROL_ADMIN, null),
+                Arguments.of("HUB-04", HttpMethod.GET, "/api/hub/plate-events", UserRole.LIVESTOCK_ADMIN, null),
+                Arguments.of("EQP-01", HttpMethod.GET, "/api/hub/equipments/monitoring", UserRole.LIVESTOCK_ADMIN,
+                        null),
+                Arguments.of("DRV-03", HttpMethod.GET, "/api/me/disinfection-certificates", UserRole.LIVESTOCK_ADMIN,
+                        null));
     }
 
     private static Stream<Arguments> internalDeviceKeyErrorMatrix() {
@@ -902,11 +966,12 @@ class CrossVerifiedFieldApiTest {
             case HUB_ADMIN -> HUB_ADMIN_ID;
             case CONTROL_ADMIN -> CONTROL_ADMIN_ID;
             case DRIVER -> DRIVER_ID;
+            case LIVESTOCK_ADMIN -> LIVESTOCK_ADMIN_ID;
         };
     }
 
     private void verifyNoServiceInteractions() {
         verifyNoInteractions(fieldServiceClient, certificateService, visitCommandService, recognitionQueryService,
-                equipmentService);
+                equipmentService, livestockVisitService);
     }
 }

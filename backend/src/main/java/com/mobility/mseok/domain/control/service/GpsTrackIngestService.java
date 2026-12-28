@@ -6,14 +6,12 @@ import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Map;
 
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.mobility.mseok.domain.control.dto.GpsTrackIngestRequest;
 import com.mobility.mseok.domain.control.dto.GpsTrackIngestResponse;
 import com.mobility.mseok.domain.control.repository.GpsTrackIngestRepository;
-import com.mobility.mseok.domain.control.service.GpsRealtimeStream.GpsUpdated;
 import com.mobility.mseok.domain.control.support.ControlClock;
 import com.mobility.mseok.domain.control.support.ControlSupport;
 
@@ -25,7 +23,6 @@ public class GpsTrackIngestService {
 
     private final GpsTrackIngestRepository gpsTracks;
     private final ControlClock clock;
-    private final ApplicationEventPublisher events;
 
     @Transactional
     public GpsTrackIngestResponse ingest(GpsTrackIngestRequest request) {
@@ -59,9 +56,6 @@ public class GpsTrackIngestService {
                 throw ControlSupport.conflict("같은 GPS 측정 기록에 다른 속도가 이미 저장되었습니다.");
             }
             return reading;
-        }
-        if (gpsTracks.hasActivePlan(reading.vehicleId(), recordedAt)) {
-            events.publishEvent(new GpsUpdated(reading.vehicleId()));
         }
         return reading;
     }

@@ -52,6 +52,7 @@ public class SecurityConfig {
             "/api/auth/admin/password-reset/identity/verify",
             "/api/auth/admin/password-reset/confirm",
             "/api/auth/driver/identity/requests",
+            "/api/auth/livestock/identity/requests",
             "/docs",
             "/v3/api-docs/**",
             "/swagger-ui/**",
@@ -79,6 +80,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST,
                                 BrowserSessionController.BASE_PATH + "/*/admin-login",
                                 BrowserSessionController.BASE_PATH + "/*/driver-verify",
+                                BrowserSessionController.BASE_PATH + "/*/livestock-verify",
                                 BrowserSessionController.BASE_PATH + "/*/refresh",
                                 BrowserSessionController.BASE_PATH + "/*/logout")
                         .permitAll()

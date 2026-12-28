@@ -37,7 +37,8 @@ public class InternalVisitController {
         return ApiResponse.success(visits.ingest(request));
     }
 
-    @Operation(summary = "차단기 동작 결과 수신 (INT-02)", description = "연결된 출입 기록에 실제 진입 결과를 저장하고 명령과 동작 결과가 다른지 반환합니다.")
+    @Operation(summary = "차단기 동작 결과 수신 (INT-02)", description = "연결된 출입 기록에 실제 진입 결과를 저장하고 명령과 동작 결과가 다른지 반환합니다."
+            + " 축산관계시설의 진입 결과는 시설 관리자의 결정으로만 기록하므로 409를 반환합니다.")
     @PostMapping("/{eventId}/gate-results")
     public ApiResponse<Map<String, Object>> gateResult(@PathVariable long eventId,
             @Valid @RequestBody GateResult request) {

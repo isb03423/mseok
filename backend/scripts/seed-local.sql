@@ -74,6 +74,12 @@ SELECT 'seed.hub' || lpad(f.seq::text,2,'0'), ctx.password_hash, '테스트 거�
        ctx.as_of - interval '120 days', ctx.as_of
 FROM seed_facilities f CROSS JOIN seed_context ctx WHERE f.seq <= 12;
 
+-- 모의 본인인증 번호와 같은 축산관계시설 관리자 1명.
+INSERT INTO user_account (user_name, role, facility_id, organization_name, phone, created_at, updated_at)
+SELECT '테스트축산관리자', 'LIVESTOCK_ADMIN', f.facility_id, f.facility_name, '01000009201',
+       ctx.as_of - interval '120 days', ctx.as_of
+FROM seed_facilities f CROSS JOIN seed_context ctx WHERE f.seq = 25;
+
 INSERT INTO user_account (user_name, role, organization_name, phone, is_active, created_at, updated_at)
 SELECT '테스트운전자 ' || lpad(n::text,3,'0'), 'DRIVER', 'BIONEX 로컬 시드',
        '0100000' || lpad((n-1)::text,4,'0'), n % 173 <> 0,
@@ -175,12 +181,13 @@ CREATE UNIQUE INDEX ON seed_visits(seq);
 -- 진입 판정에 사용된 과거 소독 기록과 유효·만료 필증을 저장한다.
 INSERT INTO disinfection (vehicle_id, plate_no, facility_id, started_at, completed_at, valid_until,
                           disinfection_note, certificate_no, certificate_at, driver_name, driver_phone,
-                          route_from, route_to, confirmed_by, created_at, vehicle_type)
+                          route_from, destination_facility_id, confirmed_by, created_at, vehicle_type)
 SELECT v.vehicle_id, v.plate_no, f.facility_id, timing.completed_at - interval '3 minutes',
        timing.completed_at, timing.completed_at + p.valid_hours * interval '1 hour',
        '[시드] 진입 전 소독', 'SEED-P-' || v.seq, timing.completed_at + interval '5 seconds',
-       v.driver_name, v.driver_phone, f.facility_name, v.facility_name, a.user_id, timing.completed_at, v.vehicle_type
+       v.driver_name, v.driver_phone, f.facility_name, dest.facility_id, a.user_id, timing.completed_at, v.vehicle_type
 FROM seed_visits v
+JOIN seed_facilities dest ON dest.seq = 25 + (v.facility_seq - 1) % 12
 JOIN seed_facilities f ON f.seq = v.disinfect_facility_seq
 JOIN seed_hub_admins a ON a.seq = f.seq
 CROSS JOIN seed_policy p
@@ -270,14 +277,15 @@ WHERE e.seq%47 = 0 AND r.result = 'SUCCESS';
 -- 거점 방문에서 발급한 필증과 재출력 이력을 연결한다.
 INSERT INTO disinfection (entry_id, completion_key, vehicle_id, plate_no, facility_id, started_at, completed_at,
                           valid_until, disinfection_note, certificate_no, certificate_at, driver_name, driver_phone,
-                          route_from, route_to, confirmed_by, created_at, vehicle_type)
+                          route_from, destination_facility_id, confirmed_by, created_at, vehicle_type)
 SELECT e.entry_id, 'seed-completion-' || e.seq, e.vehicle_id, e.plate_no, e.facility_id,
        e.attempted_at + interval '2 seconds', timing.completed_at,
        timing.completed_at + p.valid_hours * interval '1 hour',
        '[시드] 거점 소독 완료', 'SEED-C-' || e.seq, timing.completed_at + interval '2 seconds',
-       e.driver_name, e.driver_phone, '테스트 출발지 ' || e.region, '테스트 도착지 ' || e.region,
+       e.driver_name, e.driver_phone, '테스트 출발지 ' || e.region, dest.facility_id,
        e.reviewer_id, timing.completed_at, e.vehicle_type
 FROM seed_entries e
+JOIN seed_facilities dest ON dest.seq = 25 + (e.facility_seq - 1) % 12
 CROSS JOIN seed_context ctx CROSS JOIN seed_policy p
 CROSS JOIN LATERAL (SELECT e.attempted_at + interval '30 seconds'
                                             + e.seq * interval '10 microseconds' AS completed_at) timing

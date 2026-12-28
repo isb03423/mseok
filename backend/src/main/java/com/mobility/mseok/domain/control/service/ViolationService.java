@@ -77,12 +77,8 @@ public class ViolationService {
 
         Optional<ViolationRepository.LatestDisinfectionInfo> latestDisinfection = violationRepository
                 .findLatestDisinfection(header.vehicleId(), header.plateNo(), scope.facilityId());
-        Optional<OffsetDateTime> latestCertificateValidUntil = violationRepository
-                .findLatestIssuedCertificateValidUntil(header.vehicleId(), header.plateNo(), scope.facilityId());
-
-        OffsetDateTime now = clock.now();
-        String certificateStatus = latestCertificateValidUntil
-                .map(validUntil -> validUntil.isAfter(now) ? "VALID" : "EXPIRED")
+        String certificateStatus = violationRepository
+                .findLatestIssuedCertificateStatus(header.vehicleId(), header.plateNo(), scope.facilityId(), clock.now())
                 .orElse("NONE");
 
         ViolationDetailResponse.EntryRecord entryRecord = new ViolationDetailResponse.EntryRecord(

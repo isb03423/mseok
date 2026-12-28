@@ -34,6 +34,7 @@ import com.mobility.mseok.domain.auth.dto.TokenResponse;
 import com.mobility.mseok.domain.auth.service.AccountRecoveryService;
 import com.mobility.mseok.domain.auth.service.AuthService;
 import com.mobility.mseok.domain.auth.service.DriverIdentityAuthService;
+import com.mobility.mseok.domain.auth.service.LivestockIdentityAuthService;
 import com.mobility.mseok.global.exception.GlobalExceptionHandler;
 import com.mobility.mseok.global.security.JwtTokenProvider;
 import com.mobility.mseok.global.security.SecurityConfig;
@@ -66,6 +67,9 @@ class AuthControllerTest {
     @MockitoBean
     private DriverIdentityAuthService driverIdentityAuthService;
 
+    @MockitoBean
+    private LivestockIdentityAuthService livestockIdentityAuthService;
+
     @Test
     void meEndpointRequiresAuthentication() throws Exception {
         mockMvc.perform(get("/api/auth/me"))
@@ -78,7 +82,7 @@ class AuthControllerTest {
     void authenticatedUserCanCallMe() throws Exception {
         String bearer = "Bearer " + jwtTokenProvider.issueAccessToken(7L, UserRole.HUB_ADMIN);
         when(authService.getCurrentUser(7L)).thenReturn(
-                new AuthUserResponse(7L, "hub01", "홍길동", UserRole.HUB_ADMIN, 10L, "홍성 거점소독시설", "홍성 거점소독시설",
+                new AuthUserResponse(7L, "hub01", "홍길동", UserRole.HUB_ADMIN, 10L, "홍성 거점소독시설", "합성 주소", "충남 홍성군", "홍성 거점소독시설",
                         "01000000001"));
 
         mockMvc.perform(get("/api/auth/me").header(HttpHeaders.AUTHORIZATION, bearer))

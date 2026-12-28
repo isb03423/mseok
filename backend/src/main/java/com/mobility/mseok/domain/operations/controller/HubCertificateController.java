@@ -1,6 +1,7 @@
 
 package com.mobility.mseok.domain.operations.controller;
 
+import java.util.List;
 import java.util.Map;
 
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -32,6 +33,12 @@ public class HubCertificateController {
 
     private final CertificateService certificates;
     private final FacilityAccess access;
+
+    @Operation(summary = "소독필증 도착지 선택 목록", description = "운영 중인 축산관계시설의 ID와 명칭, 지역, 주소를 조회합니다.")
+    @GetMapping("/destinations")
+    public ApiResponse<List<Map<String, Object>>> destinations() {
+        return ApiResponse.success(certificates.destinations());
+    }
 
     @Operation(summary = "거점 소독필증 상세 조회 (HUB-13)", description = "차량번호, 소독지역, 소독 시각, 유효기간과 QR 코드에 사용할 값을 조회합니다.")
     @GetMapping("/{certificateId}")

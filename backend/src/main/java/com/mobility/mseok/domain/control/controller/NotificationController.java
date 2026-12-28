@@ -36,7 +36,7 @@ public class NotificationController {
     private final NotificationSseService notificationSseService;
 
     @Operation(summary = "알림 실시간 스트림 구독(SSE)", description = "권한 범위 내 신규 알림을 실시간 전송하며 Last-Event-ID로 누락 알림을 복구합니다.")
-    @PreAuthorize("hasAnyRole('HUB_ADMIN', 'CONTROL_ADMIN')")
+    @PreAuthorize("hasAnyRole('HUB_ADMIN', 'CONTROL_ADMIN', 'LIVESTOCK_ADMIN')")
     @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public ResponseEntity<SseEmitter> streamNotifications(
             @AuthenticationPrincipal Jwt jwt,
@@ -50,7 +50,7 @@ public class NotificationController {
     }
 
     @Operation(summary = "알림 목록 및 미읽음 건수 조회(COM-04)")
-    @PreAuthorize("hasAnyRole('HUB_ADMIN', 'CONTROL_ADMIN')")
+    @PreAuthorize("hasAnyRole('HUB_ADMIN', 'CONTROL_ADMIN', 'LIVESTOCK_ADMIN')")
     @GetMapping
     public ApiResponse<NotificationListResponse> getNotifications(
             @AuthenticationPrincipal Jwt jwt,
@@ -63,7 +63,7 @@ public class NotificationController {
     }
 
     @Operation(summary = "알림 단건 읽음 처리(COM-05)")
-    @PreAuthorize("hasAnyRole('HUB_ADMIN', 'CONTROL_ADMIN')")
+    @PreAuthorize("hasAnyRole('HUB_ADMIN', 'CONTROL_ADMIN', 'LIVESTOCK_ADMIN')")
     @PatchMapping("/{notificationId}/read")
     public ResponseEntity<Void> markAsRead(
             @AuthenticationPrincipal Jwt jwt,
@@ -74,7 +74,7 @@ public class NotificationController {
     }
 
     @Operation(summary = "수신 범위 알림 일괄 읽음 처리(COM-05 확장)")
-    @PreAuthorize("hasAnyRole('HUB_ADMIN', 'CONTROL_ADMIN')")
+    @PreAuthorize("hasAnyRole('HUB_ADMIN', 'CONTROL_ADMIN', 'LIVESTOCK_ADMIN')")
     @PatchMapping("/read-all")
     public ResponseEntity<Void> markAllAsRead(@AuthenticationPrincipal Jwt jwt) {
         FacilityAccess.Scope scope = facilityAccess.resolve(jwt);
