@@ -1,0 +1,24 @@
+{
+	auto_https disable_redirects
+}
+
+https://localhost {
+	tls /certs/localhost.pem /certs/localhost-key.pem
+	root * /srv
+
+	@api path /api /api/* /internal/gps-tracks
+	handle @api {
+		reverse_proxy backend:8080
+	}
+	handle /camera-playback/* {
+		reverse_proxy ai-backend:8000
+	}
+	@private path /internal /internal/* /docs /docs/* /swagger-ui* /v3/api-docs*
+	handle @private {
+		respond 404
+	}
+	handle {
+		try_files {path} /index.html
+		file_server
+	}
+}

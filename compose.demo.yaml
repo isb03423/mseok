@@ -1,0 +1,43 @@
+name: bionex-demo
+
+services:
+  db:
+    environment:
+      POSTGRES_DB: mseok_demo
+    ports:
+      - "127.0.0.1:5433:5432"
+
+  backend:
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/mseok_demo
+      CORS_ALLOWED_ORIGINS: https://localhost
+      FIELD_SERVICE_BASE_URL: http://ai-backend:8000
+
+  ai-backend:
+    build: ${BIONEX_SOURCE_ROOT:-.}/ai-backend
+    restart: unless-stopped
+    environment:
+      FIELD_SERVICE_KEY: ${FIELD_SERVICE_KEY:?FIELD_SERVICE_KEY is required}
+      BACKEND_BASE_URL: http://backend:8080
+      CAMERA_SOURCE_URL: ${CAMERA_SOURCE_URL:-}
+      CAMERA_PLAYBACK_BASE_URL: https://localhost
+      CAMERA_FACILITY_ID: ${CAMERA_FACILITY_ID:-1}
+      CAMERA_ID: ${CAMERA_ID:-1}
+      PLATE_MODELS_ENABLED: "1"
+      TZ: Asia/Seoul
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/models', timeout=5)"]
+      interval: 15s
+      timeout: 7s
+      retries: 12
+      start_period: 60s
+
+  frontend:
+    ports: !override
+      - "127.0.0.1:443:443"
+    environment:
+      SITE_ADDRESS: https://localhost
+    volumes:
+      - ./Caddyfile.demo:/etc/caddy/Caddyfile:ro
+      - ${BIONEX_SOURCE_ROOT:-.}/frontend/.certs.local:/certs:ro
+
