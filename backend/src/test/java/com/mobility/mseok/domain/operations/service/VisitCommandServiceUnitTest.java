@@ -10,7 +10,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
-import java.sql.ResultSet;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -26,7 +25,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.jdbc.core.RowMapper;
 
 import com.mobility.mseok.domain.operations.dto.OperationRequests.EntryResult;
 import com.mobility.mseok.domain.operations.dto.OperationRequests.GateCommand;
@@ -68,7 +66,6 @@ class VisitCommandServiceUnitTest {
     private Long replay;
     private Long vehicle;
     private Disinfection disinfection;
-    private OffsetDateTime riskAt;
 
     @BeforeEach
     void stubRepository() {
@@ -105,11 +102,8 @@ class VisitCommandServiceUnitTest {
             if (sql.contains("FROM disinfection")) {
                 return disinfection;
             }
-            if (sql.contains("f.is_high_risk") && riskAt != null) {
-                ResultSet row = mock(ResultSet.class);
-                when(row.getLong(1)).thenReturn(77L);
-                when(row.getObject(2, OffsetDateTime.class)).thenReturn(riskAt);
-                return call.<RowMapper<?>>getArgument(2).mapRow(row, 0);
+            if (sql.contains("FROM vehicle_entry e JOIN facility") && !CHECKPOINT.equals(facilityType)) {
+                throw new AssertionError("통제초소만 위험시설 방문을 조회합니다.");
             }
             return null;
         });
@@ -150,20 +144,18 @@ class VisitCommandServiceUnitTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"NO_RECORD", "UNREGISTERED", "NO_REDISINFECT_AFTER_RISK", "RECOGNITION_FAIL"})
+    @ValueSource(strings = {"NO_RECORD", "UNREGISTERED", "USED"})
     void recordsViolationOnArrivalAndNotifiesBothAdministrators(String reason) {
         facilityType = LIVESTOCK;
         if (!"UNREGISTERED".equals(reason)) {
             vehicle = 1L;
         }
-        if ("NO_REDISINFECT_AFTER_RISK".equals(reason)) {
-            registeredWithCertificate(AT.plusHours(1));
-            riskAt = AT.minusMinutes(30);
+        if ("USED".equals(reason)) {
+            disinfection = new Disinfection(9L, AT.minusHours(2), AT.plusHours(1), true);
+            reason = "NO_RECORD";
         }
 
-        service.ingest("RECOGNITION_FAIL".equals(reason)
-                ? event(RecognitionResult.FAIL, null)
-                : event(RecognitionResult.SUCCESS, PLATE));
+        service.ingest(event(RecognitionResult.SUCCESS, PLATE));
 
         assertEntry(reason, "HOLD", reason);
         assertThat(notifications).extracting(sent -> (Object) sent.get("audience"))
@@ -172,6 +164,16 @@ class VisitCommandServiceUnitTest {
                 .containsExactly("FACILITY", "VIOLATION");
         assertThat(notifications).extracting(sent -> (Object) sent.get("target"))
                 .containsExactly("VISIT", "VIOLATION");
+    }
+
+    @Test
+    void unreadPlateOnlyWarnsTheFacility() {
+        facilityType = LIVESTOCK;
+        service.ingest(event(RecognitionResult.FAIL, null));
+
+        assertEntry("RECOGNITION_FAIL", "HOLD", null);
+        assertThat(notifications).singleElement().satisfies(sent ->
+                assertNotification(sent, "FACILITY", "WARNING", "차량 도착 · 번호판 인식 실패"));
     }
 
     @Test
@@ -196,7 +198,8 @@ class VisitCommandServiceUnitTest {
 
         service.ingest(event(RecognitionResult.SUCCESS, PLATE));
 
-        assertEntry(registered ? "DISINFECT_OK" : "UNREGISTERED", command, null);
+        String reason = HUB.equals(type) ? "NO_RECORD" : "DISINFECT_OK";
+        assertEntry(registered ? reason : "UNREGISTERED", command, null);
         assertThat(notifications).hasSize(notified)
                 .allSatisfy(sent -> assertNotification(sent, "FACILITY", "WARNING", "미등록 차량 감지"));
     }

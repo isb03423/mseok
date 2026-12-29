@@ -16,6 +16,7 @@ public record AdminCertificateDetailResponse(
         String region,
         String disinfectionZoneType,
         String regionName,
+        String facilityAddress,
         OffsetDateTime disinfectedAt,
         OffsetDateTime validUntil,
         String disinfectionNote,

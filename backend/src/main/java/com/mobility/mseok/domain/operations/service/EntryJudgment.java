@@ -16,11 +16,9 @@ public record EntryJudgment(String judgment, String reason, String gateCommand, 
         if (unaddressedRiskId != null) {
             return check("NO_REDISINFECT_AFTER_RISK", last == null ? null : last.id(), unaddressedRiskId);
         }
-        if (last == null) {
+        // 사용한 필증은 이전 방문에만 연결하고 새 방문에는 필증 없음으로 기록한다.
+        if (last == null || last.used()) {
             return new EntryJudgment("UNFULFILLED", "NO_RECORD", "HOLD", null, null);
-        }
-        if (last.used()) {
-            return new EntryJudgment("UNFULFILLED", "CERTIFICATE_USED", "HOLD", last.id(), null);
         }
         if (!last.validUntil().isAfter(attempt)) {
             return new EntryJudgment("UNFULFILLED", "EXPIRED", "HOLD", last.id(), null);

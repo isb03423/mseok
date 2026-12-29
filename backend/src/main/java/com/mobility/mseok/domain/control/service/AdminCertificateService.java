@@ -37,6 +37,7 @@ public class AdminCertificateService {
                 detail.region(),
                 detail.disinfectionZoneType(),
                 detail.regionName(),
+                detail.facilityAddress(),
                 detail.disinfectedAt(),
                 detail.validUntil(),
                 detail.disinfectionNote(),

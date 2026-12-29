@@ -42,7 +42,7 @@ public class DriverTravelPlanController {
     private final DriverTravelPlanService service;
     private final DriverTravelPlanStream stream;
 
-    @Operation(summary = "본인 차량의 운행 상태 변경 구독(SSE)")
+    @Operation(summary = "본인 차량의 운행 상태 변경 및 소독필증 발급 구독(SSE)")
     @GetMapping(value = "/travel-plans/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public ResponseEntity<SseEmitter> streamPlans(@AuthenticationPrincipal Jwt jwt) {
         return ResponseEntity.ok()

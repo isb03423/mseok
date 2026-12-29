@@ -123,15 +123,23 @@ public class LivestockVisitService {
         params.put("command", approved ? "OPEN" : "HOLD");
         // 진입 결과를 보고하는 장비가 없어 결정이 곧 진입 결과다. 결과 시각이 없으면 재소독 판정에서 빠진다.
         params.put("result", approved ? "ENTERED" : "NOT_ENTERED");
+        // 수동 거절은 도착 판정을 보존하고 결정 시각에 별도 탐지로 등록한다.
+        params.put("violation", approved ? null : "ENTRY_REJECTED");
+        params.put("detectedAt", approved ? null : now);
+        params.put("reviewStatus", approved ? "NONE" : "PENDING");
         db.update("""
                 UPDATE vehicle_entry SET manual_decision = :decision, manual_decision_reason = :reason,
                     manual_decided_by = :actor, manual_decided_at = :at, gate_command = :command,
-                    entry_result = :result, entry_result_at = :at
+                    entry_result = :result, entry_result_at = :at,
+                    violation_type = :violation, violation_detected_at = :detectedAt, review_status = :reviewStatus
                 WHERE entry_id = :id
                 """, params);
         if (approved) {
             visits.confirmTravelArrival(visitId);
             visits.notifyCertificateUsed(visitId, actor.facilityId(), (Long) entry.get("disinfection_id"));
+        } else {
+            visits.notifyViolation(visitId, actor.facilityId(), "진입 거절 차량",
+                    "축산관계시설 관리자가 차량 진입을 거절했습니다. 탐지 내역을 확인해 주세요.");
         }
         return decisionResponse(visitId);
     }

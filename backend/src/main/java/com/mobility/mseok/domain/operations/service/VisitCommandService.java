@@ -383,9 +383,13 @@ public class VisitCommandService {
         notifyEntry(id, facility, "FACILITY", "VISIT", arrival.severity(), arrival.title(), arrival.message(),
                 NotificationAudience.FACILITY);
         if (arrival.violationType() != null) {
-            notifyEntry(id, facility, "VIOLATION", "VIOLATION", arrival.severity(), arrival.title(),
-                    arrival.message(), NotificationAudience.CONTROL);
+            notifyViolation(id, facility, arrival.title(), arrival.message());
         }
+    }
+
+    // 도착 판정과 수동 거절 모두 같은 탐지 상세로 이동하도록 통합관리자에게 전송한다.
+    void notifyViolation(long id, long facility, String title, String message) {
+        notifyEntry(id, facility, "VIOLATION", "VIOLATION", "WARNING", title, message, NotificationAudience.CONTROL);
     }
 
     void notifyCertificateUsed(long visitId, long facilityId, long certificateId) {
@@ -428,52 +432,55 @@ public class VisitCommandService {
     }
 
     private boolean isCheckpoint(String facilityType) {
-        return "CHECKPOINT".equals(facilityType) || "LIVESTOCK_FACILITY".equals(facilityType);
+        return "CHECKPOINT".equals(facilityType);
     }
 
     private Map<String, Object> judgmentParams(long facility, String facilityType, String plate, OffsetDateTime at,
             Policy policy) {
         Long vehicle = plate == null ? null : registeredVehicle(plate, at);
         boolean livestock = isLivestock(facilityType);
+        boolean hub = "DISINFECTION_HUB".equals(facilityType);
         Disinfection last = vehicle == null ? null : lastDisinfection(plate, at, livestock);
-        Risk risk = vehicle == null
-                ? null
-                : db.optional(
-                        """
-                                SELECT entry_id, entry_result_at
-                                FROM vehicle_entry e JOIN facility f USING (facility_id)
-                                WHERE e.vehicle_id = :vehicle AND e.entry_result = 'ENTERED' AND
-                                    e.entry_result_at <= :at
-                                    AND ((:checkpoint AND e.facility_id <> :facility
-                                        AND f.facility_type IN ('CHECKPOINT', 'LIVESTOCK_FACILITY'))
-                                        OR (NOT :checkpoint AND f.is_high_risk))
-                                    AND e.entry_result_at >= :from AND e.attempted_at < :at
-                                ORDER BY e.entry_result_at DESC, e.entry_id DESC LIMIT 1
-                                """,
-                        Map.of("vehicle", vehicle, "at", at, "from", at.minusHours(policy.riskHours()),
-                                "facility", facility, "checkpoint", isCheckpoint(facilityType)),
-                        (rs, i) -> new Risk(rs.getLong(1), rs.getObject(2, OffsetDateTime.class)));
+        Risk risk = vehicle != null && isCheckpoint(facilityType)
+                ? checkpointRisk(vehicle, facility, at, policy.riskHours())
+                : null;
         Long riskId = risk != null && (last == null || !last.completedAt().isAfter(risk.at())) ? risk.id() : null;
-        EntryJudgment judgment = EntryJudgment.evaluate(plate, vehicle, at, last,
-                livestock && last == null ? null : riskId, risk != null);
+        // 거점은 이전 필증을 미리보기용으로만 연결한다. 이번 방문의 이행 여부는 소독 완료 시 결정된다.
+        EntryJudgment judgment = EntryJudgment.evaluate(plate, vehicle, at, hub ? null : last, riskId, risk != null);
         Map<String, Object> params = new HashMap<>();
         params.put("vehicle", vehicle);
         params.put("risk", judgment.riskEntryId());
         params.put("plate", plate);
         params.put("judgment", judgment.judgment());
         params.put("reason", judgment.reason());
-        params.put("disinfection", judgment.disinfectionId());
+        Long disinfection = judgment.disinfectionId();
+        if (hub && last != null && last.validUntil().isAfter(at)) {
+            disinfection = last.id();
+        }
+        params.put("disinfection", disinfection);
         params.put("judgedAt", OffsetDateTime.now(clock));
         params.put("policy", policy.id());
         // 축산관계시설은 필증이 유효해도 시설 관리자가 승인하기 전에는 차단기를 열지 않는다.
-        params.put("command", livestock
-                ? "HOLD"
-                : "DISINFECTION_HUB".equals(facilityType) && vehicle != null ? "OPEN" : judgment.gateCommand());
+        params.put("command", livestock ? "HOLD" : hub && vehicle != null ? "OPEN" : judgment.gateCommand());
         String violationType = livestock ? LivestockArrival.of(judgment.reason()).violationType() : null;
         params.put("violationType", violationType);
         params.put("violationDetectedAt", violationType == null ? null : at);
         params.put("reviewStatus", violationType == null ? "NONE" : "PENDING");
         return params;
+    }
+
+    // 통제초소만 다른 초소와 축산관계시설의 최근 진입 이후에 재소독했는지 확인한다.
+    private Risk checkpointRisk(long vehicle, long facility, OffsetDateTime at, int hours) {
+        return db.optional("""
+                SELECT entry_id, entry_result_at
+                FROM vehicle_entry e JOIN facility f USING (facility_id)
+                WHERE e.vehicle_id = :vehicle AND e.entry_result = 'ENTERED'
+                    AND e.facility_id <> :facility AND f.facility_type IN ('CHECKPOINT', 'LIVESTOCK_FACILITY')
+                    AND e.entry_result_at BETWEEN :from AND :at AND e.attempted_at < :at
+                ORDER BY e.entry_result_at DESC, e.entry_id DESC LIMIT 1
+                """,
+                Map.of("vehicle", vehicle, "at", at, "from", at.minusHours(hours), "facility", facility),
+                (rs, i) -> new Risk(rs.getLong(1), rs.getObject(2, OffsetDateTime.class)));
     }
 
     private Long registeredVehicle(String plate, OffsetDateTime at) {
@@ -596,17 +603,19 @@ public class VisitCommandService {
 
     PlannedRoute plannedRouteAtVisit(long id) {
         PlannedRoute plan = db.optional("""
-                SELECT p.route_from, p.destination_facility_id FROM vehicle_entry e JOIN driver_travel_plan p USING (vehicle_id)
+                SELECT p.plan_id, p.route_from, p.destination_facility_id, p.started_without_route
+                FROM vehicle_entry e JOIN driver_travel_plan p USING (vehicle_id)
                 WHERE e.entry_id = :id
                     AND (p.departure_entry_id = e.entry_id OR (p.started_at <= e.attempted_at
                         AND (p.ended_at IS NULL OR p.ended_at > e.attempted_at)))
                 ORDER BY (p.departure_entry_id = e.entry_id) DESC NULLS LAST,
                     p.started_at DESC, p.plan_id DESC LIMIT 1
-                """, Map.of("id", id), (rs, index) -> new PlannedRoute(rs.getString(1), rs.getObject(2, Long.class)));
-        return plan == null ? new PlannedRoute(null, null) : plan;
+                """, Map.of("id", id), (rs, index) -> new PlannedRoute(rs.getLong(1), rs.getString(2),
+                        rs.getObject(3, Long.class), rs.getBoolean(4)));
+        return plan == null ? new PlannedRoute(null, null, null, false) : plan;
     }
 
-    record PlannedRoute(String from, Long destinationFacilityId) {
+    record PlannedRoute(Long id, String from, Long destinationFacilityId, boolean startedWithoutRoute) {
     }
 
     record Policy(long id, int validityHours, int riskHours,

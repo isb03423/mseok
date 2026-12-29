@@ -80,7 +80,8 @@ public class DriverTravelPlanService {
                 ORDER BY started_at DESC, plan_id DESC LIMIT 1
                 """).param("vehicle", vehicleId).param("driver", driverId)
                 .query((rs, i) -> mapPlan(rs, rs.getString("next_origin") != null)).optional()
-                .orElse(new TravelPlanResponse(null, vehicleId, null, null, null, null, "NOT_STARTED", null, null, null, false));
+                .orElse(new TravelPlanResponse(null, vehicleId, null, null, null, null,
+                        "NOT_STARTED", null, null, null, false, false));
     }
 
     @Transactional
@@ -228,11 +229,13 @@ public class DriverTravelPlanService {
             }
             plan = jdbc.sql("""
                     INSERT INTO driver_travel_plan (vehicle_id, driver_id, started_at, ended_at, auto_started,
-                        destination_facility_id)
-                    VALUES (:vehicle, :driver, :at, :end, TRUE, :destination) RETURNING *,
+                        destination_facility_id, started_without_route)
+                    VALUES (:vehicle, :driver, :at, :end, TRUE, :destination, :withoutRoute) RETURNING *,
                             (SELECT facility_name FROM facility WHERE facility_id = destination_facility_id) AS route_to
                     """).param("vehicle", vehicleId).param("driver", owner).param("at", at).param("end", end)
-                    .param("destination", remainingDestination).query(DriverTravelPlanService::mapPlan).single();
+                    // 이어받은 목적지가 있으면 이미 사전 경로가 있던 운행이다.
+                    .param("destination", remainingDestination).param("withoutRoute", remainingDestination == null)
+                    .query(DriverTravelPlanService::mapPlan).single();
         }
         String column = departure ? "departure_entry_id" : "arrival_entry_id";
         jdbc.sql("UPDATE driver_travel_plan SET " + column + " = :entry WHERE plan_id = :plan AND " + column
@@ -333,6 +336,7 @@ public class DriverTravelPlanService {
         String status = ended != null ? "ENDED" : arrival != null ? "ARRIVED" : "DRIVING";
         return new TravelPlanResponse(rs.getLong("plan_id"), rs.getLong("vehicle_id"), rs.getString("route_from"),
                 rs.getString("route_to"), ControlSupport.toKst(rs, "started_at"), ended, status, departure, arrival,
-                ControlSupport.getNullableLong(rs, "destination_facility_id"), canSelectDestination);
+                ControlSupport.getNullableLong(rs, "destination_facility_id"), canSelectDestination,
+                rs.getBoolean("started_without_route"));
     }
 }
