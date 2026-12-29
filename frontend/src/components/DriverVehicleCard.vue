@@ -19,6 +19,9 @@ defineEmits(['operation', 'track', 'select-destination']);
         <p role="status">
             운행 상태: {{ typeof vehicle.running === 'boolean' ? (vehicle.running ? '운행 중' : '운행 대기') : '조회 실패' }}
         </p>
+        <!-- 발급 때 경로가 채워져도 운행을 시작할 때의 구분은 남깁니다. -->
+        <p v-if="vehicle.startedWithoutRoute">사전 경로 미선택</p>
+        <p v-if="vehicle.routeFrom && vehicle.routeTo">{{ vehicle.routeFrom }} → {{ vehicle.routeTo }}</p>
         <p v-if="gpsStatus" aria-live="polite">GPS {{ gpsStatus }}</p>
         <button
             v-if="gpsStatus === '위치 추적 안 함'"

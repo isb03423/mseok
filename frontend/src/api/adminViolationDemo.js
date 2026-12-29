@@ -1,9 +1,8 @@
 // API-13(GET /api/v1/biosecurity-violations)에 연결하기 전 사용하는 합성 탐지 자료입니다.
 export const VIOLATION_TYPES = {
-  NO_RECORD: { label: '소독 기록 없음' },
+  NO_RECORD: { label: '소독 이력 없음' },
   UNREGISTERED: { label: '미등록 차량' },
-  NO_REDISINFECT_AFTER_RISK: { label: '위험지역 방문 후 재소독 미확인' },
-  RECOGNITION_FAIL: { label: '번호판 인식 실패' },
+  ENTRY_REJECTED: { label: '진입 거절 차량' },
 }
 
 export const VIOLATION_STATES = {
@@ -21,7 +20,7 @@ const firstCases = [
 ]
 // 축산관계시설 출입 차량에서 검출되는 유형을 시연 집계에 사용합니다.
 const remainingTypes = [...Array(11).fill('NO_RECORD'), ...Array(8).fill('UNREGISTERED'),
-  ...Array(2).fill('NO_REDISINFECT_AFTER_RISK'), ...Array(2).fill('RECOGNITION_FAIL')]
+  ...Array(2).fill('ENTRY_REJECTED')]
 const remainingCases = remainingTypes.map((type, index) => {
   const minute = 599 - index * 6
   const time =
@@ -40,6 +39,7 @@ export const ADMIN_VIOLATIONS = [...firstCases, ...remainingCases].map(
     date: '2026-12-10',
     vehicleId: index === 0 ? 'track-hongseong' : index === 1 ? 'track-boryeong' : null,
     status,
-    visit: '2026.12.10 ' + time + ' 축산관계시설 진입',
+    // 거절된 차량은 시설에 들어간 것으로 표시하지 않습니다.
+    visit: '2026.12.10 ' + time + (type === 'ENTRY_REJECTED' ? ' 축산관계시설 진입 거절' : ' 축산관계시설 진입'),
   }),
 )

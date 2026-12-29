@@ -110,7 +110,7 @@ describe('API 연동 화면의 기존 조작', () => {
             if (path === '/biosecurity-violations') return { items: [{ violationId: 7, plateNumber: '00가0002',
                 violationType: 'NO_RECORD', reviewStatus: 'PENDING', detectedAt }], pageInfo: { totalElements: 9, totalPages: 2 } };
             if (path === '/admin/biosecurity-violations/summary') return { kpi: { todayDetectedCount: 9,
-                needsCheckCount: 9, inProgressCount: 0, completedCount: 0 }, byType: [{ label: '소독 기록 없음', count: 9 }] };
+                needsCheckCount: 9, inProgressCount: 0, completedCount: 0 }, byType: [{ label: '소독 이력 없음', count: 9 }] };
             if (path === '/biosecurity-violations/7') return { vehicleId: 17, plateNumber: '00가0002',
                 entryRecord: { facilityName: '합성 농가' } };
             if (path === '/admin/vehicles/17/gps-tracks') return { coordinates: [], events: [], summary: {} };
@@ -123,7 +123,7 @@ describe('API 연동 화면의 기존 조작', () => {
         expect(screen.get('.violation-detail').text()).toContain('합성 농가');
         // 실제 API의 탐지 시각도 KST 날짜와 분까지 표시하고 상세에는 위험 유형을 강조합니다.
         expect(screen.get('tbody time').text()).toBe('2026.12.18 00:10');
-        expect(screen.get('.violation-detail__danger').text()).toBe('소독 기록 없음');
+        expect(screen.get('.violation-detail__danger').text()).toBe('소독 이력 없음');
         expect(screen.get('.violation-detail').findAll('dt').map((label) => label.text()))
             .toEqual(['차량번호', '탐지 유형', '시설명']);
         await screen.get('[aria-label="탐지 차량번호 검색"]').setValue('00가0002');
@@ -250,6 +250,7 @@ describe('API 연동 화면의 기존 조작', () => {
             data: path === `/${role}/visits` ? {
                 items: [null, 72, 73].map((certificateId, index) => ({
                     entryId: index + 1, plateNumber: '00가0000', certificateId,
+                    facilityType: role === 'hub' ? 'DISINFECTION_HUB' : 'CHECKPOINT',
                     enteredAt: '2026-12-10T12:00:00+09:00',
                     disinfectionStatus: certificateId === 72 ? 'CONFIRMED' : 'UNCONFIRMED',
                 })),
@@ -272,19 +273,21 @@ describe('API 연동 화면의 기존 조작', () => {
         const badge = () => screen.find('.vehicle-visits__preview-heading [role="status"]');
         const notice = () => screen.get('.disinfection-certificate__notice');
         expect(badge().exists()).toBe(false);
-        expect(notice().text()).toBe('위 차량의 소독 상태를 확인이 필요합니다.');
-        expect(notice().classes()).toContain('disinfection-certificate__notice--unconfirmed');
-        expect(screen.findAll('tbody tr')[1].get('.vehicle-visits__status').text()).toBe('미확인');
+        // 거점에서 이번에 발급한 필증은 만료 후에도 당시 소독 완료 기록으로 남습니다.
+        const hub = role === 'hub';
+        expect(notice().text()).toBe(hub ? '위 차량의 소독 완료 기록을 확인했습니다.' : '위 차량의 소독 상태를 확인이 필요합니다.');
+        expect(notice().classes().includes('disinfection-certificate__notice--unconfirmed')).toBe(!hub);
+        expect(screen.findAll('tbody tr')[1].get('.vehicle-visits__status').text()).toBe(hub ? '확인' : '미확인');
         expect(screen.get('[aria-label="소독필증 상세"]').text()).toContain('TEST-72');
         expect(screen.get('[aria-label="소독필증 상세"]').text()).toContain('소독지역발생지, 기타(합성 소독지역)');
         expect(screen.find('button[aria-label="개인정보 마스킹 해제"]').exists()).toBe(role === 'admin');
-        // 같은 차량이라도 선택한 출입 건의 필증이 유효하면 상태 배지가 바뀝니다.
+        // 이전 방문의 유효 필증을 미리 봐도 이번 거점 방문 상태는 미확인으로 유지됩니다.
         await screen.findAll('tbody tr')[2].get('td').trigger('click');
         await flushPromises();
         expect(badge().exists()).toBe(false);
-        expect(notice().text()).toBe('위 차량의 소독 완료 기록을 확인했습니다.');
-        expect(notice().classes()).not.toContain('disinfection-certificate__notice--unconfirmed');
-        expect(screen.findAll('tbody tr')[2].get('.vehicle-visits__status').text()).toBe('확인');
+        expect(notice().text()).toBe(hub ? '이번 방문의 소독 완료 기록이 없습니다.' : '위 차량의 소독 완료 기록을 확인했습니다.');
+        expect(notice().classes().includes('disinfection-certificate__notice--unconfirmed')).toBe(hub);
+        expect(screen.findAll('tbody tr')[2].get('.vehicle-visits__status').text()).toBe(hub ? '미확인' : '확인');
         expect(screen.get('[aria-label="소독필증 상세"]').text()).toContain('TEST-73');
         expect(screen.get('[aria-label="소독필증 상세"]').text()).toContain('소독지역—');
         screen.unmount();
@@ -901,7 +904,8 @@ describe('API 연동 화면의 기존 조작', () => {
             recognizedAt: '2026-12-10T12:00:00+09:00', recognitionStatus: 'SUCCESS', registered: true,
         };
         let issuedCertificateId;
-        const savedRegion = { disinfectionZoneType: '발생지, 위험지역, 관리지역, 기타', regionName: '경기도 수원시 영통구' };
+        const savedRegion = { disinfectionZoneType: '발생지, 위험지역, 관리지역, 기타', regionName: '합성 방역 구역' };
+        const facilityAddress = '충청남도 홍성군 홍북읍 합성로 12';
         vi.spyOn(operations, 'getData').mockImplementation(async (path) => {
             if (path === '/hub/plate-events') return { events: [recognitionEvent] };
             if (path === '/hub/plate-recognitions/12') return {
@@ -909,7 +913,7 @@ describe('API 연동 화면의 기존 조작', () => {
             };
             if (path === '/hub/disinfection-certificates/28') return {
                 certificateNo: 'TEST-28', disinfectionNote: '차량 외부 소독, 기타 소독 (합성 소독 내용)',
-                routeFrom: '합성 시설', routeTo: '합성 목적지', region: '시설 소재지', ...savedRegion,
+                routeFrom: '합성 시설', routeTo: '합성 목적지', region: '시설 소재지', facilityAddress, ...savedRegion,
             };
             return { items: [], pageInfo: { totalPages: 1 } };
         });
@@ -917,7 +921,7 @@ describe('API 연동 화면의 기존 조작', () => {
         const submit = vi.spyOn(operations, 'postData')
             .mockResolvedValueOnce({ visitId: 19 })
             .mockReturnValueOnce(firstIssue.promise)
-            .mockResolvedValueOnce({ certificateId: 28, certificateNo: 'TEST-28', ...savedRegion });
+            .mockResolvedValueOnce({ certificateId: 28, certificateNo: 'TEST-28', facilityAddress, ...savedRegion });
         const screen = mount(HubPlateRecognitionView, {
             props: { facility: '합성 시설', facilityId: 1, facilityAddress: '충청남도 홍성군 홍북읍 합성로 12' }, attachTo: document.body,
         });
@@ -951,13 +955,24 @@ describe('API 연동 화면의 기존 조작', () => {
         expect(submit).not.toHaveBeenCalled();
         await screen.get('[aria-label="소독내용"] input[value="차량 외부 소독"]').setValue(true);
         await screen.get('[aria-label="기타 소독 내용"]').setValue('합성 소독 내용');
-        await screen.get('input[type="checkbox"][value="기타"]').setValue(true);
+        // 발급 전에는 항목을 선택해도 주소와 구분자가 표시되지 않습니다.
+        const zones = screen.get('[aria-label="소독지역"]');
+        expect(zones.text()).not.toContain('충청남도 홍성군 홍북읍');
+        expect(zones.text()).not.toContain('|');
+        await zones.get('input[value="기타"]').setValue(true);
         await screen.get('input[type="checkbox"][value="관리지역"]').setValue(true);
         await screen.get('input[type="checkbox"][value="위험지역"]').setValue(true);
         await screen.get('input[type="checkbox"][value="발생지"]').setValue(true);
         const regionInput = screen.get('[aria-label="기타 소독지역"]');
-        expect(regionInput.element.value).toBe('충청남도 홍성군 홍북읍');
-        await regionInput.setValue('경기도 수원시 영통구 망포동 합성로 15');
+        expect(regionInput.element.value).toBe('');
+        expect(zones.text()).not.toContain('충청남도 홍성군 홍북읍');
+        expect(zones.text()).not.toContain('|');
+        expect(regionInput.element.placeholder).toBe('기타 내용 입력');
+        await regionInput.setValue('   ');
+        await button('발급').trigger('click');
+        expect(button('완료 확인 및 발급')).toBeUndefined();
+        expect(submit).not.toHaveBeenCalled();
+        await regionInput.setValue(savedRegion.regionName);
         expect(regionInput.element.value).toBe(savedRegion.regionName);
         expect(screen.get('[aria-label="차량 이동 경로"]').text()).toContain('합성 시설');
         await button('발급').trigger('click');
@@ -983,14 +998,14 @@ describe('API 연동 화면의 기존 조작', () => {
         expect(screen.get('.hub-plate__paper').text()).toContain('TEST-28');
         expect(screen.get('.hub-plate__paper').text()).toContain('차량 외부 소독, 기타 소독 (합성 소독 내용)');
         expect(screen.get('.hub-plate__paper').text()).toContain('합성 시설 → 합성 목적지');
-        expect(screen.get('.hub-plate__paper').text()).toContain('소독지역발생지, 위험지역, 관리지역, 기타(경기도 수원시 영통구)');
+        expect(screen.get('.hub-plate__paper').text()).toContain('소독지역충청남도 홍성군 홍북읍 | 발생지, 위험지역, 관리지역, 기타(합성 방역 구역)');
         expect(button('발급').attributes()).toHaveProperty('disabled');
         screen.unmount();
 
         issuedCertificateId = 28;
         const restored = mount(HubPlateRecognitionView, { props: { facility: '합성 시설', facilityId: 1 } });
         await flushPromises();
-        expect(restored.get('.hub-plate__paper').text()).toContain('소독지역발생지, 위험지역, 관리지역, 기타(경기도 수원시 영통구)');
+        expect(restored.get('.hub-plate__paper').text()).toContain('소독지역충청남도 홍성군 홍북읍 | 발생지, 위험지역, 관리지역, 기타(합성 방역 구역)');
         restored.unmount();
     });
 

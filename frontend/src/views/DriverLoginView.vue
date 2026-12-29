@@ -113,6 +113,12 @@ watch(() => !demoMode && authenticated.value && vehicles.value.length > 0, (enab
     if (!enabled) return;
     const stream = subscribeDriverPlans({
         onEvent({ event }) {
+            if (event === 'certificate-issued') {
+                showToast('소독필증이 발급되었습니다.');
+                certificateList.refresh();
+                historyList.refresh();
+                return;
+            }
             if (event !== 'connected' && event !== 'travel-plan-changed') return;
             planRetryAttempt = 0;
             if (planRefreshRequested.value) planUpdates.refresh();

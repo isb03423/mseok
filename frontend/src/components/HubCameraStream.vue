@@ -14,6 +14,7 @@ const props = defineProps({
 })
 const STATUS_TIMEOUT_MS = 5000
 const FIRST_FRAME_TIMEOUT_MS = 8000
+const RENEW_BEFORE_MS = 30000
 const emit = defineEmits(['recognized'])
 const recognizing = defineModel('recognizing', { type: Boolean, default: false })
 const opened = ref(Boolean(props.autoConnect))
@@ -142,18 +143,23 @@ function reportPlaybackError() {
   showToast('이 브라우저에서 영상을 재생하지 못했습니다.', 'error')
 }
 
-// 첫 프레임이 도착하지 않거나 상태 스트림이 없는 영상 세션이 만료된 경우도 감지합니다.
+// 수동으로 연 영상도 시청 중에는 갱신하고, 닫거나 주소가 바뀌면 이전 예약을 취소합니다.
 watch(stream, (url, _, onCleanup) => {
-  if (!url || !props.autoConnect || props.samplePreview) return
-  const frameTimer = setTimeout(() => {
+  if (!url || props.samplePreview) return
+  const frameTimer = props.autoConnect ? setTimeout(() => {
     if (!mjpegImage.value?.naturalWidth) videoNeedsReconnect.value = true
-  }, FIRST_FRAME_TIMEOUT_MS)
-  const expiration = overlayExpiresAt.value
-  const expirationTimer = !overlayUrl.value && Number.isFinite(expiration) ? setTimeout(() => {
+  }, FIRST_FRAME_TIMEOUT_MS) : null
+  const remaining = overlayExpiresAt.value - Date.now()
+  // 짧은 세션은 남은 시간의 절반에 갱신해 즉시 반복 요청을 막습니다.
+  const renewalDelay = Math.max(remaining - RENEW_BEFORE_MS, remaining / 2)
+  const renewalTimer = remaining > 0 ? setTimeout(renewStream, renewalDelay) : null
+  const expirationTimer = !overlayUrl.value && remaining > 0 ? setTimeout(() => {
     videoNeedsReconnect.value = true
-  }, Math.max(0, expiration - Date.now())) : null
+    renewStream()
+  }, remaining) : null
   onCleanup(() => {
     clearTimeout(frameTimer)
+    clearTimeout(renewalTimer)
     clearTimeout(expirationTimer)
   })
 })
@@ -170,6 +176,7 @@ watch(overlayUrl, (url, _, onCleanup) => {
     if (status === 'EXPIRED') {
       clearTimeout(statusTimer)
       videoNeedsReconnect.value = true
+      if (overlayUrl.value === url) renewStream()
     }
   }
   function watchStatusTimeout() {
@@ -241,10 +248,18 @@ watch(overlayUrl, (url, _, onCleanup) => {
   })
 })
 
-// 선택한 카메라의 영상 재생 세션을 요청합니다.
-async function openStream() {
+function openStream() {
+  return requestSession(false)
+}
+
+function renewStream() {
+  if (active && stream.value) return requestSession(true)
+}
+
+// 갱신 중에는 기존 영상을 계속 보여 주고, 닫힌 화면에 늦게 도착한 응답은 버립니다.
+async function requestSession(renewing) {
   if (!cameraId.value || connecting.value) return
-  closeStream()
+  if (!renewing) closeStream()
   const token = connectToken
   connecting.value = true
   try {
@@ -260,15 +275,16 @@ async function openStream() {
     if (!playbackUrl) throw new Error('Missing camera URL')
     const url = new URL(playbackUrl, window.location.origin)
     if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Invalid camera URL')
-    annotatedVideo.value = session.annotated === true
-    overlayExpiresAt.value = Date.parse(session.expiresAt)
-    stream.value = url.href
-    if (session.overlayUrl) {
-      const overlay = new URL(session.overlayUrl, url)
-      if (overlay.origin === url.origin) {
-        overlayUrl.value = overlay.href
-      }
+    const overlay = session.overlayUrl ? new URL(session.overlayUrl, url) : null
+    const expiration = Date.parse(session.expiresAt)
+    if (expiration <= Date.now() || (renewing && url.href === stream.value)) {
+      throw new Error('Expired camera session')
     }
+    if (renewing) closeStream()
+    annotatedVideo.value = session.annotated === true
+    overlayExpiresAt.value = expiration
+    stream.value = url.href
+    overlayUrl.value = overlay?.origin === url.origin ? overlay.href : ''
   } catch (error) {
     if (!active || token !== connectToken) return
     if (props.autoConnect) videoNeedsReconnect.value = true

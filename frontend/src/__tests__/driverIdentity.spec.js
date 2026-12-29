@@ -280,6 +280,12 @@ describe('운전자 PortOne 본인인증', () => {
         await view.findAll('button').find((button) => button.text() === '소독필증 조회 >').trigger('click');
         await flushPromises();
         expect(view.get('.disinfection-certificate').text()).toContain('소독지역관리지역, 기타(충남 예산군 삽교읍)');
+
+        transport.mockClear();
+        streamController.enqueue(new TextEncoder().encode('event: certificate-issued\ndata: true\n\n'));
+        await flushPromises();
+        expect(document.querySelector('.feedback-stack')?.textContent).toContain('소독필증이 발급되었습니다.');
+        expect(transport.mock.calls.map(([request]) => request.url)).toEqual(['/me/disinfection-certificates']);
     });
 
     // 운행 조회가 실패해도 기존 본인 차량 및 소독필증 업무 메뉴는 계속 제공합니다.
@@ -447,8 +453,12 @@ describe('운전자 PortOne 본인인증', () => {
         await view.findAll('button').find((button) => button.text() === '내 차량 관리 >').trigger('click');
         expect(watchPosition).not.toHaveBeenCalled();
 
-        plans = [{ vehicleId: 1, planId: 11, status: 'DRIVING' }];
+        // 사전 경로 없이 시작한 운행에서 발급된 경로와 구분을 함께 표시합니다.
+        plans = [{ vehicleId: 1, planId: 11, status: 'DRIVING', startedWithoutRoute: true,
+            routeFrom: '합성 거점', routeTo: '합성 농가' }];
         await emitPlanEvent('travel-plan-changed');
+        expect(view.get('.driver-vehicle').text()).toContain('사전 경로 미선택');
+        expect(view.get('.driver-vehicle').text()).toContain('합성 거점 → 합성 농가');
         expect(view.get('.driver-vehicle [role="status"]').text()).toContain('운행 중');
         expect(watchPosition).toHaveBeenCalledTimes(1);
         const timestamp = Date.now();

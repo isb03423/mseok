@@ -38,10 +38,8 @@ watch(() => props.refreshKey, () => {
   listing.refresh()
   summary.refresh()
 })
-// 이 화면의 탐지 유형명은 차트, 목록, 상세에서 동일하게 표시합니다.
-const displayTypeLabel = (label) =>
-  label === violationLabels.NO_REDISINFECT_AFTER_RISK ? '진입 거절 차량' : label
-const typeLabel = (code) => displayTypeLabel(violationLabels[code] ?? code ?? '—')
+// 실제 진입 거절과 과거의 재소독 미확인 기록을 각각의 탐지 코드로 표시합니다.
+const typeLabel = (code) => violationLabels[code] ?? code ?? '—'
 
 // 요약과 차트는 목록을 세어 계산합니다. 별도 숫자를 적어 두지 않아 목록이 바뀌어도 집계가 어긋나지 않습니다.
 const sampleCards = computed(() => [
@@ -74,13 +72,13 @@ const cards = computed(() => {
   return sampleCards.value.map((card, index) => ({ ...card, count: counts[index] }))
 })
 const types = computed(() => {
-  const counts = !demoMode ? summary.data.value?.byType ?? [] : Object.entries(VIOLATION_TYPES).map(([id, type]) => ({
+  // 과거 재소독 판정은 실제 기록이 남아 있는 기간에만 표시합니다.
+  if (!demoMode) return (summary.data.value?.byType ?? [])
+    .filter((item) => item.violationType !== 'NO_REDISINFECT_AFTER_RISK' || item.count > 0)
+  return Object.entries(VIOLATION_TYPES).map(([id, type]) => ({
     label: type.label,
     count: props.items.filter((item) => item.type === id).length,
   }))
-  // 번호판 인식 실패는 유형별 현황에서만 숨기고 탐지 목록에는 표시합니다.
-  return counts.filter(({ label }) => label !== violationLabels.RECOGNITION_FAIL)
-    .map((type) => ({ ...type, label: displayTypeLabel(type.label) }))
 })
 const scaleMax = computed(() =>
   Math.max(4, Math.ceil((Math.max(0, ...types.value.map((type) => type.count)) + 1) / 4) * 4),

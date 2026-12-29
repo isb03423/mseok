@@ -63,8 +63,9 @@ const demoCertificates = demoMode
   : null
 const checkedCertificateStates = reactive(new Map())
 
-// 필증이 연결된 출입 건은 유효 여부를 표시하고, 필증이 없는 건은 기존 조회 결과를 사용합니다.
-function isDisinfectionConfirmed(status, fallback) {
+// 거점은 이전 필증의 유효 여부와 관계없이 이번 방문의 완료 기록을 따릅니다.
+function isDisinfectionConfirmed(status, fallback, facilityType) {
+  if (facilityType === '거점소독시설') return fallback
   if (status === 'VALID') return true
   if (status === 'EXPIRED' || status === 'USED') return false
   return fallback
@@ -140,7 +141,7 @@ const pageRows = computed(() =>
       vehicleType: vehicleTypes[item.vehicleType] ?? item.vehicleType ?? '—', facility: item.facilityName,
       facilityType: facilityLabel(item.facilityType),
       confirmed: isDisinfectionConfirmed(
-        checkedCertificateStates.get(item.certificateId), item.disinfectionStatus === 'CONFIRMED',
+        checkedCertificateStates.get(item.certificateId), item.disinfectionStatus === 'CONFIRMED', facilityLabel(item.facilityType),
       ),
       certificateId: item.certificateId,
     })) ?? [],
@@ -175,7 +176,9 @@ watch(certificate.data, (info) => {
 })
 // 두 관리자 미리보기의 안내는 상세 응답으로 갱신된 소독 상태까지 목록과 동일하게 반영합니다.
 const unconfirmedPreview = computed(() =>
-  !isDisinfectionConfirmed(certificate.data.value?.status, selectedVisit.value?.confirmed))
+  !isDisinfectionConfirmed(
+    certificate.data.value?.status, selectedVisit.value?.confirmed, selectedVisit.value?.facilityType,
+  ))
 const preview = computed(() => {
   if (demoMode) {
     const sample = demoCertificates.get(selectedVisit.value?.certificateId)
@@ -207,6 +210,9 @@ const preview = computed(() => {
   }
 })
 const certificateNotice = computed(() => {
+  if (!demoMode && selectedVisit.value?.facilityType === '거점소독시설') {
+    return unconfirmedPreview.value ? '이번 방문의 소독 완료 기록이 없습니다.' : undefined
+  }
   if (certificate.data.value?.status === 'USED') return '사용 완료된 소독필증입니다.'
   return unconfirmedPreview.value ? '위 차량의 소독 상태를 확인이 필요합니다.' : undefined
 })

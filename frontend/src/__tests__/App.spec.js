@@ -912,15 +912,17 @@ describe('관리자 방역 미이행 탐지', () => {
     expect(wrapper.get('h1').text()).toBe('방역 미이행 탐지')
     const view = wrapper.get('.admin-violations')
     const detail = () => view.get('.violation-detail')
-    expect(view.get('#violation-results-title').text()).toContain('전체 27건')
+    expect(view.get('#violation-results-title').text()).toContain('전체 25건')
     await vi.dynamicImportSettled()
     const detectionChart = view.getComponent(chartStub).props('option')
-    expect(detectionChart.yAxis.data).toEqual(['소독 기록 없음', '미등록 차량', '진입 거절 차량'])
-    expect(detectionChart.series[0].data[0]).toBe(13)
+    expect(detectionChart.yAxis.data).toEqual(['소독 이력 없음', '미등록 차량', '진입 거절 차량'])
+    // 인식 실패는 탐지에서 제외하고 시설 관리자가 거절한 방문만 별도 분류합니다.
+    expect(detectionChart.series[0].data).toEqual([13, 10, 2])
+    expect(view.text()).not.toContain('번호판 인식 실패')
     expect(detectionChart.series[0].emphasis).toEqual({ disabled: true })
     // 상세에는 중복 소독 기록 행을 표시하지 않고 두 탐지 유형을 위험 상태로 강조합니다.
     expect(detail().findAll('dt').map((label) => label.text())).toEqual(['차량번호', '탐지 유형', '시설명'])
-    expect(detail().get('.violation-detail__danger').text()).toBe('소독 기록 없음')
+    expect(detail().get('.violation-detail__danger').text()).toBe('소독 이력 없음')
     expect(view.get('thead').text()).toContain('탐지 일시')
     // 시각만 저장된 시연 데이터의 모든 행에 발생일을 함께 표시합니다.
     expect(view.findAll('tbody time').map((item) => item.text())).toEqual([
@@ -932,7 +934,7 @@ describe('관리자 방역 미이행 탐지', () => {
 
     // 선택한 차량의 유형과 출입 기록이 상세에 반영되고, 다음 페이지는 첫 항목을 표시합니다.
     await tableRow(view, '92바 3456').trigger('click')
-    expect(detail().text()).toContain('소독 기록 없음')
+    expect(detail().text()).toContain('소독 이력 없음')
     expect(detail().text()).toContain('축산관계시설 진입')
     await button(view, '2').trigger('click')
     expect(view.get('[aria-current="page"]').text()).toBe('2')
@@ -1251,13 +1253,18 @@ describe('거점 번호판 인식·필증 작성', () => {
     expect(view.get('[aria-label="도착지"]').element.value).toBe('')
     expect(certificate.find('input[aria-label="차량번호 수동 입력"]').exists()).toBe(false)
 
-    // 기타 오른쪽 입력칸은 항상 표시하되 기타를 선택했을 때만 입력할 수 있습니다.
+    // 작성 중에는 시설 주소를 숨기고 기타 내용은 직접 입력합니다.
     const otherInput = view.get('[aria-label="기타 소독지역"]')
+    const zone = view.get('[aria-label="소독지역"]')
+    expect(zone.text()).not.toContain('충청남도 예산군')
+    expect(zone.text()).not.toContain('|')
     expect(otherInput.attributes()).toHaveProperty('disabled')
-    await view.get('input[type="checkbox"][value="위험지역"]').setValue(true)
-    await view.get('input[type="checkbox"][value="기타"]').setValue(true)
+    await zone.get('input[value="위험지역"]').setValue(true)
+    await zone.get('input[value="기타"]').setValue(true)
+    expect(zone.text()).not.toContain('|')
+    expect(zone.text()).not.toContain('충청남도 예산군')
     expect(otherInput.attributes()).not.toHaveProperty('disabled')
-    expect(otherInput.element.value).toBe('충청남도 예산군')
+    expect(otherInput.element.value).toBe('')
     await otherInput.setValue('예산군')
     expect(otherInput.element.value).toBe('예산군')
     await view.get('input[type="checkbox"][value="기타"]').setValue(false)
@@ -1341,13 +1348,9 @@ describe('거점 번호판 인식·필증 작성', () => {
     expect(otherTreatment.attributes()).not.toHaveProperty('disabled')
     await otherTreatment.setValue('바퀴 소독')
     expect(status.text()).toBe('미발급')
-    // 소독지역을 하나 이상 골라야 발급할 수 있으며 첫 항목을 반드시 고를 필요는 없습니다.
+    // 추가 분류를 선택하지 않아도 주소만으로 발급할 수 있습니다.
     const regions = view.get('[aria-label="소독지역"]')
-    expect(regions.get('input[value="발생지"]').element.validity.valueMissing).toBe(true)
-    await button(view.get('.hub-plate__certificate'), '발급').trigger('click')
-    expect(button(wrapper, '완료 확인 및 발급')).toBeUndefined()
-    await regions.get('input[value="위험지역"]').setValue(true)
-    expect(regions.get('input[value="발생지"]').element.validity.valueMissing).toBe(false)
+    expect(regions.findAll('input:checked')).toHaveLength(0)
     // 발급한 뒤에만 작성본과 이력에 번호가 표시되고 출력 버튼이 활성화됩니다.
     await button(view.get('.hub-plate__certificate'), '발급').trigger('click')
     await button(wrapper, '완료 확인 및 발급').trigger('click')
@@ -1355,6 +1358,7 @@ describe('거점 번호판 인식·필증 작성', () => {
     expect(certificate.text()).toContain('소독 완료 여부완료')
     expect(status.text()).toBe('유효')
     expect(certificate.text()).toContain('HSD-20261210-0284')
+    expect(certificate.text()).toContain('소독지역충청남도 예산군')
     expect(certificate.text()).toContain('차량 내부 소독, 차량 외부 소독, 운전자 소독, 기타 소독 (바퀴 소독)')
     expect(certificate.text()).toContain('합성 운전자')
     expect(certificate.text()).toContain('010-0000-0000')
