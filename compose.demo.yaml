@@ -21,6 +21,7 @@ services:
       BACKEND_BASE_URL: http://backend:8080
       CAMERA_SOURCE_URL: ${CAMERA_SOURCE_URL:-}
       CAMERA_PLAYBACK_BASE_URL: https://localhost
+      CAMERA_FACILITY_FILE: /app/.camera-facility-id
       CAMERA_FACILITY_ID: ${CAMERA_FACILITY_ID:-1}
       CAMERA_ID: ${CAMERA_ID:-1}
       PLATE_MODELS_ENABLED: "1"
