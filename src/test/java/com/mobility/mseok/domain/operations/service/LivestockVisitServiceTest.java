@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -65,6 +66,9 @@ class LivestockVisitServiceTest {
         Map<String, ?> saved = savedParams();
         assertThat(saved.get("command")).isEqualTo("HOLD");
         assertThat(saved.get("result")).isEqualTo("NOT_ENTERED");
+        assertThat(saved.get("violation")).isEqualTo("ENTRY_REJECTED");
+        assertThat(saved.get("detectedAt")).isEqualTo(now);
+        verify(visits).notifyViolation(eq(1L), eq(ACTOR.facilityId()), eq("진입 거절 차량"), anyString());
         assertThat(saved.get("reason")).isEqualTo("방역 점검");
     }
 

@@ -95,6 +95,8 @@ Flyway V12는 GPS 기록의 `position_address`, `route_type` 컬럼과 해당 �
 
 ### 도착 판정
 
+Flyway V34는 기존 인식 실패의 탐지 분류를 해제하고 통합관리자 알림을 숨깁니다. 원본 인식·출입·조치 이력은 유지하며 축산관계시설의 기존 수동 거절은 결정 시각으로 집계합니다. 적용 전 DB 백업을 보관하고 백엔드와 프론트엔드를 함께 갱신합니다. 이전 탐지 상태까지 복원하려면 적용 전 백업이 필요합니다.
+
 카메라가 축산관계시설에서 차량을 인식하면 판정하고 알림을 보냅니다. 차단기는 사유와 관계없이 `HOLD`이며, 시설 관리자가 승인하면 `OPEN`이 됩니다.
 
 | 도착 시 판정 사유 | 차단기 | 시설 알림 | 통합관리자 알림 | 승인·거절 |
@@ -105,12 +107,12 @@ Flyway V12는 GPS 기록의 `position_address`, `route_type` 컬럼과 해당 �
 | `NO_RECORD`(필증 기록 없음) | HOLD | 발송 | 발송 | 불가 |
 | `UNREGISTERED`(미등록) | HOLD | 발송 | 발송 | 불가 |
 | `NO_REDISINFECT_AFTER_RISK`(재소독 안 함) | HOLD | 발송 | 발송 | 불가 |
-| `RECOGNITION_FAIL`(인식 실패) | HOLD | 발송 | 발송 | 불가 |
+| `RECOGNITION_FAIL`(인식 실패·저신뢰) | HOLD | 발송 | 없음 | 불가 |
 
 승인은 `ENTERED`, 거절은 `NOT_ENTERED`로 기록합니다. 거절 사유는 필수이고 최대 255자입니다. 도착 후 필증이 만료되면 승인할 수 없고 거절은 할 수 있습니다.
 
 - 담당 시설 ID가 필증의 `destinationFacilityId`와 일치하고 유효한 미사용 필증일 때만 승인합니다. 도착 목록에서 `canDecide`는 판정 가능 여부, `canApprove`는 승인 가능 여부입니다. 차단 사유는 `approvalBlockedReason`에 표시됩니다. 목적지가 담당 시설과 다르거나 필증이 이미 사용됐다면 승인과 거절 모두 처리할 수 없습니다.
-- 승인과 같은 트랜잭션에서 `disinfection.used_at`을 기록합니다. 필증 상태는 `USED`(사용 완료), `VALID`(유효), `EXPIRED`(만료)입니다. 거절하면 필증을 사용 처리하지 않습니다. 재소독 판정에서는 다른 시설·초소 진입 이력을 계속 검사합니다.
+- 승인과 같은 트랜잭션에서 `disinfection.used_at`을 기록합니다. 필증 상태는 `USED`(사용 완료), `VALID`(유효), `EXPIRED`(만료)입니다. 거절하면 필증을 사용 처리하지 않습니다. 거절 시각에 `ENTRY_REJECTED`(진입 거절 차량) 탐지와 통합관리자 알림을 한 번 등록합니다.
 - `GET /api/hub/disinfection-certificates/destinations`는 운영 중인 축산관계시설의 ID·시설명·지역·주소를 반환합니다. `POST /api/hub/visits/{visitId}/disinfection-completion`에 숫자 `destinationFacilityId`를 전달합니다. 생략하면 방문 당시 운행 계획의 목적지를 사용하며, 두 값이 모두 없거나 비활성·타 유형 시설이면 발급할 수 없습니다. 운행 계획과 필증의 `routeTo`는 조회 시 연결한 현재 시설명입니다.
 
 ### V30 목적지 이전 및 복구
@@ -135,10 +137,14 @@ Flyway V12는 GPS 기록의 `position_address`, `route_type` 컬럼과 해당 �
 
 `POST /api/me/vehicles/{vehicleId}/travel-plan`의 본문은 `{originFacilityId, destinationFacilityId}`입니다. 출발지는 운영 중인 거점소독시설, 도착지는 운영 중인 축산관계시설이어야 합니다. 거점 인식으로 자동 시작되는 운행은 시설 선택이 필요 없습니다.
 
+V35는 운행 사전 경로 미선택 여부를 `started_without_route`에 저장합니다. 필증 발급 트랜잭션에서 같은 방문의 운행에 거점 출발지와 필증 도착지 ID를 채웁니다. 기존 출발지·도착지는 먼저 선택한 값을 유지합니다. 이전 발급 건은 운행의 출발 방문과 필증이 직접 연결된 경우에만 빈 경로를 복원합니다. 배포 전 DB를 백업하고 백엔드를 먼저 기동한 뒤 프론트엔드를 배포합니다. 기존 값까지 복원하려면 배포 전 백업을 사용합니다.
+
 운행 목록과 현재 운행의 `canSelectDestination`은 운행 중인 차량이 필증의 목적지에서 진입 승인을 받고 필증 사용이 완료되면 참입니다. 단순 도착·승인 대기·거절·유효시간 경과만으로는 선택할 수 없습니다. 승인 커밋 후 기존 운행 변경 스트림으로 운전자에게 갱신을 알립니다.
 
 `POST /api/me/vehicles/{vehicleId}/travel-plan/{planId}/next`에 `{destinationFacilityId}`를 전송합니다. 본인 차량과 승인 이력을 확인하고 이전 운행 종료와 다음 운행 시작을 한 트랜잭션으로 처리합니다. 출발지는 승인한 시설입니다. 이미 종료된 운행에 다시 요청하면 409를 반환합니다. 다음 시설의 진입에는 새 소독필증이 필요합니다. 선택한 목적지에서 진입을 승인받기 전에 거점 인식으로 새 구간이 시작되면 목적지 ID를 이어받습니다. V32는 기존에 이 과정에서 목적지가 빈 자동 운행도 복원합니다.
 
+
+Flyway V33은 필증 발급 시점의 시설 주소를 저장할 수 있도록 `disinfection.facility_address`를 추가합니다. 백엔드를 먼저 기동한 뒤 프론트엔드를 갱신합니다. 기존 필증은 이전 표시를 유지합니다. 이전 앱으로 복구할 때는 추가한 열을 유지하면 새 필증의 주소도 보존됩니다.
 
 Flyway V29는 `LIVESTOCK_ADMIN` 역할과 `livestock_identity_request` 테이블을 추가하고, 도착 위반 유형(`UNREGISTERED`, `RECOGNITION_FAIL` 포함)과 승인·거절 기록을 허용하도록 `vehicle_entry` 제약을 바꿉니다. 백엔드를 재시작하면 적용되며 프론트엔드를 함께 갱신합니다.
 

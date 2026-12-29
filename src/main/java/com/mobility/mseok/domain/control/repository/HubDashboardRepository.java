@@ -26,7 +26,7 @@ public class HubDashboardRepository {
 
     private final NamedParameterJdbcTemplate jdbc;
 
-    // 출입 건수는 차량번호가 있는 기록만 세고, 미이행 의심 건수는 번호판을 읽지 못한 도착도 포함한다.
+    // 출입은 번호판이 확인된 기록을, 의심 건수는 탐지 시각이 있는 기록을 집계한다.
     public EntryDayCounts findEntryDayCounts(Long facilityId, OffsetDateTime start, OffsetDateTime end) {
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("startAt", start, Types.TIMESTAMP_WITH_TIMEZONE)
@@ -36,20 +36,20 @@ public class HubDashboardRepository {
                            FILTER (WHERE ve.attempted_at >= :startAt AND ve.attempted_at < :endAt) AS total_count,
                        COUNT(COALESCE(pr.corrected_plate, ve.plate_no, pr.recognized_plate))
                            FILTER (WHERE ve.attempted_at >= :startAt AND ve.attempted_at < :endAt
-                           AND ve.judgment = 'FULFILLED') AS fulfilled_count,
+                           AND processing.judgment = 'FULFILLED') AS fulfilled_count,
                        COUNT(COALESCE(pr.corrected_plate, ve.plate_no, pr.recognized_plate))
                            FILTER (WHERE ve.attempted_at >= :startAt AND ve.attempted_at < :endAt
-                           AND ve.judgment = 'UNFULFILLED') AS unfulfilled_count,
+                           AND processing.judgment = 'UNFULFILLED') AS unfulfilled_count,
                        COUNT(COALESCE(pr.corrected_plate, ve.plate_no, pr.recognized_plate))
                            FILTER (WHERE ve.attempted_at >= :startAt AND ve.attempted_at < :endAt
-                           AND ve.judgment = 'NEEDS_CHECK') AS needs_check_count,
+                           AND processing.judgment = 'NEEDS_CHECK') AS needs_check_count,
                        COUNT(*) FILTER (WHERE ve.violation_detected_at >= :startAt
                            AND ve.violation_detected_at < :endAt) AS suspected_count,
                        COUNT(COALESCE(pr.corrected_plate, ve.plate_no, pr.recognized_plate))
                            FILTER (WHERE ve.attempted_at >= :startAt AND ve.attempted_at < :endAt
                            AND ve.entry_result = 'WAITING') AS waiting_count
                 FROM vehicle_entry ve
-                """ + VisitRepository.RECOGNITION_JOIN + """
+                """ + VisitRepository.RECOGNITION_JOIN + VisitRepository.PROCESSING_JOIN + """
                 WHERE (ve.attempted_at >= :startAt AND ve.attempted_at < :endAt
                     OR ve.violation_detected_at >= :startAt AND ve.violation_detected_at < :endAt)
                 """);

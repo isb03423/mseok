@@ -12,6 +12,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,6 +22,8 @@ import com.mobility.mseok.domain.operations.dto.OperationRequests.Completion;
 import com.mobility.mseok.domain.operations.repository.OperationRepository;
 import com.mobility.mseok.domain.operations.service.VisitCommandService.PlannedRoute;
 import com.mobility.mseok.domain.vehicle.PlateNumberNormalizer;
+import com.mobility.mseok.domain.vehicle.service.DriverTravelPlanStream.CertificateIssued;
+import com.mobility.mseok.domain.vehicle.service.DriverTravelPlanStream.TravelPlanChanged;
 import com.mobility.mseok.global.exception.BusinessException;
 import com.mobility.mseok.global.exception.ErrorCode;
 import com.mobility.mseok.global.response.PageInfo;
@@ -37,6 +40,7 @@ public class CertificateService {
             coalesce(d.vehicle_type, v.vehicle_type) AS "vehicleType", f.facility_name AS "facilityName", f.region,
             d.completed_at AS "completedAt", d.valid_until AS "validUntil", d.disinfection_note AS "disinfectionNote",
             d.disinfection_zone_type AS "disinfectionZoneType", d.region_name AS "regionName",
+            d.facility_address AS "facilityAddress",
             CASE WHEN d.used_at IS NOT NULL THEN 'USED'
                  WHEN d.valid_until > :now THEN 'VALID' ELSE 'EXPIRED' END AS status
             """;
@@ -51,6 +55,7 @@ public class CertificateService {
     private final OperationRepository db;
     private final VisitCommandService visits;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> destinations() {
@@ -65,9 +70,10 @@ public class CertificateService {
     public Map<String, Object> complete(Scope actor, long visitId, Completion request) {
         Map<String, Object> entry = visits.lockVisitWithFacility(actor, visitId);
         long facility = (Long) entry.get("facility_id");
-        db.one("""
-                SELECT facility_id FROM facility WHERE facility_id = :id AND is_active AND facility_type =
-                    'DISINFECTION_HUB'
+        // 발급 뒤 시설 주소가 바뀌어도 발급 당시의 소독지역을 유지한다.
+        Map<String, Object> hub = db.one("""
+                SELECT facility_name, coalesce(nullif(trim(address), ''), region) AS location
+                FROM facility WHERE facility_id = :id AND is_active AND facility_type = 'DISINFECTION_HUB'
                 """,
                 Map.of("id", facility));
         OffsetDateTime now = OffsetDateTime.now(clock);
@@ -86,8 +92,11 @@ public class CertificateService {
         String requestedNote = trimToNull(request.disinfectionNote());
         String requestedZoneType = trimToNull(request.disinfectionZoneType());
         String requestedRegionName = trimToNull(request.regionName());
-        if (requestedRegionName != null
-                && (requestedZoneType == null || !List.of(requestedZoneType.split(", ")).contains("기타"))) {
+        boolean otherSelected = requestedZoneType != null && List.of(requestedZoneType.split(", ")).contains("기타");
+        if (otherSelected && (requestedRegionName == null || requestedRegionName.isBlank())) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT, "기타 소독지역 내용을 입력해 주세요.");
+        }
+        if (!otherSelected && requestedRegionName != null) {
             throw new BusinessException(ErrorCode.INVALID_INPUT, "기타 소독지역을 선택한 경우에만 지역명을 입력할 수 있습니다.");
         }
         List<Map<String, Object>> savedRows = db.list("""
@@ -97,7 +106,6 @@ public class CertificateService {
                 """, Map.of("id", visitId));
         if (!savedRows.isEmpty()) {
             Map<String, Object> saved = savedRows.getFirst();
-            PlannedRoute plan = visits.plannedRouteAtVisit(visitId);
             VehicleDefaults defaults = vehicleDefaults((Long) entry.get("vehicle_id"));
             String expectedType = valueOr(requestedVehicleType, defaults.vehicleType());
             if (!completed.isEqual((OffsetDateTime) saved.get("completed_at"))
@@ -106,9 +114,9 @@ public class CertificateService {
                     || !Objects.equals(requestedNote, saved.get("disinfection_note"))
                     || !Objects.equals(requestedZoneType, saved.get("disinfection_zone_type"))
                     || !Objects.equals(requestedRegionName, saved.get("region_name"))
-                    || !Objects.equals(valueOr(requestedRouteFrom, plan.from()), saved.get("route_from"))
-                    || !Objects.equals(requestedDestination != null ? requestedDestination : plan.destinationFacilityId(),
-                            saved.get("destination_facility_id"))
+                    || (requestedRouteFrom != null && !requestedRouteFrom.equals(saved.get("route_from")))
+                    || (requestedDestination != null
+                            && !requestedDestination.equals(saved.get("destination_facility_id")))
                     || !Objects.equals(valueOr(requestedDriverName, defaults.driverName()), saved.get("driver_name"))
                     || !Objects.equals(valueOr(requestedDriverPhone, defaults.driverPhone()),
                             saved.get("driver_phone"))
@@ -158,22 +166,42 @@ public class CertificateService {
         params.put("note", requestedNote);
         params.put("zoneType", requestedZoneType);
         params.put("regionName", requestedRegionName);
-        params.put("from", valueOr(requestedRouteFrom, plan.from()));
+        params.put("facilityAddress", hub.get("location"));
+        String hubName = (String) hub.get("facility_name");
+        String origin = plan.startedWithoutRoute() ? valueOr(plan.from(), hubName) : plan.from();
+        params.put("from", valueOr(requestedRouteFrom, origin));
         params.put("to", destination);
         Long id = db.optional(
                 """
                         INSERT INTO disinfection (entry_id, completion_key, vehicle_id, plate_no, facility_id,
                             completed_at, valid_until, disinfection_note, certificate_no, certificate_at,
                             driver_name, driver_phone, route_from, destination_facility_id, confirmed_by, vehicle_type,
-                            disinfection_zone_type, region_name)
+                            disinfection_zone_type, region_name, facility_address)
                         VALUES (:entryId, :completionKey, :vehicle, :plate, :facility, :completed, :valid, :note,
                             :number, :now, :driverName, :driverPhone, :from, :to, :actor, :type,
-                            :zoneType, :regionName)
+                            :zoneType, :regionName, :facilityAddress)
                         ON CONFLICT (plate_no, facility_id, completed_at) DO NOTHING RETURNING disinfection_id
                         """,
                 params, (rs, index) -> rs.getLong(1));
         if (id == null) {
             throw new BusinessException(ErrorCode.STATE_CONFLICT, "같은 차량의 소독 완료 기록이 이미 있습니다.");
+        }
+        if (plan.startedWithoutRoute()) {
+            // 운전자가 먼저 경로를 저장했거나 앞선 발급에서 채운 값은 덮어쓰지 않는다.
+            Long driverId = db.optional("""
+                    UPDATE driver_travel_plan
+                    SET route_from = coalesce(route_from, :from),
+                        destination_facility_id = coalesce(destination_facility_id, :to)
+                    WHERE plan_id = :plan AND started_without_route
+                        AND (route_from IS NULL OR destination_facility_id IS NULL)
+                    RETURNING driver_id
+                    """, Map.of("from", hubName, "to", destination, "plan", plan.id()), (rs, i) -> rs.getLong(1));
+            if (driverId != null) {
+                events.publishEvent(new TravelPlanChanged(driverId));
+            }
+        }
+        if (defaults.ownerId() != null) {
+            events.publishEvent(new CertificateIssued(defaults.ownerId()));
         }
         return issuance(id);
     }
@@ -303,7 +331,8 @@ public class CertificateService {
                 SELECT d.disinfection_id AS "disinfectionId", d.disinfection_id AS "certificateId",
                     certificate_no AS "certificateNo", completed_at AS "completedAt", valid_until AS "validUntil",
                     d.destination_facility_id AS "destinationFacilityId", dest.facility_name AS "routeTo",
-                    d.disinfection_zone_type AS "disinfectionZoneType", d.region_name AS "regionName"
+                    d.disinfection_zone_type AS "disinfectionZoneType", d.region_name AS "regionName",
+                    d.facility_address AS "facilityAddress"
                 FROM disinfection d LEFT JOIN facility dest ON dest.facility_id = d.destination_facility_id
                 WHERE d.disinfection_id = :id
                 """, Map.of("id", id));
@@ -331,15 +360,16 @@ public class CertificateService {
 
     private VehicleDefaults vehicleDefaults(Long vehicleId) {
         if (vehicleId == null) {
-            return new VehicleDefaults(null, null, null);
+            return new VehicleDefaults(null, null, null, null);
         }
         VehicleDefaults found = db.optional("""
-                SELECT v.vehicle_type, u.user_name, u.phone
+                SELECT v.vehicle_type, u.user_name, u.phone, v.owner_user_id
                 FROM vehicle v LEFT JOIN user_account u ON u.user_id = v.owner_user_id
                 WHERE v.vehicle_id = :id
                 """, Map.of("id", vehicleId),
-                (rs, index) -> new VehicleDefaults(rs.getString(1), rs.getString(2), rs.getString(3)));
-        return found == null ? new VehicleDefaults(null, null, null) : found;
+                (rs, index) -> new VehicleDefaults(rs.getString(1), rs.getString(2), rs.getString(3),
+                        rs.getObject(4, Long.class)));
+        return found == null ? new VehicleDefaults(null, null, null, null) : found;
     }
 
     private static String trimToNull(String value) {
@@ -354,6 +384,6 @@ public class CertificateService {
         return value == null ? fallback : value;
     }
 
-    private record VehicleDefaults(String vehicleType, String driverName, String driverPhone) {
+    private record VehicleDefaults(String vehicleType, String driverName, String driverPhone, Long ownerId) {
     }
 }

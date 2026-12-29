@@ -132,7 +132,7 @@ class DriverTravelPlanServiceTest {
     }
 
     private static TravelPlanResponse activePlan(String from, String to) {
-        return new TravelPlanResponse(5L, 100L, from, to, null, null, "DRIVING", null, null, to == null ? null : 3L, false);
+        return new TravelPlanResponse(5L, 100L, from, to, null, null, "DRIVING", null, null, to == null ? null : 3L, false, to == null);
     }
 
     private void assertInvalid(TravelPlanRequest request) {

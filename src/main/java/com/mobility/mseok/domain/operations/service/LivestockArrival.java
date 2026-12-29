@@ -11,13 +11,14 @@ record LivestockArrival(String violationType, boolean awaitingDecision, String s
             // 필증 만료는 시설 관리자에게만 알리고 통합관리자의 위반 탐지 대상에서는 제외한다.
             case "EXPIRED" -> new LivestockArrival(null, false, "WARNING", "차량 도착 · 소독필증 만료",
                     "소독필증이 만료된 차량이 도착해 진입을 통제하고 있습니다.");
-            case "CERTIFICATE_USED" -> new LivestockArrival(null, false, "WARNING", "차량 도착 · 소독필증 사용 완료",
-                    "이미 사용한 소독필증으로는 진입할 수 없습니다.");
-            case "NO_RECORD" -> violation(judgmentReason, "소독 기록 없음", "소독필증 기록이 없는 차량이");
+            // 이전 판정도 번호판 정정 시 같은 필증 없음 사유로 비교한다.
+            case "NO_RECORD", "CERTIFICATE_USED" -> violation("NO_RECORD", "소독 이력 없음", "사용 가능한 소독필증이 없는 차량이");
             case "UNREGISTERED" -> violation(judgmentReason, "미등록 차량", "등록되지 않은 차량이");
             case "NO_REDISINFECT_AFTER_RISK" -> violation(judgmentReason, "재소독 미확인",
                     "위험지역 방문 후 재소독이 확인되지 않은 차량이");
-            case "RECOGNITION_FAIL" -> violation(judgmentReason, "번호판 인식 실패", "번호판을 인식하지 못한 차량이");
+            // 번호판 미확정은 시설에서 정정할 수 있도록 도착 기록과 시설 알림만 남긴다.
+            case "RECOGNITION_FAIL" -> new LivestockArrival(null, false, "WARNING", "차량 도착 · 번호판 인식 실패",
+                    "번호판을 확인할 수 없는 차량이 도착해 진입을 통제하고 있습니다.");
             default -> throw new IllegalArgumentException("알 수 없는 판정 사유: " + judgmentReason);
         };
     }

@@ -35,7 +35,7 @@ public class ViolationService {
             "EXPIRED",
             "UNREGISTERED",
             "NO_REDISINFECT_AFTER_RISK",
-            "RECOGNITION_FAIL");
+            "ENTRY_REJECTED");
     public static final Set<String> QUERY_REVIEW_STATUSES = Set.of("PENDING", "IN_PROGRESS", "DONE");
     public static final Set<String> ACTION_REVIEW_STATUSES = Set.of("IN_PROGRESS", "DONE");
     public static final Set<String> REVIEW_RESULTS = Set.of("VIOLATION", "FALSE_ALARM", "OTHER");

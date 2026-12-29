@@ -64,8 +64,10 @@ public class RecognitionQueryService {
         params.put("facility", facility);
         params.put("since", since == null ? OffsetDateTime.now(clock).minusMinutes(5) : since);
         params.put("afterEvent", afterEventId == null ? Long.MAX_VALUE : afterEventId);
+        // 시연용 운행 이력에는 당일 미래 기록도 있어 실시간 카메라의 조회 커서를 앞당길 수 있다.
         var events = db.list(EVENT_COLUMNS + JOINS + """
                 WHERE r.facility_id = coalesce(:facility, r.facility_id)
+                    AND (r.camera_code IS NULL OR r.camera_code NOT LIKE 'DEMO-CAM-%')
                     AND (CAST(:camera AS text) IS NULL OR r.camera_code = :camera)
                     AND (r.recognized_at > :since
                         OR (r.recognized_at = :since AND r.recognition_id > :afterEvent))
@@ -110,10 +112,11 @@ public class RecognitionQueryService {
                     coalesce(d.driver_phone, u.phone) AS driver_phone,
                     coalesce(d.route_from, plan.route_from) AS "routeFrom",
                     dest.facility_name AS "routeTo", dest.facility_id AS "destinationFacilityId",
+                    coalesce(plan.started_without_route, false) AS "startedWithoutRoute",
                     e.entry_id AS "visitId", d.disinfection_id AS "certificateId"
                 """ + JOINS + """
                 LEFT JOIN LATERAL (
-                    SELECT route_from, destination_facility_id FROM driver_travel_plan tp
+                    SELECT route_from, destination_facility_id, started_without_route FROM driver_travel_plan tp
                     WHERE tp.vehicle_id = e.vehicle_id
                         AND (tp.departure_entry_id = e.entry_id OR (tp.started_at <= e.attempted_at
                             AND (tp.ended_at IS NULL OR tp.ended_at > e.attempted_at)))

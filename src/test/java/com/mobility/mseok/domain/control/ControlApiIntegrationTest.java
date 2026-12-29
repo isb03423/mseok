@@ -582,7 +582,7 @@ class ControlApiIntegrationTest {
                 .header(HttpHeaders.AUTHORIZATION, controlToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items.length()").value(2))
-                .andExpect(jsonPath("$.data.items[0].certificateId").value(expiredDisinfectionId))
+                .andExpect(jsonPath("$.data.items[0].certificateId").isEmpty())
                 .andExpect(jsonPath("$.data.items[1].certificateId").isEmpty());
     }
 
@@ -633,6 +633,15 @@ class ControlApiIntegrationTest {
 
     @Test
     void confirmsVisitAfterIssuingCertificateInListsSummariesAndFilters() throws Exception {
+        // 같은 차량의 이전 방문 필증과 당시 유효 판정이 있어도 새 방문은 소독 전까지 미이행이다.
+        jdbc.update("""
+                UPDATE vehicle_entry SET judgment = 'FULFILLED', judgment_reason = 'DISINFECT_OK',
+                    disinfection_id = :certificate WHERE entry_id = :entry
+                """, new MapSqlParameterSource("certificate", validDisinfectionId).addValue("entry", violationEntryAId));
+        mockMvc.perform(get("/api/hub/dashboard").header(HttpHeaders.AUTHORIZATION, hubAToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.kpi.complianceRate").value(50.0))
+                .andExpect(jsonPath("$.data.dailyProcessingBreakdown.unfulfilledCount").value(1));
         mockMvc.perform(get("/api/hub/visits").param("disinfectionStatus", "UNCONFIRMED")
                 .header(HttpHeaders.AUTHORIZATION, hubAToken))
                 .andExpect(status().isOk())
@@ -647,6 +656,10 @@ class ControlApiIntegrationTest {
                 completedAt, completedAt.plusHours(24), "CERT-NEW-VISIT", completedAt, null, null, null, null);
         linkIssuedDisinfection(violationEntryAId, certificateId, "VT01");
 
+        mockMvc.perform(get("/api/hub/dashboard").header(HttpHeaders.AUTHORIZATION, hubAToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.kpi.complianceRate").value(100.0))
+                .andExpect(jsonPath("$.data.dailyProcessingBreakdown.fulfilledCount").value(2));
         mockMvc.perform(get("/api/hub/visits").header(HttpHeaders.AUTHORIZATION, hubAToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.summary.todayCount").value(2))
@@ -687,7 +700,7 @@ class ControlApiIntegrationTest {
                 .andExpect(jsonPath("$.data.pageInfo.totalElements").value(1))
                 .andExpect(jsonPath("$.data.items[0].entryId").value(violationEntryBId))
                 .andExpect(jsonPath("$.data.items[0].disinfectionStatus").value("UNCONFIRMED"))
-                .andExpect(jsonPath("$.data.items[0].certificateId").value(expiredDisinfectionId));
+                .andExpect(jsonPath("$.data.items[0].certificateId").isEmpty());
     }
 
     @Test
@@ -752,7 +765,7 @@ class ControlApiIntegrationTest {
                 .andExpect(jsonPath("$.data.pageInfo.totalElements").value(1))
                 .andExpect(jsonPath("$.data.items[0].entryId").value(lowConfidenceEntry));
 
-        mockMvc.perform(get("/api/biosecurity-violations").param("violationType", "RECOGNITION_FAIL")
+        mockMvc.perform(get("/api/biosecurity-violations").param("violationType", "ENTRY_REJECTED")
                 .header(HttpHeaders.AUTHORIZATION, controlToken)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.pageInfo.totalElements").value(0));
         mockMvc.perform(get("/api/biosecurity-violations/{id}", lowConfidenceEntry)
@@ -863,48 +876,43 @@ class ControlApiIntegrationTest {
     }
 
     @Test
-    void unreadPlateArrivalAppearsInViolationsWithoutChangingEntryCounts() throws Exception {
+    void unreadPlateArrivalIsExcludedFromViolationCountsAndAlerts() throws Exception {
         long farmId = insertFarm();
         OffsetDateTime at = clock.now();
         long unread = insertRecognition(farmId, at, null, "FAIL");
-        long violation = insertEntry(unread, farmId, null, null, at, "IN", "NEEDS_CHECK", "RECOGNITION_FAIL",
-                null, "WAITING", "PENDING", null);
-        markViolation(violation, "RECOGNITION_FAIL", at);
+        // 도착 기록은 남아도 인식 실패는 탐지·통계·최근 의심 목록에 포함하지 않는다.
+        insertEntry(unread, farmId, null, null, at, "IN", "NEEDS_CHECK", "RECOGNITION_FAIL",
+                null, "WAITING", "NONE", null);
 
-        mockMvc.perform(get("/api/biosecurity-violations").param("violationType", "RECOGNITION_FAIL")
+        mockMvc.perform(get("/api/biosecurity-violations")
                 .header(HttpHeaders.AUTHORIZATION, controlToken)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.pageInfo.totalElements").value(1))
-                .andExpect(jsonPath("$.data.items[0].violationId").value(violation))
-                .andExpect(jsonPath("$.data.items[0].plateNumber").isEmpty());
-        mockMvc.perform(get("/api/biosecurity-violations").param("plateNumber", "3456")
-                .header(HttpHeaders.AUTHORIZATION, controlToken)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.pageInfo.totalElements").value(0))
                 .andExpect(jsonPath("$.data.items").isEmpty());
         mockMvc.perform(get("/api/admin/biosecurity-violations/summary")
                 .header(HttpHeaders.AUTHORIZATION, controlToken)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.kpi.todayDetectedCount").value(1))
-                .andExpect(jsonPath("$.data.kpi.needsCheckCount").value(1))
-                .andExpect(jsonPath("$.data.byType[3].violationType").value("RECOGNITION_FAIL"))
-                .andExpect(jsonPath("$.data.byType[3].count").value(1));
+                .andExpect(jsonPath("$.data.kpi.todayDetectedCount").value(0))
+                .andExpect(jsonPath("$.data.kpi.needsCheckCount").value(0))
+                .andExpect(jsonPath("$.data.byType[3].violationType").value("ENTRY_REJECTED"))
+                .andExpect(jsonPath("$.data.byType[3].count").value(0));
 
-        // 출입 건수는 번호판을 읽지 못한 기록을 계속 제외하고 의심 건수에만 포함한다.
+        // 인식 실패는 출입 건수와 방역 의심 건수 모두에서 제외한다.
         mockMvc.perform(get("/api/admin/biosecurity-statistics").header(HttpHeaders.AUTHORIZATION, controlToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.kpi.entryCount").value(4))
-                .andExpect(jsonPath("$.data.kpi.suspectedCount").value(1));
+                .andExpect(jsonPath("$.data.kpi.suspectedCount").value(0));
         mockMvc.perform(get("/api/admin/dashboard").header(HttpHeaders.AUTHORIZATION, controlToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.kpi.todayEntryCount").value(3))
-                .andExpect(jsonPath("$.data.kpi.suspectedViolationCount").value(1));
+                .andExpect(jsonPath("$.data.kpi.suspectedViolationCount").value(0));
         mockMvc.perform(get("/api/hub/dashboard").header(HttpHeaders.AUTHORIZATION, controlToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.kpi.todayEntries").value(3))
-                .andExpect(jsonPath("$.data.kpi.suspectedCount").value(1))
-                .andExpect(jsonPath("$.data.recentViolations[0].violationId").value(violation))
-                .andExpect(jsonPath("$.data.recentViolations[0].plateNumber").isEmpty());
+                .andExpect(jsonPath("$.data.kpi.suspectedCount").value(0))
+                .andExpect(jsonPath("$.data.recentViolations").isEmpty());
         mockMvc.perform(get("/api/hub/biosecurity-violations/summary")
                 .header(HttpHeaders.AUTHORIZATION, controlToken)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.kpi.suspectedCount").value(1))
-                .andExpect(jsonPath("$.data.dailyTrend[6].count").value(1));
+                .andExpect(jsonPath("$.data.kpi.suspectedCount").value(0))
+                .andExpect(jsonPath("$.data.dailyTrend[6].count").value(0));
         mockMvc.perform(get("/api/hub/dashboard").header(HttpHeaders.AUTHORIZATION, hubAToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.kpi.todayEntries").value(2))

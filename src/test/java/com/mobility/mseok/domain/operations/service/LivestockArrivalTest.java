@@ -14,10 +14,10 @@ class LivestockArrivalTest {
             DISINFECT_OK, , true, INFO, 차량 도착 · 소독필증 유효
             REDISINFECT_OK, , true, INFO, 차량 도착 · 소독필증 유효
             EXPIRED, , false, WARNING, 차량 도착 · 소독필증 만료
-            NO_RECORD, NO_RECORD, false, WARNING, 차량 도착 · 소독 기록 없음
+            NO_RECORD, NO_RECORD, false, WARNING, 차량 도착 · 소독 이력 없음
             UNREGISTERED, UNREGISTERED, false, WARNING, 차량 도착 · 미등록 차량
             NO_REDISINFECT_AFTER_RISK, NO_REDISINFECT_AFTER_RISK, false, WARNING, 차량 도착 · 재소독 미확인
-            RECOGNITION_FAIL, RECOGNITION_FAIL, false, WARNING, 차량 도착 · 번호판 인식 실패
+            RECOGNITION_FAIL, , false, WARNING, 차량 도착 · 번호판 인식 실패
             """)
     void mapsJudgmentReason(String reason, String violationType, boolean awaitingDecision, String severity,
             String title) {

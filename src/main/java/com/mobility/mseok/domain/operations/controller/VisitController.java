@@ -63,7 +63,8 @@ public class VisitController {
     }
 
     @Operation(summary = "소독 완료 및 필증 발급 (HUB-10)", description = "필요 시 번호판 정정을 함께 반영해 소독 완료 이력과"
-            + " 소독지역을 기록합니다. destinationFacilityId를 생략하면 방문 시점의 운행 계획을 사용합니다."
+            + " 시설 주소와 선택한 소독지역을 기록합니다. 기타 선택 시 regionName은 필수입니다."
+            + " destinationFacilityId를 생략하면 방문 시점의 운행 계획을 사용합니다."
             + " 운영 중인 축산관계시설을 지정하지 않으면 발급할 수 없습니다.")
     @PostMapping("/{visitId}/disinfection-completion")
     @ResponseStatus(HttpStatus.CREATED)

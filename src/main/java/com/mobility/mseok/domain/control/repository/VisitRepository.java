@@ -26,7 +26,7 @@ public class VisitRepository {
                 AND COALESCE(pr.corrected_plate, ve.plate_no, pr.recognized_plate) IS NOT NULL
             """;
 
-    // 미이행 탐지는 번호판을 전혀 읽지 못한 도착도 포함하므로 차량번호 유무로 제외하지 않는다.
+    // 탐지 조회 여부는 출입 통계의 차량번호 조건과 분리해 방문의 탐지 유형으로 결정한다.
     static final String RECOGNITION_JOIN = """
             JOIN plate_recognition pr ON pr.recognition_id = ve.recognition_id
             """;
@@ -41,7 +41,24 @@ public class VisitRepository {
                    ON de.disinfection_id = ve.disinfection_id
                   AND de.certificate_no IS NOT NULL
             """;
-    private static final String CONFIRMED_CONDITION = "(ve.judgment = 'FULFILLED' OR di.disinfection_id IS NOT NULL)";
+    // 거점은 방문 당시 판정과 별개로 해당 방문에 연결된 완료 기록만 센다.
+    // disinfection.entry_id는 고유하므로 같은 차량이 다시 방문해도 이전 소독이 합산되지 않는다.
+    static final String PROCESSING_JOIN = """
+            JOIN facility f ON f.facility_id = ve.facility_id
+            LEFT JOIN disinfection di ON di.entry_id = ve.entry_id
+            CROSS JOIN LATERAL (
+                SELECT CASE
+                    WHEN f.facility_type <> 'DISINFECTION_HUB' THEN ve.judgment
+                    WHEN di.disinfection_id IS NOT NULL THEN 'FULFILLED'
+                    WHEN ve.judgment_reason IN ('RECOGNITION_FAIL', 'UNREGISTERED') THEN 'NEEDS_CHECK'
+                    ELSE 'UNFULFILLED'
+                END AS judgment
+            ) processing
+            """;
+    private static final String CONFIRMED_CONDITION = """
+            (processing.judgment = 'FULFILLED'
+                OR (f.facility_type <> 'DISINFECTION_HUB' AND di.certificate_no IS NOT NULL))
+            """;
 
     private final NamedParameterJdbcTemplate jdbc;
 
@@ -89,9 +106,7 @@ public class VisitRepository {
                        ) AS yesterday_unconfirmed,
                        COUNT(*) AS cumulative_count
                 FROM vehicle_entry ve
-                """.formatted(CONFIRMED_CONDITION) + RECOGNIZED_PLATE_JOIN + ISSUED_CERTIFICATE_JOIN + """
-                JOIN facility f ON f.facility_id = ve.facility_id
-                """ + where;
+                """.formatted(CONFIRMED_CONDITION) + RECOGNIZED_PLATE_JOIN + PROCESSING_JOIN + where;
 
         return jdbc.queryForObject(sql, params, (rs, rowNum) -> new VisitSummaryCounts(
                 rs.getLong("today_count"),
@@ -111,9 +126,7 @@ public class VisitRepository {
         String sql = """
                 SELECT COUNT(*)
                 FROM vehicle_entry ve
-                """ + RECOGNIZED_PLATE_JOIN + ISSUED_CERTIFICATE_JOIN + """
-                JOIN facility f ON f.facility_id = ve.facility_id
-                """ + where;
+                """ + RECOGNIZED_PLATE_JOIN + PROCESSING_JOIN + where;
         Long count = jdbc.queryForObject(sql, params, Long.class);
         return count == null ? 0L : count;
     }
@@ -127,7 +140,7 @@ public class VisitRepository {
         params.addValue("limit", size);
         params.addValue("offset", offset);
 
-        // 방문 중 발급한 필증이 있으면 우선 연결하고, 없으면 진입 판정에 사용한 발급 필증을 연결한다.
+        // 이전 유효 필증은 미리보기를 허용하되 거점 방문의 완료 여부와 분리한다.
         String sql = """
                 SELECT ve.entry_id,
                        ve.attempted_at,
@@ -137,10 +150,11 @@ public class VisitRepository {
                        f.facility_type,
                        CASE WHEN %s THEN 'CONFIRMED' ELSE 'UNCONFIRMED' END
                            AS disinfection_status,
-                       COALESCE(di.disinfection_id, de.disinfection_id) AS certificate_id
+                       CASE WHEN di.certificate_no IS NOT NULL THEN di.disinfection_id
+                            WHEN f.facility_type <> 'DISINFECTION_HUB' OR de.valid_until > ve.attempted_at
+                            THEN de.disinfection_id END AS certificate_id
                 FROM vehicle_entry ve
-                """.formatted(CONFIRMED_CONDITION) + RECOGNIZED_PLATE_JOIN + ISSUED_CERTIFICATE_JOIN + """
-                JOIN facility f ON f.facility_id = ve.facility_id
+                """.formatted(CONFIRMED_CONDITION) + RECOGNIZED_PLATE_JOIN + PROCESSING_JOIN + """
                 LEFT JOIN vehicle v ON v.vehicle_id = ve.vehicle_id
                 """ + JUDGMENT_CERTIFICATE_JOIN + where + " ORDER BY " + orderByClause + " LIMIT :limit OFFSET :offset";
 

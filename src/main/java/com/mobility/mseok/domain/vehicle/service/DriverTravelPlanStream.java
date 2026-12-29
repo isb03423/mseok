@@ -40,9 +40,18 @@ public class DriverTravelPlanStream {
     // 운행 변경이 커밋된 뒤 해당 운전자에게만 조회 신호를 전송한다.
     @TransactionalEventListener
     public void onTravelPlanChanged(TravelPlanChanged event) {
+        sendToDriver(event.driverId(), "travel-plan-changed");
+    }
+
+    @TransactionalEventListener
+    public void onCertificateIssued(CertificateIssued event) {
+        sendToDriver(event.driverId(), "certificate-issued");
+    }
+
+    private void sendToDriver(long recipient, String eventName) {
         subscribers.forEach((emitter, driverId) -> {
-            if (driverId == event.driverId()) {
-                send(emitter, SseEmitter.event().name("travel-plan-changed").data(true, MediaType.APPLICATION_JSON));
+            if (driverId == recipient) {
+                send(emitter, SseEmitter.event().name(eventName).data(true, MediaType.APPLICATION_JSON));
             }
         });
     }
@@ -68,6 +77,9 @@ public class DriverTravelPlanStream {
     void shutdown() {
         heartbeat.shutdownNow();
         subscribers.keySet().forEach(this::close);
+    }
+
+    public record CertificateIssued(long driverId) {
     }
 
     public record TravelPlanChanged(long driverId) {
