@@ -3,6 +3,7 @@ from datetime import datetime
 from email.message import Message
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
+from pathlib import Path
 from threading import Event, Thread
 from time import monotonic, sleep
 from unittest.mock import Mock
@@ -619,13 +620,15 @@ def test_detection_skips_old_frames_and_recovers_after_failure(monkeypatch: pyte
     assert calls == [b"first", b"newest"]
 
 
-def test_facility_switch_keeps_active_trigger() -> None:
+def test_facility_switch_keeps_active_trigger(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    facility_file = tmp_path / "facility"
+    monkeypatch.setenv("CAMERA_FACILITY_FILE", str(facility_file))
     camera = CameraStream("http://example.test/video")
     camera.facility_id = 1521
     detection = live_plate.LivePlateDetection(Mock(), camera)
     sample = live_plate.SensorReading(0.20, "a" * 32, "COLLECTING")
     detection.update_sensor(sample)
-    camera.facility_id = 3585
+    facility_file.write_text("3585", encoding="ascii")
     detection.update_sensor(sample)
     assert detection.cycle and detection.cycle.facility_id == 1521
     detection.update_sensor(live_plate.SensorReading(0.20, "b" * 32, "COLLECTING"))

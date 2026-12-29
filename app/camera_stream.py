@@ -12,6 +12,7 @@ from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
 from http.client import HTTPConnection, HTTPResponse, HTTPSConnection
 from http.client import HTTPException as UpstreamHttpError
+from pathlib import Path
 from threading import Event
 from time import monotonic, time
 from urllib.parse import urlsplit, urlunsplit
@@ -46,6 +47,23 @@ class CameraStream:
         self.status: Callable[[], dict[str, object]] | None = None
         self.processed_frame: Callable[[], tuple[float, bytes] | None] | None = None
         self.received_at: float | None = None
+
+    @property
+    def facility_id(self) -> int:
+        # Docker 데모는 시설 조회와 새 감지 시점에만 전환 파일을 읽는다.
+        if path := os.getenv("CAMERA_FACILITY_FILE"):
+            try:
+                value = Path(path).read_text(encoding="ascii").strip()
+            except FileNotFoundError:
+                return self._facility_id
+            if not value.isdecimal() or int(value) <= 0:
+                raise ValueError("시설 ID를 확인하세요.")
+            return int(value)
+        return self._facility_id
+
+    @facility_id.setter
+    def facility_id(self, value: int) -> None:
+        self._facility_id = value
 
     def is_online(self) -> bool:
         return self.received_at is not None and monotonic() - self.received_at < CAMERA_READ_TIMEOUT
