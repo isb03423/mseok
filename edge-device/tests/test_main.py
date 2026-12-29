@@ -33,12 +33,12 @@ def webcam():
 
 
 def test_both_routes_share_one_server_and_release_hardware(webcam: MagicMock) -> None:
-    readings = UltrasonicReadings()
     sensor_closed = False
 
     @contextmanager
-    def sensor_context():
+    def sensor_context(request_final_frame):
         nonlocal sensor_closed
+        readings = UltrasonicReadings(request_final_frame)
         try:
             yield readings
         finally:
@@ -49,6 +49,7 @@ def test_both_routes_share_one_server_and_release_hardware(webcam: MagicMock) ->
         patch("app.main.ultrasonic_readings", sensor_context),
         TestClient(app) as client,
     ):
+        readings: UltrasonicReadings = app.state.ultrasonic
         home = client.get("/")
         assert home.status_code == 200
         assert "Raspberry Pi 5 Webcam" in home.text
@@ -71,8 +72,22 @@ def test_both_routes_share_one_server_and_release_hardware(webcam: MagicMock) ->
         readings.record(0.15)
         result = client.get("/distance")
         assert result.json()["distanceM"] == 0.15
-        assert isinstance(result.json()["recognitionTriggerId"], str)
+        trigger_id = result.json()["recognitionTriggerId"]
+        assert isinstance(trigger_id, str)
+        assert result.json()["recognitionPhase"] == "COLLECTING"
         assert result.headers["cache-control"] == "no-store"
+        assert client.get(f"/recognition/{trigger_id}/final-frame").status_code == 404
+
+        readings.record(0.09)
+        final_sample = client.get("/distance").json()
+        assert final_sample["recognitionTriggerId"] == trigger_id
+        assert final_sample["recognitionPhase"] == "FINAL"
+        assert final_sample["recognitionFinalAt"] == final_sample["measuredAt"]
+        final_response = client.get(f"/recognition/{trigger_id}/final-frame")
+        assert final_response.status_code == 200
+        assert final_response.headers["content-type"] == "image/jpeg"
+        assert final_response.headers["cache-control"] == "no-store"
+        assert final_response.content == b"synthetic-jpeg"
         assert not sensor_closed
 
     assert sensor_closed
@@ -81,7 +96,8 @@ def test_both_routes_share_one_server_and_release_hardware(webcam: MagicMock) ->
     camera.set.assert_any_call(webcam.CAP_PROP_FRAME_WIDTH, WIDTH)
     camera.set.assert_any_call(webcam.CAP_PROP_FRAME_HEIGHT, HEIGHT)
     camera.set.assert_any_call(webcam.CAP_PROP_FPS, TARGET_FPS)
-    camera.set.assert_any_call(webcam.CAP_PROP_AUTOFOCUS, 1)
+    camera.set.assert_any_call(webcam.CAP_PROP_AUTOFOCUS, 0)
+    camera.set.assert_any_call(webcam.CAP_PROP_FOCUS, 40)
     camera.release.assert_called_once()
 
 
@@ -106,12 +122,13 @@ def test_webcam_open_failure_releases_device(webcam: MagicMock) -> None:
 
 
 def test_webcam_without_autofocus_still_streams(webcam: MagicMock, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level("INFO")
     camera = webcam.VideoCapture.return_value
     camera.get.side_effect = None
     camera.get.return_value = 0.0
     with camera_frames() as frames:
         assert next(frames.frames()).endswith(b"synthetic-jpeg\r\n")
-    assert "자동 초점 활성화 상태를 확인할 수 없습니다." in caplog.text
+    assert "자동 초점 비활성화" in caplog.text
     camera.release.assert_called_once()
 
 
@@ -130,7 +147,7 @@ def test_webcam_mjpeg_passthrough_and_fallback(webcam: MagicMock, raw_jpeg: byte
     camera.read.side_effect = read
     with camera_frames() as frames:
         part = next(frames.frames())
-        camera.set.assert_any_call(webcam.CAP_PROP_AUTOFOCUS, 1)
+        camera.set.assert_any_call(webcam.CAP_PROP_AUTOFOCUS, 0)
         camera.set.assert_any_call(webcam.CAP_PROP_CONVERT_RGB, 0)
         if b"\xff\xc4" in raw_jpeg:
             assert part.endswith(raw_jpeg + b"\r\n")

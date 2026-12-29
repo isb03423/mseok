@@ -12,7 +12,7 @@ from app.ultrasonic import ultrasonic_readings
 
 @asynccontextmanager
 async def lifespan(application: FastAPI) -> AsyncIterator[None]:
-    with camera_frames() as frames, ultrasonic_readings() as readings:
+    with camera_frames() as frames, ultrasonic_readings(frames.request_final_frame) as readings:
         application.state.frames = frames
         application.state.ultrasonic = readings
         try:

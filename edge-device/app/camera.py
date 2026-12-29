@@ -4,14 +4,16 @@ import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 from threading import Condition, Event, Thread
+from time import monotonic
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from typing_extensions import Buffer
 
 WIDTH, HEIGHT = 1280, 720
 TARGET_FPS = 30
 FRAME_TIMEOUT_SECONDS = 2
+FINAL_FRAME_TIMEOUT_SECONDS = 1.0
 logger = logging.getLogger("uvicorn.error")
 router = APIRouter()
 
@@ -23,6 +25,8 @@ class LatestFrame(io.BufferedIOBase):
         self.part = b""
         self.sequence = 0
         self.stopped = False
+        self._pending_final: tuple[str, float] | None = None
+        self._final_frame: tuple[str, bytes] | None = None
 
     def writable(self) -> bool:
         return True
@@ -35,8 +39,31 @@ class LatestFrame(io.BufferedIOBase):
         with self.condition:
             self.part = part
             self.sequence += 1
+            if self._pending_final is not None:
+                trigger_id, deadline = self._pending_final
+                if monotonic() <= deadline:
+                    self._final_frame = (trigger_id, frame)
+                self._pending_final = None
             self.condition.notify_all()
         return len(frame)
+
+    def request_final_frame(self, trigger_id: str) -> None:
+        # 감지 순간 이후 처음 도착하는 JPEG를 저장하고 이후 프레임으로 덮어쓰지 않습니다.
+        with self.condition:
+            if not self.stopped:
+                self._pending_final = (trigger_id, monotonic() + FINAL_FRAME_TIMEOUT_SECONDS)
+
+    def final_frame(self, trigger_id: str) -> bytes | None:
+        with self.condition:
+            pending = self._pending_final
+            if pending is not None and pending[0] == trigger_id:
+                self.condition.wait_for(
+                    lambda: self.stopped or self._pending_final != pending,
+                    timeout=max(0.0, pending[1] - monotonic()),
+                )
+            if self._final_frame is not None and self._final_frame[0] == trigger_id:
+                return self._final_frame[1]
+            return None
 
     def frames(self) -> Iterator[bytes]:
         last_sequence = 0
@@ -114,7 +141,8 @@ def camera_frames() -> Iterator[LatestFrame]:
         camera.set(cv2.CAP_PROP_FRAME_HEIGHT, HEIGHT)
         camera.set(cv2.CAP_PROP_FPS, TARGET_FPS)
         camera.set(cv2.CAP_PROP_BUFFERSIZE, 1)
-        camera.set(cv2.CAP_PROP_AUTOFOCUS, 1)
+        camera.set(cv2.CAP_PROP_AUTOFOCUS, 0)
+        camera.set(cv2.CAP_PROP_FOCUS, 40)
         # 실제로 MJPG가 협상된 경우에만 압축된 원본 프레임을 요청합니다.
         raw_mjpeg = camera.get(cv2.CAP_PROP_FOURCC) == mjpg and camera.set(cv2.CAP_PROP_CONVERT_RGB, 0)
         publish_frame()
@@ -122,6 +150,8 @@ def camera_frames() -> Iterator[LatestFrame]:
             logger.info("USB 웹캠 원본 MJPEG 직접 송출")
         if camera.get(cv2.CAP_PROP_AUTOFOCUS) == 1:
             logger.info("USB 웹캠 연속 자동 초점 활성화")
+        elif camera.get(cv2.CAP_PROP_AUTOFOCUS) == 0:
+            logger.info(f"USB 웹캠 연속 자동 초점 비활성화 (초점: {camera.get(cv2.CAP_PROP_FOCUS)})")
         else:
             logger.warning("USB 웹캠의 자동 초점 활성화 상태를 확인할 수 없습니다.")
         logger.info(
@@ -152,3 +182,13 @@ def video(request: Request) -> StreamingResponse:
         media_type="multipart/x-mixed-replace; boundary=frame",
         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
     )
+
+
+@router.get("/recognition/{trigger_id}/final-frame")
+def recognition_final_frame(trigger_id: str, request: Request) -> Response:
+    frames: LatestFrame = request.app.state.frames
+    jpeg = frames.final_frame(trigger_id)
+    headers = {"Cache-Control": "no-store"}
+    if jpeg is None:
+        raise HTTPException(status_code=404, detail="마지막 인식 프레임을 사용할 수 없습니다.", headers=headers)
+    return Response(content=jpeg, media_type="image/jpeg", headers=headers)

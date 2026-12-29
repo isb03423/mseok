@@ -1,13 +1,14 @@
 import asyncio
 import json
 from collections import deque
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from statistics import median
 from threading import Lock
 from time import monotonic
+from typing import Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -52,15 +53,19 @@ class UltrasonicSample(TypedDict):
     state: str
     measuredAt: str
     recognitionTriggerId: str | None
+    recognitionPhase: Literal["COLLECTING", "PAUSED", "FINAL"] | None
+    recognitionFinalAt: str | None
 
 
 class UltrasonicReadings:
-    def __init__(self) -> None:
+    def __init__(self, request_final_frame: Callable[[str], None] | None = None) -> None:
         self._lock = Lock()
         self._window: deque[float] = deque(maxlen=WINDOW_SIZE)
         self._latest: UltrasonicSample | None = None
         self._updated_at = 0.0
         self._trigger_id: str | None = None
+        self._final_at: str | None = None
+        self._request_final_frame = request_final_frame
 
     def record(self, raw_m: float | None) -> None:
         with self._lock:
@@ -68,6 +73,7 @@ class UltrasonicReadings:
             # 짧은 반사파 손실에는 감지 상태를 유지하고 1초 이상 없으면 다시 감지할 수 있게 합니다.
             if now - self._updated_at > READING_TIMEOUT_SECONDS:
                 self._trigger_id = None
+                self._final_at = None
                 self._window.clear()
             if raw_m is None:
                 self._window.clear()
@@ -75,16 +81,31 @@ class UltrasonicReadings:
                 return
 
             cm = robust_cm(raw_m * 100, self._window)
+            measured_at = datetime.now(KST).isoformat()
             if cm > RECOGNITION_RESET_CM:
                 self._trigger_id = None
-            elif self._trigger_id is None and RECOGNITION_MIN_CM <= cm <= RECOGNITION_MAX_CM:
+                self._final_at = None
+            elif self._trigger_id is None and cm <= RECOGNITION_MAX_CM:
                 self._trigger_id = uuid4().hex
+
+            phase = None
+            if self._trigger_id is not None:
+                if cm < RECOGNITION_MIN_CM and self._final_at is None:
+                    self._final_at = measured_at
+                    if self._request_final_frame is not None:
+                        self._request_final_frame(self._trigger_id)
+                if self._final_at is not None:
+                    phase = "FINAL"
+                else:
+                    phase = "COLLECTING" if cm <= RECOGNITION_MAX_CM else "PAUSED"
             self._latest = {
                 "rawDistanceM": round(raw_m, 4),
                 "distanceM": round(cm / 100, 4),
                 "state": distance_state(cm),
-                "measuredAt": datetime.now(KST).isoformat(),
+                "measuredAt": measured_at,
                 "recognitionTriggerId": self._trigger_id,
+                "recognitionPhase": phase,
+                "recognitionFinalAt": self._final_at,
             }
             self._updated_at = now
 
@@ -96,12 +117,12 @@ class UltrasonicReadings:
 
 
 @contextmanager
-def ultrasonic_readings() -> Iterator[UltrasonicReadings]:
+def ultrasonic_readings(request_final_frame: Callable[[str], None] | None = None) -> Iterator[UltrasonicReadings]:
     # Raspberry Pi OS 시스템 패키지에서 제공하는 GPIO Zero를 사용합니다.
     from gpiozero import DistanceSensor  # pyright: ignore[reportMissingImports]
     from gpiozero.pins.lgpio import LGPIOFactory  # pyright: ignore[reportMissingImports]
 
-    readings = UltrasonicReadings()
+    readings = UltrasonicReadings(request_final_frame)
 
     class ReportingDistanceSensor(DistanceSensor):
         def _read(self) -> float | None:

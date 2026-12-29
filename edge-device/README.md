@@ -6,8 +6,9 @@ Raspberry Pi 5에서 USB 웹캠 MJPEG 스트리밍과 HC-SR04 초음파 거리 �
 | 파일 | 역할 |
 | --- | --- |
 | `app/main.py` | FastAPI 진입점, 장비 시작·종료와 라우터 연결 |
-| `app/camera.py` | OpenCV(V4L2) 웹캠 설정, 최신 프레임 및 MJPEG 영상 송출 |
-| `app/ultrasonic.py` | 초음파 거리 측정, 중앙값 보정, 자동 인식 감지 및 거리 조회 |
+| `app/camera.py` | OpenCV(V4L2) 웹캠 설정, 최신 프레임, MJPEG 영상 송출 및 마지막 촬영 |
+| `app/ultrasonic.py` | 초음파 거리 측정, 중앙값 보정, 자동 인식 구간 및 거리 조회 |
+| `app/distance_stream.html` | 초음파 실시간 거리와 인식 상태를 표시하는 브라우저 화면 |
 | `scripts/ultrasonic_monitor.py` | 서버 실행 전 HC-SR04 단독 점검 |
 | `tests/` | 합성 장비를 이용한 API 및 기능 검증 |
 | `pyproject.toml`, `uv.lock` | Python 의존성 및 검증 도구 관리 |
@@ -95,9 +96,10 @@ CAMERA_DEVICE=/dev/video2 uv run --locked --no-dev uvicorn app.main:app --host 0
 - MJPEG 송출 주소 `http://<Pi LAN IP>:8000/video`
 - 초음파 거리 조회 주소 `http://<Pi LAN IP>:8000/distance`
 - 초음파 SSE 연결 주소 `http://<Pi LAN IP>:8000/distance/stream`
+- 마지막 인식 JPEG 주소 `http://<Pi LAN IP>:8000/recognition/{trigger_id}/final-frame`
 - AI 백엔드의 `CAMERA_RELAY_SOURCE_URL`에는 위 MJPEG 주소를 설정합니다.
 - 웹캠에 1280×720, MJPG, 목표 30fps를 요청합니다. 기기와 협상한 해상도와 FPS는 시작 로그에서 확인할 수 있습니다.
-- 연속 자동 초점 지원 웹캠에서는 서버 시작 시 자동 초점을 활성화하고 설정 상태를 로그에 표시합니다.
+- 서버 시작 시 웹캠에 자동 초점 해제와 수동 초점값 40을 요청합니다. 실제 적용 상태는 시작 로그에서 확인합니다.
 - 웹캠의 MJPG 프레임이 독립 JPEG 형식이면 원본을 직접 송출합니다. 지원하지 않는 경우에는 기존 JPEG 인코딩으로 전환합니다.
 - 실제 송출 FPS는 웹캠의 조명·노출 설정과 JPEG 인코딩 성능에 따라 달라집니다.
 - 카메라를 점유하는 프로세스는 한 대당 하나만 실행합니다. 이 서버는 현장 내부망에서 사용합니다.
@@ -111,19 +113,47 @@ CAMERA_DEVICE=/dev/video2 uv run --locked --no-dev uvicorn app.main:app --host 0
     "distanceM": 0.26,
     "state": "가까움",
     "measuredAt": "2026-12-21T18:00:00+09:00",
-    "recognitionTriggerId": null
+    "recognitionTriggerId": null,
+    "recognitionPhase": null,
+    "recognitionFinalAt": null
 }
 ```
 
 반사파를 받지 못하거나 최신 측정값이 없으면 HTTP 503을 반환합니다.
-AI 백엔드는 `GET /distance/stream`으로 연결한 뒤 150ms마다 도착하는 SSE 이벤트의 JSON 측정값을 받습니다.
-브라우저에서 같은 주소를 열면 최근 측정값을 cm 단위와 감지 상태로 최신순 최대 5건 확인할 수 있습니다.
-측정값이 없을 때는 같은 연결에서 `data: null`을 받으며, 연결이 끊어지면 AI 백엔드가 재연결합니다.
+
+`GET /distance/stream`은 요청의 `Accept` 헤더에 따라 응답합니다.
+
+- `text/html`을 포함하고 `text/event-stream`을 제외한 요청에는 브라우저 화면을 제공합니다. 화면에는 보정 거리(cm)와 감지 상태를 최신순으로 최대 5건 표시합니다.
+- 그 외의 요청에는 150ms마다 최신 측정값을 SSE로 전송합니다. AI 백엔드에서는 `Accept: text/event-stream`으로 연결하고, 연결이 끊어지면 재연결합니다. 각 이벤트의 `data`에는 `/distance`와 같은 형식의 JSON이 들어가며, 측정값이 없으면 `data: null`을 전송합니다.
+
 서버를 종료하면 센서 GPIO와 카메라를 해제합니다.
 
-중앙값으로 보정한 거리가 10~20cm(포함)에 도달하면 번호판 인식용 `recognitionTriggerId`를 생성합니다.
-동일 물체가 머무는 동안 ID를 유지하고, 22cm를 초과하거나 1초 동안 유효한 반사파가 없으면 다음 감지를 준비합니다.
-AI 백엔드는 이 감지 ID로 최신 프레임을 자동 인식하고 Spring에 결과를 전송합니다. Vue는 Spring의 SSE 이벤트를 통해 화면을 갱신합니다.
+중앙값으로 보정한 거리가 20cm 이하에 도달하면 번호판 인식용 `recognitionTriggerId`를 생성합니다.
+첫 감지부터 10cm 미만이면 곧바로 `FINAL`로 전환합니다.
+
+| `recognitionPhase` | 의미 |
+| --- | --- |
+| `null` | 감지 대기. 감지 ID가 없는 상태에서 20cm를 초과하면 계속 대기 |
+| `COLLECTING` | 10~20cm(포함)에서 최신 프레임으로 반복 OCR 수행 |
+| `PAUSED` | 감지 중 20cm 초과 22cm 이하로 멀어지면 ID를 유지하고 추가 OCR 대기 |
+| `FINAL` | 처음 10cm 미만으로 측정되어 마지막 촬영을 요청한 상태. 감지가 끝날 때까지 유지 |
+
+보정 거리가 22cm를 초과하거나 마지막 유효 측정 후 1초가 지나면 감지를 초기화합니다.
+그 전에 반사파가 돌아오면 기존 감지 ID를 유지합니다.
+
+### 마지막 인식 프레임 조회
+
+`FINAL`로 전환할 때 `recognitionFinalAt`에 거리 측정 시각을 기록하고 같은 ID로 한 번만 촬영을 요청합니다.
+카메라는 요청 후 1초 안에 도착한 첫 JPEG를 메모리에 저장합니다.
+
+`GET /recognition/{trigger_id}/final-frame`의 `{trigger_id}`에 거리 응답의 `recognitionTriggerId` 값을 넣습니다.
+촬영이 진행 중이면 촬영 요청 시점부터 1초가 되는 시각까지 기다립니다.
+해당 ID의 JPEG가 있으면 HTTP 200(`image/jpeg`), 없으면 HTTP 404를 반환합니다.
+저장된 JPEG는 감지가 끝난 뒤에도 조회할 수 있으며 다음 감지의 마지막 JPEG를 확보하면 교체합니다.
+
+AI 백엔드에서는 같은 감지 ID의 `COLLECTING` 구간에서 중복 프레임을 제외하고 가능한 횟수만큼 OCR을 수행하도록 연동해야 합니다.
+`FINAL` 상태를 받으면 마지막 JPEG도 인식하고, 가장 많이 인식된 번호를 선택해 Spring으로 전달합니다.
+Vue는 기존 Spring SSE 이벤트를 통해 최종 결과를 화면에 반영합니다.
 
 ## HC-SR04 초음파 거리 센서
 

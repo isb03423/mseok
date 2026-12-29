@@ -52,7 +52,9 @@
             let status = '범위 밖';
             if (disconnected) status = '센서 연결 실패';
             else if (distanceCm === null) status = '측정값 없음';
-            else if (detected) status = distanceCm >= 10 && distanceCm <= 20 ? '감지 중' : '감지 유지';
+            else if (sample?.recognitionPhase === 'COLLECTING') status = '인식 구간';
+            else if (sample?.recognitionPhase === 'FINAL') status = '마지막 촬영 요청';
+            else if (detected) status = '감지 유지';
 
             const item = document.createElement('li');
             const badge = document.createElement('div');
