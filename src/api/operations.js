@@ -36,10 +36,16 @@ export const DISINFECTION_ZONE_OPTIONS = ['발생지', '위험지역', '관리�
 
 export function displayDisinfectionRegion(certificate) {
     const selected = certificate?.disinfectionZoneType?.split(',').map((zone) => zone.trim()) ?? [];
-    const locality = disinfectionLocality(certificate?.regionName) || certificate?.regionName?.trim();
-    return DISINFECTION_ZONE_OPTIONS.filter((zone) => selected.includes(zone))
-        .map((zone) => zone === '기타' && locality ? `기타(${locality})` : zone)
+    // 발급 당시 주소와 사용자 선택을 따로 표시해 항목이 없으면 구분자도 생략합니다.
+    const address = certificate?.facilityAddress?.trim();
+    const locality = disinfectionLocality(address) || address;
+    // 기존 필증에서 지역명으로 입력한 주소는 이전과 같은 행정구역 단위로 표시합니다.
+    const name = certificate?.regionName?.trim();
+    const other = address ? name : disinfectionLocality(name) || name;
+    const zones = DISINFECTION_ZONE_OPTIONS.filter((zone) => selected.includes(zone))
+        .map((zone) => zone === '기타' && other ? `기타(${other})` : zone)
         .join(', ');
+    return [locality, zones].filter(Boolean).join(' | ');
 }
 export const loadNotifications = (params, signal) => getData('/notifications', params, signal);
 export const markNotificationRead = (notificationId) => api.patch('/notifications/' + notificationId + '/read');
@@ -124,12 +130,12 @@ export const facilityLabel = (value) =>
 export const vehicleStatusLabels = { ACTIVE: '등록', SUSPENDED: '정지', CANCELLED: '등록 취소' };
 export const reviewLabels = { PENDING: '확인 필요', IN_PROGRESS: '확인 중', DONE: '조치 완료' };
 export const violationLabels = {
-    NO_RECORD: '소독 기록 없음',
+    NO_RECORD: '소독 이력 없음',
     EXPIRED: '소독필증 만료',
-    CERTIFICATE_USED: '소독필증 사용 완료',
+    CERTIFICATE_USED: '소독필증 없음',
     UNREGISTERED: '미등록 차량',
     NO_REDISINFECT_AFTER_RISK: '위험지역 방문 후 재소독 미확인',
-    RECOGNITION_FAIL: '번호판 인식 실패',
+    ENTRY_REJECTED: '진입 거절 차량',
 };
 export const vehicleTypes = {
     VT01: '가축 운반',

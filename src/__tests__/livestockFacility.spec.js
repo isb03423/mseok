@@ -171,6 +171,8 @@ describe('도착 차량 목록과 판정', () => {
             items: params.page === 0 ? [arrival(1), arrival(4, { arrivedAt: '2026-11-29T23:59:00+09:00' })] : [
                 arrival(3, { arrivedAt: '2026-11-30T23:50:00+09:00', judgmentReason: 'REDISINFECT_OK' }),
                 { ...blocked, arrivedAt: '2026-11-30T09:00:00+09:00' },
+                arrival(5, { arrivedAt: '2026-11-30T10:00:00+09:00', judgmentReason: 'CERTIFICATE_USED',
+                    judgment: 'UNFULFILLED', canDecide: false }),
             ],
             pageInfo: { page: params.page, totalPages: 2 },
         });
@@ -180,7 +182,9 @@ describe('도착 차량 목록과 판정', () => {
         expect(view.findAll('.livestock-arrival')).toHaveLength(1);
         await date.setValue('2026-11-30');
         await flushPromises();
-        expect(view.findAll('.livestock-arrival')).toHaveLength(2);
+        expect(view.findAll('.livestock-arrival')).toHaveLength(3);
+        // 사용된 필증도 필증 없음으로 표시하고 해당 조건을 해제하면 목록에서 제외합니다.
+        expect(view.text()).toContain('소독필증 없음');
         // 필증 유효 조건은 재소독을 완료한 차량도 포함합니다.
         await view.get('input[value="UNREGISTERED"]').setValue(false);
         await view.get('input[value="NO_RECORD"]').setValue(false);

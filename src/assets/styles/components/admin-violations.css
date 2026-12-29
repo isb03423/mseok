@@ -105,7 +105,7 @@
   overflow-wrap: anywhere;
 }
 
-/* 소독 기록 없음과 미등록 차량은 기존 위험 상태와 같은 색상을 사용합니다. */
+/* 소독 이력 없음과 미등록 차량은 기존 위험 상태와 같은 색상을 사용합니다. */
 .violation-detail__danger {
   color: var(--vehicle-danger);
   font-weight: 750;

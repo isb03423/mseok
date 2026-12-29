@@ -33,7 +33,6 @@ const STATUSES = {
     DISINFECT_OK: ['소독필증 유효', 'normal'],
     REDISINFECT_OK: ['소독필증 유효', 'normal'],
     NO_RECORD: ['소독필증 없음', 'danger'],
-    CERTIFICATE_USED: ['소독필증 사용 완료', 'danger'],
     UNREGISTERED: ['미등록 차량', 'warning'],
     NO_REDISINFECT_AFTER_RISK: ['재소독 미확인', 'danger'],
     RECOGNITION_FAIL: ['번호판 인식 실패', 'danger'],
@@ -100,7 +99,11 @@ const arrivals = useApiQuery(
         // 일반 목록과 날짜별 조회 모두 만료 필증 차량을 카드로 표시하지 않습니다.
         const load = async (page) => {
             const result = demo ? demo.loadArrivals() : await guard(loadArrivals({ page, size: PAGE_SIZE }, signal), signal);
-            return { ...result, items: result.items.filter((item) => item.judgmentReason !== 'EXPIRED') };
+            // 과거 사용 완료 판정도 카드와 조회 조건에 똑같이 필증 없음으로 반영합니다.
+            const items = result.items.filter((item) => item.judgmentReason !== 'EXPIRED').map((item) =>
+                item.judgmentReason === 'CERTIFICATE_USED' ? { ...item, judgmentReason: 'NO_RECORD' } : item,
+            );
+            return { ...result, items };
         };
         const first = await load(index);
         if (!date && !conditions) return first;

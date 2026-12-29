@@ -266,10 +266,9 @@ watch(recognition.data, (detail) => {
   confirmedRegistration.value = { serverPlate: plate, registered: detail.registered,
     candidateRegistered: detail.candidateRegistered }
 })
-// 기타를 선택할 때만 기본값을 채워 이후 직접 수정한 소독지역을 보존합니다.
 const regionNameLimit = 50
 watch(() => edit.regions.includes('기타'), (checked) => {
-  edit.region = checked ? disinfectionLocality(props.facilityAddress) || disinfectionLocality(props.facilityRegion) : ''
+  if (!checked) edit.region = ''
 })
 
 const plateNumber = computed(() => {
@@ -347,6 +346,7 @@ watch([() => selected.value?.id, plateNumber], ([id, plate], previous) => {
   admissionError.value = ''
   admissionFormError.value = ''
   if (!completed.value) {
+    // 차량이 바뀌면 선택한 분류와 기타 설명을 비웁니다.
     edit.regions = []
     edit.region = ''
     treatments.value = [...DEFAULT_TREATMENTS]
@@ -427,11 +427,11 @@ const canCorrectPlate = computed(() => Boolean(selected.value && (demoMode ? !co
   : canEdit.value && !admission.value && (!entryResult.value || entryResult.value === 'WAITING'))))
 // 인식된 차량번호와 등록 상태가 모두 확인된 경우에만 구분·등록 배지를 표시하고, 데이터가 없으면 —로 표시합니다.
 const hasRecognitionMeta = computed(() => Boolean(selected.value && plateNumber.value && typeof registered.value === 'boolean'))
+// 필증에 표시하는 주소는 시설에서 가져오고 발급 요청에는 선택 항목과 기타 내용만 보냅니다.
 const disinfectionRegionFields = computed(() => ({
   disinfectionZoneType: DISINFECTION_ZONE_OPTIONS.filter((zone) => edit.regions.includes(zone)).join(', ') || undefined,
-  regionName: edit.regions.includes('기타') ? (disinfectionLocality(edit.region) || edit.region.trim() || undefined) : undefined,
+  regionName: edit.regions.includes('기타') ? edit.region.trim() : undefined,
 }))
-const regionText = computed(() => displayDisinfectionRegion(disinfectionRegionFields.value) || '미선택')
 const dateText = (record) => record.date.replaceAll('-', '.') + ' ' + record.time
 
 // 현재 선택된 인식 기록의 값을 공통 필증 표로 전달합니다. 데이터가 없는 항목은 공통 필증에서 —로 표시됩니다.
@@ -462,7 +462,7 @@ const certificateDetails = computed(() => {
       phone: issued?.maskedDriverPhone
         ?? (detail && 'maskedDriverPhone' in detail ? detail.maskedDriverPhone : samePlate ? record.phone : ''),
       route: issued ? [issued.routeFrom, issued.routeTo].filter(Boolean).join(' → ') : routeText.value,
-      region: displayDisinfectionRegion(completed.value ? issued ?? issuedNow.value : disinfectionRegionFields.value),
+      region: completed.value ? displayDisinfectionRegion(issued ?? issuedNow.value) : '',
       date: displayDateTime(issued?.disinfectedAt ?? issuedNow.value?.completedAt),
       treatment: issued ? issued.disinfectionNote : issuedNow.value?.disinfectionNote ?? treatmentText.value,
       completion: completed.value ? '완료' : '진행중',
@@ -478,7 +478,11 @@ const certificateDetails = computed(() => {
     purpose: requiresAdmission.value ? '—' : vehicle?.kind || '',
     route: routeText.value,
     facility: props.facility,
-    region: displayDisinfectionRegion(disinfectionRegionFields.value),
+    // 시연에서는 발급 후에만 계정의 시설 주소와 선택 내용을 합칩니다.
+    region: complete ? displayDisinfectionRegion({
+      facilityAddress: disinfectionLocality(props.facilityAddress) || props.facilityRegion || props.facilityAddress,
+      ...disinfectionRegionFields.value,
+    }) : '',
     treatment: treatmentText.value,
     date: complete ? dateText(record) : '',
     completion: complete ? '완료' : '진행중',
@@ -557,6 +561,7 @@ async function saveVisit(plate = plateNumber.value) {
 // 확인 후 초안을 저장하고, 실제 발급 성공 응답을 받았을 때만 작성 상태를 완료로 바꿉니다.
 function issueCurrentCertificate() {
   if (!canIssue.value || !certificateForm.value?.reportValidity() || !destinationName.value) return
+  if (edit.regions.includes('기타') && !edit.region.trim()) return
   const record = selected.value
   const plate = plateNumber.value
   if (demoMode) {
@@ -748,6 +753,11 @@ async function printCertificate() {
                   <template v-else>{{ plateNumber ? '확인 중' : '—' }}</template>
                 </dd>
               </div>
+              <!-- 번호판을 정정하는 동안에는 이전 인식 건의 운행 구분을 표시하지 않습니다. -->
+              <div v-if="hasRecognitionMeta && !correctingPlate && recognition.data.value?.startedWithoutRoute">
+                <dt>운행 구분</dt>
+                <dd>사전 경로 미선택</dd>
+              </div>
             </dl>
           </div>
 
@@ -920,15 +930,13 @@ async function printCertificate() {
               </div>
             </template>
             <template v-if="!completed" #region>
-              <span class="hub-plate__print-only">{{ regionText }}</span>
-              <!-- 아무 지역도 선택하지 않으면 첫 체크박스에 브라우저의 필수 선택 안내를 표시합니다. -->
+              <!-- 작성할 때는 선택 항목만 보여 주고 발급 후에는 필증의 저장된 소독지역을 표시합니다. -->
               <div class="hub-plate__region-field" role="group" aria-label="소독지역">
                 <label v-for="region in DISINFECTION_ZONE_OPTIONS" :key="region">
                   <input
                     v-model="edit.regions"
                     type="checkbox"
                     :value="region"
-                    :required="region === DISINFECTION_ZONE_OPTIONS[0] && !edit.regions.length"
                     :disabled="!canIssue"
                   />{{ region }}
                 </label>
@@ -936,9 +944,10 @@ async function printCertificate() {
                   v-model.trim="edit.region"
                   class="hub-plate__certificate-input"
                   aria-label="기타 소독지역"
-                  placeholder="소독지역명 입력"
+                  placeholder="기타 내용 입력"
+                  :required="edit.regions.includes('기타')"
+                  pattern=".*\S.*"
                   :maxlength="regionNameLimit"
-                  @change="edit.region = disinfectionLocality(edit.region) || edit.region"
                   :disabled="!canIssue || !edit.regions.includes('기타')"
                 />
               </div>

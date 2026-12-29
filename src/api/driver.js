@@ -20,6 +20,10 @@ export function applyDriverPlans(vehicles, plans) {
             running: plans === null ? null : Boolean(active),
             planId: active?.planId ?? null,
             startedAt: active?.startedAt ?? null,
+            // 발급 시 채워진 경로와 처음 자동으로 시작한 경위를 함께 표시합니다.
+            startedWithoutRoute: active?.startedWithoutRoute === true,
+            routeFrom: active?.routeFrom ?? null,
+            routeTo: active?.routeTo ?? null,
             canSelectDestination: active?.status === 'ARRIVED' && active.canSelectDestination === true,
             operationEnabled: plans !== null && (Boolean(active) || vehicle.status === '등록'),
         };

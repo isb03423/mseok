@@ -183,6 +183,8 @@ it('거리 감지의 OCR 결과가 준비되면 수동 인식과 같은 API로 �
         expect(screen.get('[data-ultrasonic-status]').text()).toBe('센서 연결 실패');
         expect(api.post).toHaveBeenCalledTimes(2);
         expect(statusStream.fetchBoxes).toHaveBeenCalledTimes(1);
+        // 만료 후 새 세션을 받지 못하면 사용자가 직접 재연결할 수 있어야 합니다.
+        vi.mocked(postData).mockRejectedValueOnce(new Error('offline'));
         statusStream.expire();
         await flushPromises();
         expect(screen.get('[data-ultrasonic-status]').text()).toBe('영상 다시 연결 필요');
@@ -350,11 +352,46 @@ it('자동 연결 중 상태가 끊기거나 영상이 멈추거나 세션이 �
         expect(reconnect()).toBeUndefined();
         statusStream.push(reading);
         await flushPromises();
+        vi.mocked(postData).mockRejectedValueOnce(new Error('offline'));
         statusStream.expire();
         await flushPromises();
         expect(reconnect()).toBeDefined();
     } finally {
         screen.unmount();
+        vi.useRealTimers();
+        vi.unstubAllGlobals();
+    }
+});
+
+// 시청 중에는 영상과 센서 주소를 함께 교체하고 화면을 떠나면 다음 갱신을 취소합니다.
+it('만료 30초 전에 갱신하고 새 세션의 조기 만료에도 다시 연결한다', async () => {
+    vi.useFakeTimers();
+    const status = mockStatusStream();
+    vi.mocked(getData).mockResolvedValue({ cameras: [{ cameraId: 1 }] });
+    vi.mocked(postData).mockClear().mockImplementation(async () => {
+        const base = 'https://camera.example.test/' + postData.mock.calls.length;
+        return {
+            playbackUrl: base + '/live.mjpg',
+            overlayUrl: base + '/status.sse',
+            expiresAt: new Date(Date.now() + 600000).toISOString(),
+        };
+    });
+    const screen = mount(HubCameraStream, { props: { autoConnect: true, facilityId: 1 } });
+    try {
+        await flushPromises();
+        await vi.advanceTimersByTimeAsync(569999);
+        expect(postData).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(screen.get('img').attributes('src')).toContain('/2/live.mjpg');
+        expect(status.fetchBoxes.mock.calls[1][0]).toContain('/2/status.sse');
+        status.expire();
+        await flushPromises();
+        expect(screen.get('img').attributes('src')).toContain('/3/live.mjpg');
+        screen.unmount();
+        await vi.advanceTimersByTimeAsync(600000);
+        expect(postData).toHaveBeenCalledTimes(3);
+    } finally {
+        if (screen.exists()) screen.unmount();
         vi.useRealTimers();
         vi.unstubAllGlobals();
     }
