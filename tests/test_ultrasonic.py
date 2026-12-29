@@ -46,6 +46,8 @@ class UltrasonicSensorTest(unittest.TestCase):
             result = json.loads(event.removeprefix("data: "))
             self.assertEqual(result["distanceM"], 0.15)
             self.assertIsInstance(result["recognitionTriggerId"], str)
+            self.assertEqual(result["recognitionPhase"], "COLLECTING")
+            self.assertIsNone(result["recognitionFinalAt"])
             readings.record(None)
             self.assertEqual(await anext(events), "data: null\n\n")
             readings.record(0.5)
@@ -114,6 +116,48 @@ class UltrasonicSensorTest(unittest.TestCase):
             readings.record(None)
             readings.record(0.15)
             self.assertNotEqual(latest_sample(readings)["recognitionTriggerId"], second)
+
+    def test_recognition_phase_requests_only_one_final_frame_per_vehicle(self) -> None:
+        request_final_frame = MagicMock()
+        readings = UltrasonicReadings(request_final_frame)
+
+        def record(cm: float) -> UltrasonicSample:
+            for _ in range(WINDOW_SIZE):
+                readings.record(cm / 100)
+            return latest_sample(readings)
+
+        self.assertIsNone(record(21)["recognitionPhase"])
+        first = record(20)
+        self.assertEqual(first["recognitionPhase"], "COLLECTING")
+        trigger_id = first["recognitionTriggerId"]
+        self.assertEqual(record(21)["recognitionPhase"], "PAUSED")
+        self.assertEqual(record(10)["recognitionPhase"], "COLLECTING")
+        request_final_frame.assert_not_called()
+
+        final = record(9)
+        self.assertEqual(final["recognitionPhase"], "FINAL")
+        self.assertIsNotNone(final["recognitionFinalAt"])
+        request_final_frame.assert_called_once_with(trigger_id)
+        for cm in (8, 15, 21, 9):
+            sample = record(cm)
+            self.assertEqual(sample["recognitionPhase"], "FINAL")
+            self.assertEqual(sample["recognitionTriggerId"], trigger_id)
+            self.assertEqual(sample["recognitionFinalAt"], final["recognitionFinalAt"])
+        request_final_frame.assert_called_once()
+
+        readings.record(None)
+        self.assertEqual(record(9)["recognitionPhase"], "FINAL")
+        request_final_frame.assert_called_once()
+
+        reset = record(23)
+        self.assertIsNone(reset["recognitionPhase"])
+        self.assertIsNone(reset["recognitionFinalAt"])
+        # 감지 구간을 빠르게 통과해도 마지막 촬영을 요청합니다.
+        second = record(8)
+        self.assertEqual(second["recognitionPhase"], "FINAL")
+        self.assertNotEqual(second["recognitionTriggerId"], trigger_id)
+        self.assertEqual(request_final_frame.call_count, 2)
+        request_final_frame.assert_called_with(second["recognitionTriggerId"])
 
     def test_gpio_measurement_path_reports_echo_and_releases_device(self) -> None:
         class FakeDistanceSensor:

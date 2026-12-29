@@ -29,3 +29,25 @@ class LatestFrameTest(unittest.TestCase):
     def test_stream_ends_when_no_frame_arrives(self) -> None:
         with LatestFrame() as output, self.assertRaises(StopIteration):
             next(output.frames())
+
+    def test_final_frame_is_first_new_frame_after_request(self) -> None:
+        with LatestFrame() as output:
+            output.write(b"before-trigger")
+            output.request_final_frame("first")
+            output.write(b"final-first")
+            output.write(b"later-frame")
+            self.assertEqual(output.final_frame("first"), b"final-first")
+            self.assertTrue(next(output.frames()).endswith(b"later-frame\r\n"))
+
+            output.request_final_frame("second")
+            output.write(b"final-second")
+            self.assertEqual(output.final_frame("second"), b"final-second")
+            self.assertIsNone(output.final_frame("first"))
+
+    @patch("app.camera.monotonic", return_value=100.0)
+    def test_timed_out_final_request_does_not_capture_later_vehicle(self, clock) -> None:
+        with LatestFrame() as output:
+            output.request_final_frame("first")
+            clock.return_value = 102.0
+            output.write(b"late-frame")
+            self.assertIsNone(output.final_frame("first"))
