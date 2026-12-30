@@ -110,7 +110,8 @@ def test_annotation_draws_boxes_on_the_matching_frame(monkeypatch: pytest.Monkey
     annotated = inference.annotate(raw)
     assert annotated is not None
     pixels = cv2.imdecode(np.frombuffer(annotated, dtype=np.uint8), cv2.IMREAD_COLOR)
-    assert pixels[40, 45, 1] > 150
+    blue, green, red = pixels[40, 45]
+    assert red < 30 and green > 230 and blue < 30
     monkeypatch.setattr(inference, "_detect", lambda _: [])
     unmarked = inference.annotate(raw)
     assert unmarked is not None
