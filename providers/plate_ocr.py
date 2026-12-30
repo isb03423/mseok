@@ -172,16 +172,20 @@ class PlateInference:
 
         try:
             height, width = pixels.shape[:2]
+            overlay_color = (0, 255, 0)
             for box, score in ranked:
                 x1, y1, x2, y2 = (round(value) for value in box)
                 x1, y1 = max(0, x1), max(0, y1)
                 x2, y2 = min(width - 1, x2), min(height - 1, y2)
                 if x2 <= x1 or y2 <= y1:
                     continue
-                cv2.rectangle(pixels, (x1, y1), (x2, y2), (0, 255, 0), 2)
-                cv2.putText(
-                    pixels, f"plate {score:.2f}", (x1, max(15, y1 - 6)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 1
-                )
+                cv2.rectangle(pixels, (x1, y1), (x2, y2), overlay_color, 6)
+                label = f"plate {score:.2f}"
+                font = cv2.FONT_HERSHEY_SIMPLEX
+                (label_width, label_height), baseline = cv2.getTextSize(label, font, 0.8, 2)
+                label_x = max(0, min(x1, width - label_width - 2))
+                label_y = max(label_height + 2, y1 - baseline - 4)
+                cv2.putText(pixels, label, (label_x, label_y), font, 0.8, overlay_color, 2, cv2.LINE_AA)
             ok, jpeg = cv2.imencode(".jpg", pixels)
             if not ok:
                 raise RuntimeError("JPEG encoding failed")
