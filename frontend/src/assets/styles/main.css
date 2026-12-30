@@ -879,16 +879,6 @@ button {
   padding: 4px;
 }
 
-.driver-badge.livestock-badge--warning {
-  background: var(--status-warning-bg);
-  color: var(--status-warning-text);
-}
-
-.driver-badge.livestock-badge--danger {
-  background: var(--status-danger-bg);
-  color: var(--status-danger);
-}
-
 .livestock-notice {
   color: var(--status-danger);
 }
@@ -915,6 +905,37 @@ button {
   color: var(--status-normal);
   font-size: 14px;
   white-space: nowrap;
+}
+
+/* 화면이 좁아져도 칩은 번호 오른쪽에 두고, 긴 상태 문구는 칩 안에서 줄바꿈합니다. */
+.livestock-arrival .driver-vehicle__heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(55%);
+  column-gap: 8px;
+}
+
+@media (width <= 480px) {
+  .livestock-arrival .driver-vehicle__heading h3 {
+    font-size: clamp(20px, 6vw, 28px);
+  }
+}
+
+/* 필터와 같은 배경에 흰색 글씨를 쓰고, 긴 문구는 좁은 카드 안에서 줄바꿈합니다. */
+.livestock-arrival .driver-badge {
+  max-width: 100%;
+  background: var(--status-normal);
+  color: #fff;
+  font-size: 18px;
+  font-weight: 700;
+  white-space: normal;
+}
+
+.driver-badge.livestock-badge--warning {
+  background: var(--status-warning);
+}
+
+.driver-badge.livestock-badge--danger {
+  background: var(--status-danger);
 }
 
 .driver-panel--certificate {
