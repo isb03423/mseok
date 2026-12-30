@@ -38,8 +38,15 @@ const STATUSES = {
     RECOGNITION_FAIL: ['번호판 인식 실패', 'danger'],
 };
 const DECIDED = { APPROVED: ['진입 승인', 'normal'], REJECTED: ['진입 거절', 'danger'] };
-const statusOf = (item) => DECIDED[item.decision] ??
-    ((item.canDecide || item.judgment === 'FULFILLED') && item.approvalBlockedReason ? [item.approvalBlockedReason, 'danger'] : STATUSES[item.judgmentReason]) ?? ['확인 필요', 'warning'];
+// 판정 후에도 카드 상단에는 차량의 필증 상태를 표시합니다.
+const statusOf = (item) =>
+    ((!DECIDED[item.decision] && (item.canDecide || item.judgment === 'FULFILLED') && item.approvalBlockedReason)
+        ? [item.approvalBlockedReason, 'danger']
+        : STATUSES[item.judgmentReason]) ?? ['확인 필요', 'warning'];
+// 진입 판정 후에도 유효한 필증의 색을 카드 테두리에 표시합니다.
+const hasDecidedWithValidCertificate = (item) =>
+    (item.decision === 'APPROVED' || item.decision === 'REJECTED') &&
+    (item.judgmentReason === 'DISINFECT_OK' || item.judgmentReason === 'REDISINFECT_OK');
 const routeText = (item) => [item.routeFrom, item.routeTo].filter(Boolean).join(' → ');
 
 const profile = ref(null);
@@ -496,17 +503,33 @@ onUnmounted(() => {
                 <p v-if="notice" class="livestock-notice" role="alert">{{ notice }}</p>
                 <ul v-if="visibleArrivals.length" class="driver-vehicles__list livestock-arrivals">
                     <li v-for="item in visibleArrivals" :key="item.visitId">
-                        <article class="driver-vehicle livestock-arrival">
+                        <article
+                            class="driver-vehicle livestock-arrival"
+                            :class="{ 'livestock-arrival--valid-certificate': hasDecidedWithValidCertificate(item) }"
+                        >
                             <div class="driver-vehicle__heading">
                                 <h3>{{ item.plateNumber || '번호 미인식' }}</h3>
-                                <span class="driver-badge" :class="'livestock-badge--' + statusOf(item)[1]">
+                                <span
+                                    class="driver-badge"
+                                    :class="'livestock-badge--' + statusOf(item)[1]"
+                                >
                                     {{ statusOf(item)[0] }}
                                 </span>
                             </div>
                             <p>{{ vehicleTypes[item.vehicleType] ?? item.vehicleType ?? '차량 용도 미확인' }}</p>
                             <dl class="livestock-arrival__info">
                                 <dt>도착</dt>
-                                <dd>{{ displayDateTime(item.arrivedAt) }}</dd>
+                                <!-- 완료된 진입 판정은 도착 시간 옆에 표시합니다. -->
+                                <dd class="livestock-arrival__time">
+                                    <span>{{ displayDateTime(item.arrivedAt) }}</span>
+                                    <span
+                                        v-if="DECIDED[item.decision]"
+                                        class="driver-badge"
+                                        :class="'livestock-badge--' + DECIDED[item.decision][1]"
+                                    >
+                                        {{ DECIDED[item.decision][0] }}
+                                    </span>
+                                </dd>
                                 <template v-if="routeText(item)">
                                     <dt>이동 경로</dt>
                                     <dd>{{ routeText(item) }}</dd>

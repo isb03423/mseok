@@ -866,6 +866,15 @@ button {
   margin: 0;
 }
 
+/* 좁은 화면에서 판정 칩은 도착 정보 칸 안에서 다음 줄로 이동합니다. */
+.livestock-arrival__time {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-width: 0;
+}
+
 .livestock-arrival__actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -907,6 +916,25 @@ button {
   white-space: nowrap;
 }
 
+/* 카드 테두리에 상태 칩과 같은 판정 기준을 적용하고 필터의 색상 변수를 재사용합니다. */
+.livestock-arrival {
+  border-width: 5px;
+}
+
+.livestock-arrival:has(.livestock-badge--warning) {
+  border-color: var(--status-warning);
+}
+
+.livestock-arrival:has(.livestock-badge--danger) {
+  border-color: var(--status-danger);
+}
+
+/* 판정이 끝난 유효 필증 차량은 칩이 거절 상태여도 테두리는 초록색으로 표시합니다. */
+.livestock-arrival:has(.livestock-badge--normal),
+.livestock-arrival.livestock-arrival--valid-certificate {
+  border-color: var(--status-normal);
+}
+
 /* 화면이 좁아져도 칩은 번호 오른쪽에 두고, 긴 상태 문구는 칩 안에서 줄바꿈합니다. */
 .livestock-arrival .driver-vehicle__heading {
   display: grid;
@@ -920,22 +948,27 @@ button {
   }
 }
 
-/* 필터와 같은 배경에 흰색 글씨를 쓰고, 긴 문구는 좁은 카드 안에서 줄바꿈합니다. */
+/* 긴 상태 문구는 좁은 카드의 칩 안에서 줄바꿈합니다. */
 .livestock-arrival .driver-badge {
   max-width: 100%;
-  background: var(--status-normal);
-  color: #fff;
   font-size: 18px;
   font-weight: 700;
   white-space: normal;
 }
 
+/* 도착 시간 옆의 진입 판정 칩에만 작은 글씨를 적용합니다. */
+.livestock-arrival__time .driver-badge {
+  font-size: 14px;
+}
+
 .driver-badge.livestock-badge--warning {
-  background: var(--status-warning);
+  background: var(--status-warning-bg);
+  color: var(--status-warning-text);
 }
 
 .driver-badge.livestock-badge--danger {
-  background: var(--status-danger);
+  background: var(--status-danger-bg);
+  color: var(--status-danger);
 }
 
 .driver-panel--certificate {

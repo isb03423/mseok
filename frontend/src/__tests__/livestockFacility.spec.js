@@ -468,7 +468,10 @@ describe('축산관계시설 데모 모드', () => {
         await click('목록으로');
         await click('진입 승인');
         await click('승인', dialog);
-        expect(view.get('.livestock-arrival .driver-badge').text()).toBe('진입 승인');
+        // 유효 필증은 번호 옆에 유지하고, 진입 결과는 도착 시간 옆에 표시합니다.
+        const decidedCard = view.get('.livestock-arrival:has(.livestock-arrival__time .driver-badge)');
+        expect(decidedCard.get('.livestock-arrival__time .driver-badge').text()).toBe('진입 승인');
+        expect(decidedCard.get('.driver-vehicle__heading .driver-badge').text()).toBe('소독필증 유효');
         expect(hasButton('진입 승인')).toBe(false);
         expect(transport).not.toHaveBeenCalled();
     });
