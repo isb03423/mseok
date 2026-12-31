@@ -8,10 +8,13 @@ const RESTART_DELAY_MS = 5000;
 
 /**
  * 초기 알림 목록 조회가 끝난 뒤 SSE 스트림을 연결해 헤더 알림 목록과 미읽음 건수를 실시간 갱신한다.
+ * changeCategory를 지정하면 해당 종류의 알림만 업무 목록에 전달하고, 연결 복구 신호는 항상 전달한다.
  * keepAlive는 스트림이 화면의 유일한 갱신 수단일 때 사용한다.
  * 목록 조회와 관계없이 연결하고, 인증 오류 뒤에도 로그인이 남아 있으면 다시 연결한다.
  */
-export function useNotificationStream({ enabled, notifications, onSelectAlert, account, onChange, keepAlive }) {
+export function useNotificationStream({
+    enabled, notifications, onSelectAlert, account, onChange, changeCategory, keepAlive,
+}) {
     let stream = null;
     let restartTimer;
     const connectionMessage = ref('');
@@ -62,9 +65,15 @@ export function useNotificationStream({ enabled, notifications, onSelectAlert, a
         notifyItem(item);
     }
 
+    function notifyChange(event, category) {
+        if (event === 'resync' || (event === 'notification' && (!changeCategory || category === changeCategory))) {
+            onChange?.();
+        }
+    }
+
     function handleEvent({ event, data }) {
-        // 알림 내용과 무관하게 업무 목록을 다시 읽어야 하는 화면에 알립니다.
-        if (event === 'notification' || event === 'resync') onChange?.();
+        // 업무 목록 갱신은 헤더 알림의 중복 제거와 별개로 처리합니다.
+        if (event !== 'notification') notifyChange(event);
         if (!data) return;
         let payload;
         try {
@@ -83,6 +92,7 @@ export function useNotificationStream({ enabled, notifications, onSelectAlert, a
         }
 
         if (event === 'notification') {
+            notifyChange(event, payload?.category);
             handleIncomingNotification(payload);
             return;
         }
@@ -108,8 +118,8 @@ export function useNotificationStream({ enabled, notifications, onSelectAlert, a
                 notifications.refresh();
                 onChange?.();
             },
-            onSharedEvent: ({ event, id }) => {
-                if (event === 'notification' || event === 'resync') onChange?.();
+            onSharedEvent: ({ event, id, category }) => {
+                notifyChange(event, category);
                 if (event === 'notification') {
                     const notificationId = Number(id);
                     if (!Number.isSafeInteger(notificationId) || notificationId < 1 || seenIds.has(notificationId)) return;

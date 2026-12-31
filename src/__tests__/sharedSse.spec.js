@@ -98,9 +98,12 @@ describe('탭 간 SSE 공유', () => {
         handles.push(leader, follower, other);
         await flushPromises();
         expect(open).toHaveBeenCalledTimes(2);
-        open.mock.calls[0][1].onEvent({ event: 'notification', id: '13', data: '{"message":"합성 알림"}' });
+        // 업무 화면이 알림 종류로 갱신 여부를 판단하고, 알림 본문은 각 탭에서 직접 조회합니다.
+        open.mock.calls[0][1].onEvent({
+            event: 'notification', id: '13', data: JSON.stringify({ category: 'VIOLATION', message: '합성 알림' }),
+        });
         await flushPromises();
-        expect(updated).toHaveBeenCalledExactlyOnceWith({ event: 'notification', id: '13' });
+        expect(updated).toHaveBeenCalledExactlyOnceWith({ event: 'notification', id: '13', category: 'VIOLATION' });
         follower.setLastEventId(13);
         leader.close();
         await flushPromises();

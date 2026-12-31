@@ -246,4 +246,28 @@ describe('방역 미이행 알림', () => {
         expect(violations.get('[aria-label="탐지 차량번호 검색"]').element.value).toBe('입력 중');
         view.unmount();
     });
+
+    it('공유 탭은 헤더 알림 조회가 실패해도 탐지 신호와 재연결 시 화면을 갱신한다', async () => {
+        const view = await mountConsole('CONTROL_ADMIN', [alertItem(5, 'VIOLATION')]);
+        await headerClick(view);
+        vi.mocked(operations.loadNotifications).mockRejectedValue(new Error('합성 알림 조회 실패'));
+        const listPath = '/biosecurity-violations';
+        const summaryPath = '/admin/biosecurity-violations/summary';
+
+        // 다른 탭의 탐지 이벤트만 받은 상태에서도 목록과 집계에 저장된 최신 결과가 표시됩니다.
+        getData.mockImplementationOnce(async () => ({ items: [], pageInfo: { totalElements: 15, totalPages: 3 } }));
+        stream.onSharedEvent({ event: 'notification', id: '6', category: 'VIOLATION' });
+        await flushPromises();
+        expect(view.get('#violation-results-title').text()).toContain('전체 15건');
+        expect(count(listPath)).toBe(2);
+        expect(count(summaryPath)).toBe(2);
+
+        // 재전송할 이벤트가 없더라도 연결이 복구되면 끊긴 동안의 변경을 다시 조회합니다.
+        stream.onError(new Error('합성 연결 끊김'));
+        stream.onSharedOpen();
+        await flushPromises();
+        expect(count(listPath)).toBe(3);
+        expect(count(summaryPath)).toBe(3);
+        view.unmount();
+    });
 });
