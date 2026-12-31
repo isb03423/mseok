@@ -56,8 +56,17 @@ export const subscribeNotifications = (options, account) => {
         : null;
     return openSharedSseStream('/notifications/stream', scope, {
         ...options,
-        // 알림 내용과 인증 토큰은 공유하지 않고 각 탭에서 권한이 적용된 목록을 조회합니다.
-        forwardEvent: ({ event, id }) => ['notification', 'resync'].includes(event) ? { event, id } : null,
+        // 다른 탭은 알림 종류와 ID만 받아 필요한 화면을 다시 조회합니다.
+        forwardEvent: ({ event, id, data }) => {
+            if (event === 'resync') return { event, id };
+            if (event !== 'notification') return null;
+            try {
+                const category = JSON.parse(data)?.category;
+                return typeof category === 'string' ? { event, id, category } : { event, id };
+            } catch {
+                return { event, id };
+            }
+        },
     });
 };
 export const subscribePlateEvents = (facilityId, options) => {

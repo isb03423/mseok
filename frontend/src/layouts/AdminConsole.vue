@@ -72,27 +72,28 @@ const heading = ref(null)
 // 로그인한 역할에 따라 같은 종합현황 메뉴에서 서로 다른 본문을 표시합니다.
 const showOverview = computed(() => selected.value === overview)
 const showHubOverview = computed(() => isHub.value && showOverview.value)
+// 방역 미이행 탐지는 통합 관리자에게만 연결합니다. 기존 거점 화면 코드는 별도로 보존합니다.
+const showAdminViolations = computed(
+  () => isControlAdmin.value && selected.value.api === 'GET /api/biosecurity-violations',
+)
 
 // 종합현황을 열 때 계정 역할이 정한 API를 호출하고, 알림은 업무 메뉴와 관계없이 공유합니다.
 const dashboard = useApiQuery(() => !demoMode && showOverview.value, (_, signal) =>
   loadDashboard(isHub.value, {}, signal),
 )
 const notifications = useApiQuery(() => !demoMode, (_, signal) => loadNotifications({ size: 10 }, signal))
+// 헤더 알림 조회가 실패해도 통합 관리자는 탐지 신호를 받을 수 있도록 연결합니다.
+const violationRefreshKey = ref(0)
 const { stop: stopNotificationStream, connectionMessage: alertsConnectionMessage } = useNotificationStream({
   enabled: () => !demoMode,
   account: props.account,
   notifications,
   onSelectAlert: openAlertTarget,
-})
-// 새 탐지 알림이 목록에 들어오면 열려 있는 탐지 화면이 다시 조회합니다. 첫 조회는 기준값만 잡습니다.
-const violationRefreshKey = ref(0)
-let lastViolationId
-watch(notifications.data, (data) => {
-  if (!data) return
-  const newest = Math.max(0, ...(data.items ?? [])
-    .filter((item) => item.category === 'VIOLATION').map((item) => Number(item.notificationId)))
-  if (lastViolationId !== undefined && newest > lastViolationId) violationRefreshKey.value += 1
-  lastViolationId = Math.max(newest, lastViolationId ?? 0)
+  keepAlive: isControlAdmin.value,
+  changeCategory: 'VIOLATION',
+  onChange: () => {
+    if (showAdminViolations.value) violationRefreshKey.value += 1
+  },
 })
 // 카드가 표시될 때만 담당 시설의 설비명과 최신 센서 측정값을 조회합니다.
 const equipment = useApiQuery(() => SHOW_HUB_OVERVIEW_EQUIPMENT && !demoMode && showHubOverview.value, (_, signal) =>
@@ -185,11 +186,6 @@ const showDisinfectionFacilities = computed(
 
 // 목록 API가 거점소독시설과 같아도 메뉴명이 통제초소 현황일 때만 초소 데이터를 표시합니다.
 const showCheckpoints = computed(() => !isHub.value && selected.value.label === '통제초소 현황')
-
-// 방역 미이행 탐지는 통합 관리자에게만 연결합니다. 기존 거점 화면 코드는 별도로 보존합니다.
-const showAdminViolations = computed(
-  () => isControlAdmin.value && selected.value.api === 'GET /api/biosecurity-violations',
-)
 
 // 방역통계 API 메뉴를 선택한 통합 관리자에게 통계 화면을 보여 줍니다.
 const showBiosecurityStats = computed(
